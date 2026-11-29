@@ -26,6 +26,7 @@ jobs:
           node activite/tests/test-fantome.js
           node activite/tests/test-ftms.js
           node activite/tests/test-dictee.js
+          node activite/tests/test-pont.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Compiler (essai, sans signature)

@@ -133,6 +133,7 @@ const Pont = {
   lire(nom) { if (A) return A.lire(nom) || ""; try { return localStorage.getItem("ja:" + nom) || ""; } catch (e) { return ""; } },
   ecrire(nom, txt) { if (A) return !!A.ecrire(nom, txt); try { localStorage.setItem("ja:" + nom, txt); return true; } catch (e) { return false; } },
   version() { try { return A ? A.version() : "essai navigateur"; } catch (e) { return "?"; } },
+  kickrRegler(mode, val) { try { return A ? !!A.kickrRegler(mode, val) : false; } catch (e) { return false; } },   // essai 39 : manquait depuis la 1.14 (ERG, pente, résistance, VTT ne s'enclenchaient pas)
   async copier(txt) { if (A) return !!A.copier(txt); try { await navigator.clipboard.writeText(txt); return true; } catch (e) { return false; } },
   enregistrer(nom, txt, type) { if (A) return A.enregistrer(nom, txt, type) || ""; try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = nom; a.click(); return nom; } catch (e) { return ""; } },
   partager(nom, txt, type) { if (A) return !!A.partager(nom, txt, type); return false; },
