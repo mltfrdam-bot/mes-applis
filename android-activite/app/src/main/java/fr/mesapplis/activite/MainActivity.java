@@ -684,6 +684,9 @@ public class MainActivity extends Activity {
             getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("vtt", texte == null ? "" : texte).apply();
             ServiceSeance s = ServiceSeance.actif; if (s != null) s.vttRecharger();
         }
+        /** Essai 40 : 📏 test FTP (réglages « type|… », voir TestFtp). */
+        @JavascriptInterface public boolean ftpDemarrer(String reglages) { ServiceSeance s = ServiceSeance.actif; return s != null && s.ftpDemarrer(reglages); }
+        @JavascriptInterface public boolean ftpArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.ftpArreter(); }
         @JavascriptInterface public boolean vttChanger(String quoi) { ServiceSeance s = ServiceSeance.actif; return s != null && s.vttChanger(quoi); }
 
         /** 1.13 : coupe ou remet la voix (renvoie true si la voix parle). */

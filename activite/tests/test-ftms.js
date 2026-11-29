@@ -30,5 +30,18 @@ test("Mon VTT : pente de la route (5 % plus dur, descente = 0 W), code gardé da
 test("Mon VTT : autre vélo (3 plateaux, pignons dans le désordre), rapport relu après appli tuée, réglages abîmés", () => {
   assert.deepStrictEqual(b.slice(17, 21), [36, 11, 18, 22]); assert.strictEqual(b[21], "Plateau 32, pignon 15"); assert.strictEqual(b[22], 3215);
   assert.strictEqual(b[23], 15); assert.strictEqual(b[24], 15); assert.deepStrictEqual(b.slice(25), [10, 30, 21]); });
+/* essai 40 : 📏 tests FTP (TestFtp.java) */
+execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "TestFtp.java"), path.join(racine, "android-activite/tests/EssaiTestFtp.java")], { env, stdio: "inherit" });
+const rf = spawnSync("java", ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", path.join(tmp, "classes"), "fr.mesapplis.activite.EssaiTestFtp"], { env, encoding: "utf8" });
+const f = JSON.parse((rf.stdout || "").trim() || "null"); assert.ok(f, rf.stderr);
+test("Test FTP rampe classique : 100 W +20 W/min après l'échauffement, fin quand la cadence tombe 10 s, FTP = 75 % de la meilleure minute (260 → 195)", () => {
+  assert.strictEqual(f.echaufW, 100); assert.strictEqual(f.maxCible, 280); assert.strictEqual(f.rampeFinieApres, 10); assert.strictEqual(f.rampeBase, 260); assert.strictEqual(f.rampeFtp, 195);
+  assert.strictEqual(f.calmeW, 60); assert.strictEqual(f.ditPalier9, 1); assert.strictEqual(f.ditDebut, 1); });
+test("Test FTP rampe douce (+10 W/min) et bouton Arrêter : FTP calculée quand même", () => { assert.strictEqual(f.douceCible, 110); assert.ok(f.douceArretFtp > 0); assert.strictEqual(f.douceFini, true); });
+test("Test FTP 20 min (Mon VTT, 95 % → 195 W) et 2 × 8 min (récup en ERG, 90 % → 216 W)", () => {
+  assert.strictEqual(f.vingtMode, 4); assert.strictEqual(f.vingtFtp, 195); assert.strictEqual(f.vingtFini, true); assert.strictEqual(f.recupW, 90); assert.strictEqual(f.deuxFtp, 216); });
+test("Test FTP arrêté pendant un effort = interrompu, pas de FTP ; secondes sautées ; réglages abîmés ; W/kg", () => {
+  assert.strictEqual(f.interFtp, 0); assert.strictEqual(f.interrompu, true); assert.strictEqual(f.sauteCible, 120);
+  assert.deepStrictEqual([f.abimeType, f.abimePct, f.abimeEff], ["60", 100, 3600]); assert.strictEqual(Number(f.wkg), 3.1); });
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("\n" + n + " tests réussis.");

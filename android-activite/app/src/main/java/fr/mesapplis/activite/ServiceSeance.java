@@ -91,6 +91,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     private static final Ftms.Mesure SANS_MESURE = new Ftms.Mesure();   // 1.13 : voix et prévision, coupables pendant la course
     // essai 37 : 🚲 « Mon VTT », les vitesses du vrai vélo imitées (watts recalculés chaque seconde, envoyés en ERG)
     private volatile Braquets vtt;
+    // essai 40 : 📏 test FTP en cours (ou fini, gardé pour l'affichage jusqu'au suivant)
+    private volatile TestFtp ftp;
+    private volatile long ftpDebut = 0;
+    private String ftpApplique = "";
     private volatile double penteRoute = 0;
     private volatile int vttCible = 0, vttEnvoye = -1;
     private long vttEnvoyeT = 0;
@@ -785,6 +789,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 suivreFantome(maintenant);
             }
             Velo v = velo;
+            if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
             if (v != null && e != null) { Ftms.Mesure m = kickr.frais() ? kickr.mesure() : SANS_MESURE; synchronized (m) { v.seconde((int) ((maintenant - e.debut) / 1000), v.mode() == Ftms.VTT ? vttSeconde(m, maintenant) : m); } }
             if (maintenant - dernierTaux >= 2000) { accTaux = (int) Math.round(accCompte * 1000.0 / Math.max(1, maintenant - dernierTaux)); accCompte = 0; dernierTaux = maintenant; }
             if (++compteur % 5 == 0) majNotification(false);
@@ -897,6 +902,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                   .append(",\"vit\":").append(v.mode() == Ftms.VTT && vtt != null ? (ok && m.cadence >= 0 ? String.format(Locale.ROOT, "%.1f", vtt.vitesse(m.cadence)) : "-1") : ok && m.vitesse >= 0 ? String.format(Locale.ROOT, "%.1f", m.vitesse) : "-1")
                   .append(",\"dist\":").append(Math.round(v.distance())).append(",\"mode\":").append(v.mode()).append(",\"val\":").append(String.format(Locale.ROOT, "%.1f", v.consigne()));
                 if (v.mode() == Ftms.VTT && vtt != null) sb.append(",\"vtt\":").append(vtt.etatJson(penteRoute, vttCible));
+                TestFtp tf = ftp; if (tf != null) sb.append(",\"ftp\":").append(tf.etatJson()).append(",\"ftpId\":").append(ftpDebut);
                 sb.append('}');
             }
         }
@@ -914,6 +920,46 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         v.regler(mode, valeur);
         h.post(() -> { kickr.regler(mode, valeur); majNotification(true); });
         return true;
+    }
+
+    // ---------- 📏 Test FTP (essai 40) ----------
+
+    /** Lance un test (réglages venus de la page). Seulement pendant une séance de home-trainer. */
+    boolean ftpDemarrer(String reglages) {
+        if (velo == null) return false;
+        h.post(() -> { ftp = TestFtp.lire(reglages); ftpDebut = System.currentTimeMillis(); ftpApplique = ""; });
+        return true;
+    }
+
+    /** Bouton « Arrêter le test » : la rampe se termine (FTP calculée), un effort en cours est compté comme interrompu. */
+    boolean ftpArreter() {
+        TestFtp t = ftp;
+        if (t == null || t.fini) return false;
+        h.post(() -> { t.arreter(); ftpAppliquer(t); String p = t.prendreADire(); if (p != null) parler(p); });
+        return true;
+    }
+
+    /** Fil principal, chaque seconde : fait avancer le test et règle le home-trainer. */
+    private void ftpSeconde(Velo v, long maintenant) {
+        TestFtp t = ftp;
+        if (t == null || t.fini) return;
+        Ftms.Mesure m = kickr.frais() ? kickr.mesure() : SANS_MESURE;
+        int w, cad; synchronized (m) { w = m.puissance; cad = (int) Math.round(m.cadence); }
+        t.seconde((int) ((maintenant - ftpDebut) / 1000), w, cad);
+        ftpAppliquer(t);
+        String p = t.prendreADire();
+        if (p != null) parler(p);
+    }
+
+    /** Envoie la consigne du test au home-trainer (ERG en watts, ou Mon VTT avec la côte du test). */
+    private void ftpAppliquer(TestFtp t) {
+        Velo v = velo; if (v == null) return;
+        String cle = t.mode + "/" + t.watts + "/" + t.pente;
+        boolean ecart = !t.fini && (t.mode == TestFtp.MODE_VTT ? v.mode() != Ftms.VTT : (v.mode() != Ftms.ERG || Math.round(v.consigne()) != t.watts));
+        if (cle.equals(ftpApplique) && !ecart) return;
+        ftpApplique = cle;
+        if (t.mode == TestFtp.MODE_VTT) { penteRoute = t.pente; if (v.mode() != Ftms.VTT) vttActiver(v, false); else vttEnvoyer(true); }
+        else { v.regler(Ftms.ERG, t.watts); kickr.regler(Ftms.ERG, t.watts); majNotification(true); }
     }
 
     // ---------- 🚲 Mon VTT (essai 37) ----------
