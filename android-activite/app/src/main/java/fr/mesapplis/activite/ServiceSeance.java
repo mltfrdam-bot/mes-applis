@@ -94,7 +94,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     // essai 40 : 📏 test FTP en cours (ou fini, gardé pour l'affichage jusqu'au suivant)
     private volatile TestFtp ftp;
     private volatile long ftpDebut = 0;
-    private String ftpApplique = "";
+    private String consigneCle = "";
+    // essai 41 : 🧩 séance préparée en cours (ou finie, gardée pour l'affichage)
+    private volatile PlanSeance plan;
+    private volatile long planDebut = 0;
     private volatile double penteRoute = 0;
     private volatile int vttCible = 0, vttEnvoye = -1;
     private long vttEnvoyeT = 0;
@@ -790,6 +793,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             }
             Velo v = velo;
             if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
+            if (v != null && e != null && plan != null) planSeconde(maintenant);
             if (v != null && e != null) { Ftms.Mesure m = kickr.frais() ? kickr.mesure() : SANS_MESURE; synchronized (m) { v.seconde((int) ((maintenant - e.debut) / 1000), v.mode() == Ftms.VTT ? vttSeconde(m, maintenant) : m); } }
             if (maintenant - dernierTaux >= 2000) { accTaux = (int) Math.round(accCompte * 1000.0 / Math.max(1, maintenant - dernierTaux)); accCompte = 0; dernierTaux = maintenant; }
             if (++compteur % 5 == 0) majNotification(false);
@@ -902,6 +906,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                   .append(",\"vit\":").append(v.mode() == Ftms.VTT && vtt != null ? (ok && m.cadence >= 0 ? String.format(Locale.ROOT, "%.1f", vtt.vitesse(m.cadence)) : "-1") : ok && m.vitesse >= 0 ? String.format(Locale.ROOT, "%.1f", m.vitesse) : "-1")
                   .append(",\"dist\":").append(Math.round(v.distance())).append(",\"mode\":").append(v.mode()).append(",\"val\":").append(String.format(Locale.ROOT, "%.1f", v.consigne()));
                 if (v.mode() == Ftms.VTT && vtt != null) sb.append(",\"vtt\":").append(vtt.etatJson(penteRoute, vttCible));
+                PlanSeance ps = plan; if (ps != null) sb.append(",\"plan\":").append(ps.etatJson()).append(",\"planId\":").append(planDebut);
                 TestFtp tf = ftp; if (tf != null) sb.append(",\"ftp\":").append(tf.etatJson()).append(",\"ftpId\":").append(ftpDebut);
                 sb.append('}');
             }
@@ -927,7 +932,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** Lance un test (réglages venus de la page). Seulement pendant une séance de home-trainer. */
     boolean ftpDemarrer(String reglages) {
         if (velo == null) return false;
-        h.post(() -> { ftp = TestFtp.lire(reglages); ftpDebut = System.currentTimeMillis(); ftpApplique = ""; });
+        h.post(() -> { plan = null; ftp = TestFtp.lire(reglages); ftpDebut = System.currentTimeMillis(); consigneCle = ""; });
         return true;
     }
 
@@ -951,15 +956,60 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         if (p != null) parler(p);
     }
 
-    /** Envoie la consigne du test au home-trainer (ERG en watts, ou Mon VTT avec la côte du test). */
+    /** Envoie la consigne du test au home-trainer (ERG en watts, ou Mon VTT avec la côte du test) ; imposée tant que le test tourne. */
     private void ftpAppliquer(TestFtp t) {
+        if (t.mode == TestFtp.MODE_VTT) consigne(Ftms.VTT, t.pente, !t.fini); else consigne(Ftms.ERG, t.watts, !t.fini);
+    }
+
+    /**
+     * Consigne venue d'un programme (test FTP, séance préparée). Envoyée quand elle change ;
+     * « imposer » la remet aussi si on a changé de mode à la main (test FTP). En Mon VTT, la valeur est la côte de la route.
+     */
+    private void consigne(int mode, double val, boolean imposer) {
         Velo v = velo; if (v == null) return;
-        String cle = t.mode + "/" + t.watts + "/" + t.pente;
-        boolean ecart = !t.fini && (t.mode == TestFtp.MODE_VTT ? v.mode() != Ftms.VTT : (v.mode() != Ftms.ERG || Math.round(v.consigne()) != t.watts));
-        if (cle.equals(ftpApplique) && !ecart) return;
-        ftpApplique = cle;
-        if (t.mode == TestFtp.MODE_VTT) { penteRoute = t.pente; if (v.mode() != Ftms.VTT) vttActiver(v, false); else vttEnvoyer(true); }
-        else { v.regler(Ftms.ERG, t.watts); kickr.regler(Ftms.ERG, t.watts); majNotification(true); }
+        String cle = mode + "/" + val;
+        boolean ecart = imposer && (mode == Ftms.VTT ? v.mode() != Ftms.VTT : (v.mode() != mode || Math.abs(v.consigne() - val) > 0.01));
+        if (cle.equals(consigneCle) && !ecart) return;
+        consigneCle = cle;
+        if (mode == Ftms.VTT) { penteRoute = val; if (v.mode() != Ftms.VTT) vttActiver(v, false); else vttEnvoyer(true); }
+        else { v.regler(mode, val); kickr.regler(mode, val); majNotification(true); }
+    }
+
+    // ---------- 🧩 Séance préparée (essai 41) ----------
+
+    /** Lance une séance préparée (texte venu de la page, voir PlanSeance). Arrête un test FTP en cours. */
+    boolean planDemarrer(String texte) {
+        if (velo == null) return false;
+        h.post(() -> { ftp = null; plan = PlanSeance.lire(texte); planDebut = System.currentTimeMillis(); consigneCle = ""; planSeconde(System.currentTimeMillis()); });
+        return true;
+    }
+
+    boolean planSuivant() {
+        PlanSeance p = plan; if (p == null || p.fini) return false;
+        h.post(() -> { p.suivant(); planAppliquer(p); });
+        return true;
+    }
+
+    boolean planArreter() {
+        PlanSeance p = plan; if (p == null || p.fini) return false;
+        h.post(() -> { p.arreter(); planAppliquer(p); });
+        return true;
+    }
+
+    private void planSeconde(long maintenant) {
+        PlanSeance p = plan;
+        if (p == null || p.fini) return;
+        Ftms.Mesure m = kickr.frais() ? kickr.mesure() : SANS_MESURE;
+        int w; synchronized (m) { w = m.puissance; }
+        p.seconde((int) ((maintenant - planDebut) / 1000), w);
+        planAppliquer(p);
+    }
+
+    /** Consigne du bloc (pas imposée : on peut la changer à la main jusqu'au bloc suivant) + annonce. */
+    private void planAppliquer(PlanSeance p) {
+        consigne(p.mode, p.valeur, false);
+        String s = p.prendreADire();
+        if (s != null) parler(s);
     }
 
     // ---------- 🚲 Mon VTT (essai 37) ----------

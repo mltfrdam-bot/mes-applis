@@ -43,5 +43,18 @@ test("Test FTP 20 min (Mon VTT, 95 % → 195 W) et 2 × 8 min (récup en ERG, 90
 test("Test FTP arrêté pendant un effort = interrompu, pas de FTP ; secondes sautées ; réglages abîmés ; W/kg", () => {
   assert.strictEqual(f.interFtp, 0); assert.strictEqual(f.interrompu, true); assert.strictEqual(f.sauteCible, 120);
   assert.deepStrictEqual([f.abimeType, f.abimePct, f.abimeEff], ["60", 100, 3600]); assert.strictEqual(Number(f.wkg), 3.1); });
+/* essai 41 : 🧩 séances préparées (PlanSeance.java) */
+execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "PlanSeance.java"), path.join(racine, "android-activite/tests/EssaiPlanSeance.java")], { env, stdio: "inherit" });
+const rp = spawnSync("java", ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", path.join(tmp, "classes"), "fr.mesapplis.activite.EssaiPlanSeance"], { env, encoding: "utf8" });
+const p = JSON.parse((rp.stdout || "").trim() || "null"); assert.ok(p, rp.stderr);
+test("Séance préparée : blocs enchaînés (ERG 100 → ERG 250 → Mon VTT côte 6 % → libre), lignes cassées ignorées, moyennes par bloc", () => {
+  assert.strictEqual(p.nb, 4); assert.deepStrictEqual([p.m0, p.v0, p.m70, p.v70, p.m100, p.v100, p.m130, p.fini], [1, 100, 1, 250, 4, 6, 0, true]);
+  assert.deepStrictEqual(p.etat.moys, [100, 240, 240, 240]); });
+test("Séance préparée : annonces (texte de la page, sinon automatique, 10 secondes, dernier bloc, fin)", () => {
+  ["Échauffement, 1 minute à 100 watts.", "30 secondes à 250 watts.", "Côte en Mon VTT.", "Dernier bloc. 20 secondes libre.", "Séance terminée"].forEach(x => assert.ok(p.dit.includes(x), x + " | " + p.dit));
+  assert.strictEqual(p.dit.split("10 secondes.").length - 1, 3); });
+test("Séance préparée : ⏭ bloc suivant, ⏹ arrêt (repasse en libre), durées dites", () => {
+  assert.strictEqual(p.suivV, 200); assert.strictEqual(p.suivReste, 1200); assert.strictEqual(p.stopFini, true); assert.strictEqual(p.stopMode, 0); assert.ok(p.stopDit.startsWith("Séance préparée arrêtée"));
+  assert.deepStrictEqual([p.d1, p.d2], ["1 minute 30", "45 secondes"]); });
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("\n" + n + " tests réussis.");

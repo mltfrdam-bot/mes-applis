@@ -685,6 +685,10 @@ public class MainActivity extends Activity {
             ServiceSeance s = ServiceSeance.actif; if (s != null) s.vttRecharger();
         }
         /** Essai 40 : 📏 test FTP (réglages « type|… », voir TestFtp). */
+        /** Essai 41 : 🧩 séance préparée (texte : nom puis une ligne par bloc, voir PlanSeance). */
+        @JavascriptInterface public boolean planDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.planDemarrer(texte); }
+        @JavascriptInterface public boolean planSuivant() { ServiceSeance s = ServiceSeance.actif; return s != null && s.planSuivant(); }
+        @JavascriptInterface public boolean planArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.planArreter(); }
         @JavascriptInterface public boolean ftpDemarrer(String reglages) { ServiceSeance s = ServiceSeance.actif; return s != null && s.ftpDemarrer(reglages); }
         @JavascriptInterface public boolean ftpArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.ftpArreter(); }
         @JavascriptInterface public boolean vttChanger(String quoi) { ServiceSeance s = ServiceSeance.actif; return s != null && s.vttChanger(quoi); }
