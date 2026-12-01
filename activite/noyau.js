@@ -908,8 +908,9 @@ function lignesVelo(R) { const V = R.velo; if (!V) return []; const T = ["", "HO
 
 /* ===== 🗺️ Parcours du home-trainer (essai 42) : profil d'altitude tiré d'un GPX ou d'un .fit ===== */
 function gpxLire(texte) { const t = String(texte || ""), pts = [], re = /<(trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/g; let m;
-  while ((m = re.exec(t))) { const la = /lat\s*=\s*["']([-\d.eE+]+)["']/.exec(m[2]), lo = /lon\s*=\s*["']([-\d.eE+]+)["']/.exec(m[2]), el = /<ele>\s*([-\d.eE+]+)\s*<\/ele>/.exec(m[3] || "");
-    if (la && lo) pts.push({ la: Number(la[1]), lo: Number(lo[1]), alt: el ? Number(el[1]) : null }); }
+  while ((m = re.exec(t))) { const la = /lat\s*=\s*["']([-\d.eE+]+)["']/.exec(m[2]), lo = /lon\s*=\s*["']([-\d.eE+]+)["']/.exec(m[2]), el = /<ele>\s*([-\d.eE+]+)\s*<\/ele>/.exec(m[3] || ""),
+      ti = /<time>\s*([^<]+?)\s*<\/time>/.exec(m[3] || ""), hr = /<(?:\w+:)?hr>\s*(\d+)\s*<\/(?:\w+:)?hr>/.exec(m[3] || ""), t = ti ? Date.parse(ti[1]) / 1000 : NaN;
+    if (la && lo) pts.push({ la: Number(la[1]), lo: Number(lo[1]), alt: el ? Number(el[1]) : null, t: isFinite(t) ? t : null, fc: hr ? Number(hr[1]) : null }); }
   if (pts.length < 10) throw new Error("Ce fichier ne contient pas de parcours GPX (moins de 10 points)."); return pts; }
 /* points {la, lo, alt, d?} → altitude tous les « pas » mètres (sans lissage), distance totale */
 function parcoursProfil(pts, pas) { pas = pas || 10; const D = [], A = []; let d = 0, prec = null; const avecD = pts.some(p => p.d != null && p.la == null);
@@ -918,7 +919,16 @@ function parcoursProfil(pts, pas) { pas = pas || 10; const D = [], A = []; let d
   if (D.length < 2) throw new Error("Ce fichier n'a pas d'altitude : impossible d'en tirer les pentes.");
   const total = D[D.length - 1] - D[0], alts = []; let j = 0;
   for (let x = D[0]; x <= D[D.length - 1] + 1e-6; x += pas) { while (j < D.length - 2 && D[j + 1] < x) j++; const k = D[j + 1] > D[j] ? (x - D[j]) / (D[j + 1] - D[j]) : 0; alts.push(Math.round((A[j] + (A[j + 1] - A[j]) * Math.max(0, Math.min(1, k))) * 10) / 10); }
-  return { pas, alts, total: Math.round(total) }; }
+  return { pas, alts, total: Math.round(total), fant: parcoursFantome(pts, D[0], total) }; }
+/* essai 44 : 👻 fantôme du parcours — distance (m, depuis le début du profil) et cardio toutes les 5 s de la vraie sortie, arrêts compris ; null sans heures */
+function parcoursFantome(pts, d0, total) { const T = [], X = [], F = []; let d = 0, prec = null; const avecD = pts.some(p => p.d != null && p.la == null);
+  pts.forEach(p => { if (avecD) { if (p.d != null) d = Math.max(d, p.d); } else if (p.la != null && p.lo != null) { if (prec) d += fitDistance(prec, p); prec = p; } else return;
+    if (p.t != null && isFinite(p.t) && (!T.length || p.t > T[T.length - 1])) { T.push(p.t); X.push(Math.max(0, Math.min(total, d - d0))); F.push(p.fc || 0); } });
+  if (T.length < 10 || T[T.length - 1] - T[0] < 60) return null;
+  const pasF = 5, dist = [], fc = []; let j = 0;
+  for (let t = T[0]; t <= T[T.length - 1] + 1e-6; t += pasF) { while (j < T.length - 2 && T[j + 1] < t) j++; const k = T[j + 1] > T[j] ? Math.max(0, Math.min(1, (t - T[j]) / (T[j + 1] - T[j]))) : 0;
+    dist.push(Math.round(X[j] + (X[j + 1] - X[j]) * k)); fc.push(k < 0.5 ? F[j] : F[j + 1]); }
+  return { pas: pasF, d: dist, fc: fc.some(x => x > 0) ? fc : null, duree: Math.round(T[T.length - 1] - T[0]) }; }
 /* lissage (moyenne glissante sur « lissage » mètres) et dénivelé positif */
 function parcoursLisser(alts, pas, lissage) { const n = Math.max(0, Math.round((lissage || 0) / pas / 2)); if (!n) return alts.slice();
   return alts.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(alts.length - 1, i + n); k++) { s += alts[k]; c++; } return Math.round(s / c * 10) / 10; }); }
@@ -980,7 +990,7 @@ const N = { FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, l
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
-  gpxLire, parcoursProfil, parcoursLisser, parcoursDplus, vttCodeTxt,
+  gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursDplus, vttCodeTxt,
   gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,

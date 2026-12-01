@@ -7,7 +7,9 @@ import java.util.Locale;
 /**
  * 🗺️ Parcours du home-trainer (essai 42) : le dénivelé d'une vraie sortie (GPX ou FIT) rejoué en Mon VTT.
  * La page envoie le profil déjà lissé, un point tous les « pas » mètres :
- * « nom » / « pas en m » / « difficulté en % » / « alt0,alt1,alt2… » (mètres).
+ * « nom » / « pas en m » / « difficulté en % » / « alt0,alt1,alt2… » (mètres)
+ * puis, essai 44, le 👻 fantôme de la vraie sortie (facultatif) : « pas en s » / « distances (m) » / « cardios (0 = inconnu) ».
+ * ⏸ pause : ni toi ni le fantôme n'avancez, le home-trainer repasse à plat.
  * Le service avance la position avec la vitesse de Mon VTT (pignon × cadence) et envoie la pente de l'endroit comme côte de Mon VTT.
  * Java simple, testé hors du téléphone (android-activite/tests/EssaiParcoursHt.java).
  */
@@ -21,11 +23,17 @@ final class ParcoursHt {
     private double pos = 0;
     private long dernierMs = -1;
     private int dernierKm = 0;
+    // 👻 fantôme (essai 44) et ⏸ pause
+    final double[] fantD; final int[] fantFc; final double fantPas;
+    private double tEcoule = 0;           // s roulées depuis le départ (sans les pauses)
+    boolean pause = false;
+    private int cote = 0;                 // dernier côté connu par rapport au fantôme : 1 devant, -1 derrière
+    private boolean fantArriveDit = false;
     boolean fini = false;
     private String aDire = null;
 
-    private ParcoursHt(String nom, double pas, double difficulte, double[] alt) {
-        this.nom = nom; this.pas = pas; this.difficulte = difficulte; this.alt = alt;
+    private ParcoursHt(String nom, double pas, double difficulte, double[] alt, double fantPas, double[] fantD, int[] fantFc) {
+        this.nom = nom; this.pas = pas; this.difficulte = difficulte; this.alt = alt; this.fantPas = fantPas; this.fantD = fantD; this.fantFc = fantFc;
         this.total = pas * (alt.length - 1);
         double d = 0; for (int i = 1; i < alt.length; i++) d += Math.max(0, alt[i] - alt[i - 1]);
         this.dplusTotal = d;
@@ -43,7 +51,17 @@ final class ParcoursHt {
         if (a.size() < 2) { a.clear(); a.add(0.0); a.add(0.0); }
         double[] alt = new double[a.size()];
         for (int i = 0; i < alt.length; i++) alt[i] = a.get(i);
-        return new ParcoursHt(nom, pas, dif, alt);
+        double fp = 5; double[] fd = null; int[] ff = null;
+        try {
+            if (l.length > 5) {
+                fp = Math.max(1, Math.min(60, Double.parseDouble(l[4].trim())));
+                String[] x = l[5].split(","); fd = new double[x.length];
+                for (int i = 0; i < x.length; i++) fd[i] = Double.parseDouble(x[i].trim());
+                if (fd.length < 3) fd = null;
+                if (fd != null && l.length > 6 && !l[6].trim().isEmpty()) { String[] y = l[6].split(","); ff = new int[fd.length]; for (int i = 0; i < Math.min(y.length, ff.length); i++) ff[i] = (int) Double.parseDouble(y[i].trim()); }
+            }
+        } catch (Exception e) { fd = null; ff = null; }
+        return new ParcoursHt(nom, pas, dif, alt, fp, fd, ff);
     }
 
     /** Pente brute du fichier (en %) au point p (m), bornée de -15 à 20 %. */
@@ -54,7 +72,30 @@ final class ParcoursHt {
     }
 
     /** Pente envoyée à Mon VTT : celle du fichier × difficulté ; 0 une fois arrivé. */
-    double pente() { return fini ? 0 : penteFichier(pos) * difficulte / 100.0; }
+    double pente() { return fini || pause ? 0 : penteFichier(pos) * difficulte / 100.0; }
+
+    // ---------- 👻 fantôme ----------
+    boolean aFantome() { return fantD != null; }
+    private double fantA(double t) { double x = Math.max(0, t / fantPas); int i = (int) Math.floor(x); if (i >= fantD.length - 1) return fantD[fantD.length - 1]; return fantD[i] + (fantD[i + 1] - fantD[i]) * (x - i); }
+    double fantPos() { return fantD == null ? 0 : fantA(tEcoule); }
+    boolean fantFini() { return fantD != null && tEcoule >= fantPas * (fantD.length - 1); }
+    /** Vitesse du fantôme en km/h (moyenne sur 10 s autour du moment). */
+    double fantVitesse() { if (fantD == null || fantFini()) return 0; return Math.max(0, (fantA(tEcoule + 5) - fantA(Math.max(0, tEcoule - 5))) / (Math.min(tEcoule, 5) + 5) * 3.6); }
+    int fantCardio() { if (fantFc == null) return 0; int i = (int) Math.round(tEcoule / fantPas); return fantFc[Math.max(0, Math.min(fantFc.length - 1, i))]; }
+    /** Temps mis par le fantôme pour arriver à la distance d (s), ou -1 s'il n'y arrive pas. */
+    double fantTempsA(double d) { if (fantD == null) return -1; for (int i = 1; i < fantD.length; i++) if (fantD[i] >= d) { double a = fantD[i - 1], b = fantD[i]; return fantPas * (i - 1 + (b > a ? (d - a) / (b - a) : 0)); } return -1; }
+    /** Écart en secondes : + = tu es en avance (le fantôme est passé ici plus tard que toi). */
+    double ecartS() { double tf = fantTempsA(pos); return tf < 0 ? Double.NaN : tf - tEcoule; }
+    static String secondes(double s) { long n = Math.round(Math.abs(s)); return n < 60 ? n + " secondes" : (n / 60) + " minute" + (n / 60 > 1 ? "s" : "") + (n % 60 > 0 ? " " + (n % 60) : ""); }
+    private String ecartPhrase() {
+        double e = ecartS(), m = pos - fantPos();
+        if (Double.isNaN(e)) return m >= 0 ? "Tu as " + km(m) + " d'avance sur ton fantôme." : "Ton fantôme a " + km(-m) + " d'avance.";
+        if (Math.abs(e) < 3) return "Tu es à la hauteur de ton fantôme.";
+        return e > 0 ? "Tu as " + secondes(e) + " d'avance sur ton fantôme." : "Ton fantôme est " + secondes(e) + " devant.";
+    }
+
+    /** ⏸ / ▶ : renvoie vrai si on est maintenant en pause. */
+    boolean basculerPause() { if (fini) return false; pause = !pause; dire(pause ? "Pause. Le home-trainer passe à plat." : "C'est reparti !"); return pause; }
 
     double altitude(double p) {
         double x = Math.max(0, Math.min(total, p)) / pas; int i = (int) Math.floor(x);
@@ -93,8 +134,20 @@ final class ParcoursHt {
         if (dernierMs < 0) { dernierMs = ms; dire("Parcours " + nom + " : " + km(total) + ", " + Math.round(dplusTotal) + " mètres de dénivelé. Bonne route !"); return; }
         double dt = Math.max(0, Math.min(5, (ms - dernierMs) / 1000.0));
         dernierMs = ms;
+        if (pause) return;
+        tEcoule += dt;
         if (vitesseKmh > 0) pos += vitesseKmh / 3.6 * dt;
-        if (pos >= total) { pos = total; fini = true; dire("Arrivée ! " + km(total) + " et " + Math.round(dplusTotal) + " mètres de dénivelé. Bravo !"); return; }
+        if (fantD != null) {
+            double m = pos - fantPos();
+            if (m > 10 && cote < 0) { dire("Tu dépasses ton fantôme !"); }
+            else if (m < -10 && cote > 0) { dire("Ton fantôme te dépasse."); }
+            if (m > 10) cote = 1; else if (m < -10) cote = -1;
+            if (!fantArriveDit && fantFini() && pos < total) { fantArriveDit = true; dire("Ton fantôme est arrivé. Reste " + km(total - pos) + "."); }
+        }
+        if (pos >= total) { pos = total; fini = true;
+            String f = "";
+            if (fantD != null) { double tf = fantTempsA(total); if (tf >= 0) { double e = tf - tEcoule; f = Math.abs(e) < 3 ? " À égalité avec ton fantôme !" : e > 0 ? " Tu bats ton fantôme de " + secondes(e) + " !" : " Ton fantôme gagne de " + secondes(e) + "."; } }
+            dire("Arrivée ! " + km(total) + " et " + Math.round(dplusTotal) + " mètres de dénivelé." + f); return; }
         for (Cote c : cotes) {
             if (!c.annoncee && pos >= c.debut - 200 && pos < c.fin) { c.annoncee = true;
                 double dans = c.debut - pos;
@@ -102,7 +155,7 @@ final class ParcoursHt {
             if (!c.sommet && pos >= c.fin) { c.sommet = true; if (c.annoncee) dire("Sommet !"); }
         }
         int k = (int) (pos / 1000);
-        if (k > dernierKm) { dernierKm = k; dire("Kilomètre " + k + ". Reste " + km(total - pos) + " et " + Math.round(Math.max(0, dplusTotal - dplusFait())) + " mètres de dénivelé."); }
+        if (k > dernierKm) { dernierKm = k; dire("Kilomètre " + k + ". Reste " + km(total - pos) + " et " + Math.round(Math.max(0, dplusTotal - dplusFait())) + " mètres de dénivelé." + (fantD != null ? " " + ecartPhrase() : "")); }
     }
 
     /** ⏹ arrêt du parcours. */
@@ -114,8 +167,10 @@ final class ParcoursHt {
         Cote pro = null;
         for (Cote c : cotes) if (c.fin > pos) { pro = c; break; }
         return String.format(Locale.ROOT,
-                "{\"nom\":\"%s\",\"pos\":%.0f,\"total\":%.0f,\"pente\":%.1f,\"penteF\":%.1f,\"dif\":%.0f,\"alt\":%.0f,\"dplus\":%.0f,\"dplusT\":%.0f,\"fini\":%b,\"cote\":%s}",
-                nom.replace("\\", "/").replace("\"", "'"), pos, total, pente(), fini ? 0 : penteFichier(pos), difficulte, altitude(pos), dplusFait(), dplusTotal, fini,
-                pro == null ? "null" : String.format(Locale.ROOT, "{\"dans\":%.0f,\"lon\":%.0f,\"pente\":%.1f}", Math.max(0, pro.debut - pos), pro.fin - pro.debut, pro.pente));
+                "{\"nom\":\"%s\",\"pos\":%.0f,\"total\":%.0f,\"pente\":%.1f,\"penteF\":%.1f,\"dif\":%.0f,\"alt\":%.0f,\"dplus\":%.0f,\"dplusT\":%.0f,\"fini\":%b,\"pause\":%b,\"t\":%.0f,\"cote\":%s,\"fant\":%s}",
+                nom.replace("\\", "/").replace("\"", "'"), pos, total, pente(), fini ? 0 : penteFichier(pos), difficulte, altitude(pos), dplusFait(), dplusTotal, fini, pause, tEcoule,
+                pro == null ? "null" : String.format(Locale.ROOT, "{\"dans\":%.0f,\"lon\":%.0f,\"pente\":%.1f}", Math.max(0, pro.debut - pos), pro.fin - pro.debut, pro.pente),
+                fantD == null ? "null" : String.format(Locale.ROOT, "{\"pos\":%.0f,\"vit\":%.1f,\"fc\":%d,\"ecartM\":%.0f,\"ecartS\":%s,\"fini\":%b}",
+                        fantPos(), fantVitesse(), fantCardio(), pos - fantPos(), Double.isNaN(ecartS()) ? "null" : String.valueOf(Math.round(ecartS())), fantFini()));
     }
 }

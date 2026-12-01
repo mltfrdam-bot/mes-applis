@@ -694,6 +694,7 @@ public class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public boolean routeDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeDemarrer(texte); }
+        @JavascriptInterface public boolean routePause() { ServiceSeance s = ServiceSeance.actif; return s != null && s.routePause(); }
         @JavascriptInterface public boolean routeArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeArreter(); }
         /** Essai 41 : 🧩 séance préparée (texte : nom puis une ligne par bloc, voir PlanSeance). */
         @JavascriptInterface public boolean planDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.planDemarrer(texte); }

@@ -66,6 +66,12 @@ test("Parcours : 3 km (plat 1 km, côte 1 km à 6 %, descente), côte trouvée, 
 test("Parcours : on avance avec la vitesse (36 km/h = 10 m/s), annonces (départ, côte 200 m avant, sommet, kilomètres, arrivée)", () => {
   assert.strictEqual(rt.posApres60s, 600); assert.strictEqual(rt.fini, true);
   ["Parcours Essai : 3 kilomètres, 60 mètres de dénivelé", "Dans 200 mètres, côte de 1 kilomètre à 6 pour cent.", "Sommet !", "Kilomètre 1.", "Kilomètre 2.", "Arrivée !"].forEach(x => assert.ok(rt.dit.includes(x), x + " | " + rt.dit)); });
+test("Parcours 👻 : fantôme à 18 km/h (position, vitesse, cardio), écart en secondes, annonces aux kilomètres, victoire à l'arrivée", () => {
+  assert.deepStrictEqual([rt.gFant, rt.gFantPos, rt.gFantVit, rt.gFantFc, rt.gEcartS], [true, 300, 18, 130, 60]);
+  ["Tu as 1 minute 40 d'avance sur ton fantôme.", "Tu bats ton fantôme de"].forEach(x => assert.ok(rt.gDit.includes(x), x + " | " + rt.gDit));
+  assert.ok(rt.hDit.includes("Tu dépasses ton fantôme !"), rt.hDit); assert.strictEqual(rt.hFc, 0); assert.deepStrictEqual([rt.sansFant, rt.sansFantJson], [false, true]); });
+test("Parcours ⏸ pause : ni toi ni le fantôme n'avancez, home-trainer à plat", () => {
+  assert.deepStrictEqual([rt.pausePos, rt.pauseFant, rt.pausePente], [600, 300, 0]); assert.ok(rt.pauseDit.startsWith("Pause.")); });
 test("Mon VTT : inertie lue (3 s par défaut, 0 à 10), journal des changements avec les watts mesurés 1, 3 et 5 s après", () => {
   assert.deepStrictEqual([rt.inertieDef, rt.inertie0, rt.inertieMax], [3, 0, 3]);
   assert.deepStrictEqual(rt.j, [[10, "Vitesse 6 → 7 · 30×18", 70, 95, 80, 71, 85, 94]]); assert.strictEqual(rt.jRepris, 1); });

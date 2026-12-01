@@ -1013,6 +1013,13 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         return true;
     }
 
+    /** ⏸ / ▶ du parcours (le fantôme s'arrête aussi ; le home-trainer passe à plat). */
+    boolean routePause() {
+        ParcoursHt r = route; if (r == null || r.fini) return false;
+        h.post(() -> { boolean p = r.basculerPause(); penteRoute = r.pente(); vttEnvoyer(true); String d = r.prendreADire(); if (d != null) parler(d); journal(p ? "Parcours en pause" : "Parcours repris", vttCible, vttCible); });
+        return true;
+    }
+
     boolean routeArreter() {
         ParcoursHt r = route; if (r == null || r.fini) return false;
         h.post(() -> { r.arreter(); penteRoute = 0; vttEnvoyer(true); String p = r.prendreADire(); if (p != null) parler(p); journal("Parcours arrêté", vttCible, vttCible); });

@@ -21,6 +21,26 @@ public class EssaiParcoursHt {
         sb.append(",\"posApres60s\":").append(Math.round(p.position()));
         for (int s = 61; s <= 400 && !p.fini; s++) { ms += 1000; p.avancer(ms, 36); String x = p.prendreADire(); if (x != null) dit.append(x).append(" / "); }
         sb.append(",\"fini\":").append(p.fini).append(",\"dit\":\"").append(dit.toString().replace("\"", "'")).append('"');
+        // 👻 fantôme (essai 44) : vraie sortie à 18 km/h (5 m/s), cardio 130 ; toi à 36 km/h
+        StringBuilder fd = new StringBuilder(), ff = new StringBuilder();
+        for (int i = 0; i <= 120; i++) { fd.append(i == 0 ? "" : ",").append(Math.min(3000, i * 25)); ff.append(i == 0 ? "" : ",").append(130); }
+        ParcoursHt g = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n5\n" + fd + "\n" + ff);
+        StringBuilder gd = new StringBuilder(); long gm = 0; g.avancer(gm, 36); g.prendreADire();
+        for (int s = 1; s <= 60; s++) { gm += 1000; g.avancer(gm, 36); String x = g.prendreADire(); if (x != null) gd.append(x).append(" / "); }
+        sb.append(",\"gFant\":").append(g.aFantome()).append(",\"gFantPos\":").append(Math.round(g.fantPos())).append(",\"gFantVit\":").append(Math.round(g.fantVitesse()))
+          .append(",\"gFantFc\":").append(g.fantCardio()).append(",\"gEcartS\":").append(Math.round(g.ecartS()));
+        // ⏸ pause : 20 s sans avancer, pente à plat
+        g.basculerPause(); String pd = g.prendreADire(); for (int s = 1; s <= 20; s++) { gm += 1000; g.avancer(gm, 36); }
+        sb.append(",\"pausePos\":").append(Math.round(g.position())).append(",\"pauseFant\":").append(Math.round(g.fantPos())).append(",\"pausePente\":").append(g.pente()).append(",\"pauseDit\":\"").append(pd).append('"');
+        g.basculerPause(); g.prendreADire();
+        for (int s = 1; s <= 400 && !g.fini; s++) { gm += 1000; g.avancer(gm, 36); String x = g.prendreADire(); if (x != null) gd.append(x).append(" / "); }
+        sb.append(",\"gDit\":\"").append(gd.toString().replace("\"", "'")).append('"');
+        // dépassement : toi à 10 km/h derrière un fantôme à 18 km/h, puis 40 km/h
+        ParcoursHt h = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n5\n" + fd);
+        StringBuilder hd = new StringBuilder(); long hm = 0; h.avancer(hm, 10);
+        for (int s = 1; s <= 120; s++) { hm += 1000; h.avancer(hm, s < 60 ? 10 : 40); String x = h.prendreADire(); if (x != null) hd.append(x).append(" / "); }
+        sb.append(",\"hDit\":\"").append(hd.toString().replace("\"", "'")).append("\",\"hFc\":").append(h.fantCardio());
+        ParcoursHt sansF = ParcoursHt.lire("Essai\n10\n100\n" + alt); sb.append(",\"sansFant\":").append(sansF.aFantome()).append(",\"sansFantJson\":").append(sansF.etatJson().contains("\"fant\":null"));
         // inertie
         sb.append(",\"inertieDef\":").append(Math.round(Braquets.lire("").inertie)).append(",\"inertie0\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|0")).inertie))
           .append(",\"inertieMax\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|99")).inertie));
