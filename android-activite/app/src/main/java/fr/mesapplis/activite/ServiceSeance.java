@@ -1006,8 +1006,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         h.post(() -> {
             ftp = null; plan = null;
             route = ParcoursHt.lire(texte); routeDebut = System.currentTimeMillis();
+            // essai 45 : en Mon VTT, la consigne n'est pas en watts (le 01/12 le rapport affichait « 302106 → 0 W ») : on note la cible en watts
+            int avant = v.mode() == Ftms.VTT ? vttCible : (int) Math.round(v.consigne());
             if (v.mode() != Ftms.VTT) vttActiver(v, false);
-            journal("Parcours " + route.nom, (int) Math.round(v.consigne()), vttCible);
+            journal("Parcours " + route.nom, avant, vttCible);
             routeSeconde(v, System.currentTimeMillis());
         });
         return true;
