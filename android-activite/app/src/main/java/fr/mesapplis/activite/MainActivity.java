@@ -139,7 +139,7 @@ public class MainActivity extends Activity {
 
     private static final int CHOIX_FICHIER = 41;
     private static final int CHOIX_CARNET = 42;
-    private static final int CHOIX_PARCOURS = 43;   // essai 42 : fichier GPX ou FIT d'un parcours de home-trainer
+    private static final int CHOIX_PARCOURS = 45;   // essai 42 : fichier GPX ou FIT d'un parcours de home-trainer (essai 43 : 43 était déjà pris par le choix du contact)
     private static final int CHOIX_CONTACT = 43;
     /** 1.20 : le carnet intégré utilise un champ « fichier » classique (import de sauvegarde) : Android le sert ici. */
     private ValueCallback<Uri[]> choixCarnet;
@@ -1035,14 +1035,18 @@ public class MainActivity extends Activity {
         if (code == CHOIX_PARCOURS) {
             if (res != RESULT_OK || data == null || data.getData() == null) return;
             final Uri u = data.getData();
+            Bug.note(this, "Parcours", "fichier choisi : " + nomDuFichier(u));
+            js("window.toast && toast('🗺️ Lecture du parcours…', 2000)");
             new Thread(() -> {
                 try (InputStream in = getContentResolver().openInputStream(u)) {
                     if (in == null) throw new IOException("Impossible d'ouvrir ce fichier.");
                     ByteArrayOutputStream tout = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n;
                     while ((n = in.read(b)) > 0) { tout.write(b, 0, n); if (tout.size() > 30 * 1024 * 1024) throw new IOException("Fichier trop gros (plus de 30 Mo)."); }
                     if (!ecrireFichier(new File(dossier, "import-parcours.txt"), android.util.Base64.encodeToString(tout.toByteArray(), android.util.Base64.NO_WRAP))) throw new IOException("Le téléphone a refusé d'écrire le fichier.");
+                    Bug.note(this, "Parcours", "fichier lu : " + tout.size() + " octets");
                     js("window.surParcours && window.surParcours(true, " + JSONObject.quote(nomDuFichier(u)) + ")");
                 } catch (Throwable e) {
+                    Bug.note(this, "Parcours", "lecture impossible : " + e);
                     js("window.surParcours && window.surParcours(false, " + JSONObject.quote(e instanceof IOException && e.getMessage() != null ? e.getMessage() : "Lecture impossible.") + ")");
                 }
             }).start();

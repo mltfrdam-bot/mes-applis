@@ -373,7 +373,8 @@ function rtListeHtml() { const l = rtListe().slice().sort((a, b) => b.id - a.id)
     '<div class="ligne"><button class="sec" data-do="rtRegl">✔ Enregistrer les réglages</button><button class="sec" data-do="fermer">Fermer</button></div>'; }
 function rtReglLire() { const d = Number($("#rtDif") && $("#rtDif").value), l = Number($("#rtLis") && $("#rtLis").value);
   if (d >= 10 && d <= 150) BASE.reglages["parcours-dif"] = String(Math.round(d)); if (l >= 0 && l <= 500) BASE.reglages["parcours-lissage"] = String(Math.round(l)); sauver(); }
-window.surParcours = function (ok, nom) { if (!ok) { info("Fichier refusé", "<p>" + esc(nom || "Lecture impossible.") + "</p>"); return; }
+window.surParcours = function (ok, nom) { try { surParcoursIci(ok, nom); } catch (e) { info("Parcours : erreur", "<p>" + esc(String(e && e.message || e)) + "</p><p class='aide'>Copie ce message à Claude.</p>"); } };
+function surParcoursIci(ok, nom) { if (!ok) { info("Fichier refusé", "<p>" + esc(nom || "Lecture impossible.") + "</p>"); return; }
   let oct; try { const b = atob(Pont.lire("import-parcours.txt")); oct = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) oct[i] = b.charCodeAt(i); } catch (e) { info("Fichier refusé", "<p>Ce fichier est illisible.</p>"); return; }
   let pts; try { pts = (oct.length > 12 && String.fromCharCode(oct[8], oct[9], oct[10], oct[11]) === ".FIT") ? N.fitLire(oct).pts : N.gpxLire(new TextDecoder("utf-8").decode(oct)); }
   catch (e) { info("Fichier refusé", "<p>" + esc(e.message || "Ce n'est ni un GPX ni un .fit.") + "</p><p class='aide'>Il faut un fichier GPX (trace avec altitude) ou un .fit de montre.</p>"); return; }
@@ -381,7 +382,7 @@ window.surParcours = function (ok, nom) { if (!ok) { info("Fichier refusé", "<p
   if (pr.total < 300) { info("Fichier refusé", "<p>Parcours trop court (" + pr.total + " m).</p>"); return; }
   const nm = String(nom || "Parcours").replace(/\.(gpx|fit)$/i, "").slice(0, 60), d = N.parcoursDplus(N.parcoursLisser(pr.alts, pr.pas, 50));
   if (rtListe().some(x => x.nom === nm && Math.abs(x.total - pr.total) < 5)) { fenetre(rtListeHtml()); toast("Ce parcours est déjà là.", 2000); return; }
-  rtEcrire({ id: Date.now(), nom: nm, pas: pr.pas, alts: pr.alts, total: pr.total, dplus: d }); fenetre(rtListeHtml()); toast("🗺️ " + nm + " : " + N.kmTxt(pr.total) + ", " + d + " m de D+", 3000); };
+  rtEcrire({ id: Date.now(), nom: nm, pas: pr.pas, alts: pr.alts, total: pr.total, dplus: d }); fenetre(rtListeHtml()); toast("🗺️ " + nm + " : " + N.kmTxt(pr.total) + ", " + d + " m de D+", 3000); }
 /* ===== 🧩 Séances préparées du home-trainer (essai 41) : blocs et intervalles, déroulés par l'APK (PlanSeance.java) ===== */
 const PL_MODES = [["ftp", "% FTP", "%"], ["erg", "Watts (ERG)", "W"], ["vtt", "Mon VTT (côte)", "%"], ["pente", "Pente (côte de Mon VTT si actif)", "%"], ["res", "Résistance", "%"], ["libre", "Libre", ""]];
 const PL_CODE = { libre: 0, erg: 1, ftp: 1, pente: 2, res: 3, vtt: 4 };
@@ -983,7 +984,14 @@ function sens(b) { const imp = N.impRegler(BASE, Number(b.dataset.d), b.dataset.
 function basculerBip() { N.impBip(BASE, !N.impLire(BASE).bip); sauver(); pousserReglage(); majReglage(); }
 function changerAct() { fenetre('<div class="t">✎ Activité de cette séance</div>' + N.actsVisibles(BASE).filter(a => a !== "pompes" && a !== "muscu").map(a => '<div class="ligne"><button class="sec" data-do="seanceAct" data-a="' + esc(a) + '">' + esc(N.actNom(a)) + '</button></div>').join("") + '<div class="ligne"><button class="sec" data-do="fermer">Annuler</button></div>'); }
 function seanceAct(a) { fermerFenetre(); Pont.seanceActivite(a); pousserReglage(a); BASE.reglages["act-courante"] = a; sauver(); setTimeout(tic, 300); }
-function arreterSeance() { fenetre('<div class="t">⏹ Arrêter l\'enregistrement ?</div><p>La séance sera rangée dans l\'Historique.</p><div class="ligne"><button class="rouge" data-do="finSeance">Oui, arrêter</button></div><div class="ligne"><button class="sec" data-do="fermer">Continuer la séance</button></div>'); }
+function arreterSeance() { fenetre('<div class="t">⏹ Arrêter l\'enregistrement ?</div><p>La séance sera rangée dans l\'Historique.</p><div class="ligne"><button class="rouge" data-do="finSeance">Oui, arrêter</button></div><div class="ligne"><button class="sec" data-do="annulerSeance">✕ Annuler la séance (ne rien garder)</button></div><div class="ligne"><button class="sec" data-do="fermer">Continuer la séance</button></div>'); }
+/* essai 43 : ✕ annuler — arrête comme d'habitude, mais l'enregistrement n'est jamais rangé dans l'Historique (le fichier reste dans le téléphone, au cas où) */
+let annulerSeanceT = 0;
+function annulerSeance() { if (Date.now() - annulerSeanceT > 3000) { annulerSeanceT = Date.now(); toast("Appuie encore sur ✕ pour annuler : rien ne sera gardé.", 3000); return; }
+  fermerFenetre(); arretEnCours = true; const nom = Pont.seanceArreter();
+  if (!nom) { arretEnCours = false; info("⚠️ Séance non annulée", "<p>Le téléphone a refusé d'écrire. L'enregistrement continue ; réessaie dans un instant.</p>"); return; }
+  const l = N.lireListe(BASE.reglages["enr-annules"]); if (!l.includes(nom)) l.push(nom); BASE.reglages["enr-annules"] = JSON.stringify(l); sauver();
+  importerEnregistrements(); arretEnCours = false; seanceVue = false; demarrageT = 0; lireEtat(); majH10(); aller("activites"); toast("✕ Séance annulée : rien n'a été gardé.", 3000); }
 function lireEnregistrement(nom) { try { return JSON.parse(Pont.lire("enregistrements/" + nom)); } catch (e) { return null; } }
 /* ajoute à l'Historique les enregistrements terminés qui n'y sont pas encore (par ex. séance finie pendant que l'écran était fermé) */
 function importerEnregistrements() { let n = 0; N.enregistrementsManquants(BASE, Pont.enregistrements()).forEach(nom => { const R = lireEnregistrement(nom); try { if (R && N.ajouterEnregistrement(BASE, R)) n++; } catch (e) {} }); if (n) sauver(); return n; }
@@ -1301,7 +1309,7 @@ const ACTIONS = {
   copierEtat: () => copie(etatAppli(), "État de l'appli"),
   copierResume: () => copie(DESC.resume, "Résumé"), copierTout: () => copie(DESC.tout, "Rapport complet"),
   fichierDesc: () => fichierTexte("JournalActivite-import_" + N.horodatage(DESC.t) + ".txt", DESC.tout),
-  h10: ouvrirH10, h10Arreter, btDemander: () => { fermerFenetre(); Pont.btDemander(); }, lancerSeance, sens, bip: basculerBip, changerAct, seanceAct: (b) => seanceAct(b.dataset.a), arreterSeance, finSeance,
+  h10: ouvrirH10, h10Arreter, btDemander: () => { fermerFenetre(); Pont.btDemander(); }, lancerSeance, sens, bip: basculerBip, changerAct, seanceAct: (b) => seanceAct(b.dataset.a), arreterSeance, annulerSeance, finSeance,
   copierBilan: () => copie(BILAN.resume + ressLigne("b"), "Résumé"), copierBilanTout: () => copie(BILAN.tout + ressLigne("b"), "Rapport complet"), fichierBilan: () => fichierTexte("JournalActivite-seance_" + N.horodatage(BILAN.R.debut) + ".txt", BILAN.tout),
   essai: ouvrirEssai, essaiFini, essaiValider, essaiFermer,
   exoR, exoOuvrir: (b) => exoOuvrir(b.dataset.n), fermerRedessiner: () => { fermerFenetre(); dessiner(); }, exoCreer: (b) => exoCreer(b.dataset.action),
