@@ -22,6 +22,7 @@ final class Velo {
     private int mode = Ftms.LIBRE;
     private double consigne = 0;
     private int derniere = -1;
+    private final List<String[]> journal = new ArrayList<>();   // essai 42 : {seconde, avant, après, cadence, quoi}
 
     private Velo(File fichier, long debut) { this.fichier = fichier; this.debut = debut; }
 
@@ -48,6 +49,10 @@ final class Velo {
                         int[] c = new int[6];
                         for (int i = 0; i < 6; i++) c[i] = Integer.parseInt(x[i + 1]);
                         v.l.add(c); v.derniere = c[0]; v.mode = c[4]; v.consigne = c[5] / 10.0;
+                    } else if (x[0].equals("E") && x.length >= 6) {
+                        String[] j = {x[1], x[2], x[3], x[4], ligne.trim().split(" ", 6)[5]};
+                        for (int i = 0; i < 4; i++) Integer.parseInt(j[i]);
+                        v.journal.add(j);
                     }
                 } catch (Exception ignored) {}           // une ligne coupée par l'arrêt de l'appli : on la saute
             }
@@ -71,6 +76,19 @@ final class Velo {
     }
 
     synchronized int secondes() { return l.size(); }
+
+    /**
+     * Essai 42 : note un changement (vitesse, pente, bloc, mode) pour le journal du détail : seconde, watts demandés avant et après, cadence.
+     * Les watts réellement mesurés 1, 3 et 5 s plus tard sont lus dans l'enregistrement au moment du résumé.
+     */
+    synchronized void evenement(int s, String quoi, int avant, int apres, int cad) {
+        String q = quoi.replace('\n', ' ').replace('"', '\'').trim();
+        String[] j = {String.valueOf(s), String.valueOf(avant), String.valueOf(apres), String.valueOf(cad), q};
+        journal.add(j);
+        ajouter("E " + j[0] + " " + j[1] + " " + j[2] + " " + j[3] + " " + q);
+    }
+
+    private int wattsA(int s) { for (int k = l.size() - 1; k >= 0; k--) { int[] c = l.get(k); if (c[0] == s) return c[1]; if (c[0] < s) break; } return -1; }
 
     /** Distance roulée (vitesse du home-trainer × temps), en mètres. */
     synchronized double distance() {
@@ -99,6 +117,13 @@ final class Velo {
             int[] c = l.get(i);
             if (i > 0) sb.append(',');
             sb.append('[').append(c[0]).append(',').append(c[1]).append(',').append(c[2]).append(',').append(c[3]).append(',').append(c[4]).append(',').append(c[5]).append(']');
+        }
+        sb.append("],\"j\":[");
+        for (int i = 0; i < journal.size(); i++) {
+            String[] j = journal.get(i); int s0 = Integer.parseInt(j[0]);
+            if (i > 0) sb.append(',');
+            sb.append('[').append(j[0]).append(",\"").append(j[4].replace("\\", "/")).append("\",").append(j[1]).append(',').append(j[2]).append(',').append(j[3])
+              .append(',').append(wattsA(s0 + 1)).append(',').append(wattsA(s0 + 3)).append(',').append(wattsA(s0 + 5)).append(']');
         }
         return sb.append("]}").toString();
     }

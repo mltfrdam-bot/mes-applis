@@ -139,6 +139,7 @@ public class MainActivity extends Activity {
 
     private static final int CHOIX_FICHIER = 41;
     private static final int CHOIX_CARNET = 42;
+    private static final int CHOIX_PARCOURS = 43;   // essai 42 : fichier GPX ou FIT d'un parcours de home-trainer
     private static final int CHOIX_CONTACT = 43;
     /** 1.20 : le carnet intégré utilise un champ « fichier » classique (import de sauvegarde) : Android le sert ici. */
     private ValueCallback<Uri[]> choixCarnet;
@@ -685,6 +686,15 @@ public class MainActivity extends Activity {
             ServiceSeance s = ServiceSeance.actif; if (s != null) s.vttRecharger();
         }
         /** Essai 40 : 📏 test FTP (réglages « type|… », voir TestFtp). */
+        /** Essai 42 : 🗺️ parcours GPX / FIT (choix du fichier, puis profil envoyé au service). */
+        @JavascriptInterface public void choisirParcours() {
+            runOnUiThread(() -> {
+                try { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*"); startActivityForResult(i, CHOIX_PARCOURS); }
+                catch (Exception e) { js("window.surParcours && window.surParcours(false, " + JSONObject.quote("Impossible d'ouvrir le choix de fichier.") + ")"); }
+            });
+        }
+        @JavascriptInterface public boolean routeDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeDemarrer(texte); }
+        @JavascriptInterface public boolean routeArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeArreter(); }
         /** Essai 41 : 🧩 séance préparée (texte : nom puis une ligne par bloc, voir PlanSeance). */
         @JavascriptInterface public boolean planDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.planDemarrer(texte); }
         @JavascriptInterface public boolean planSuivant() { ServiceSeance s = ServiceSeance.actif; return s != null && s.planSuivant(); }
@@ -1020,6 +1030,22 @@ public class MainActivity extends Activity {
         if (code == CHOIX_CARNET) {
             ValueCallback<Uri[]> cb = choixCarnet; choixCarnet = null;
             if (cb != null) cb.onReceiveValue(res == RESULT_OK && data != null && data.getData() != null ? new Uri[] { data.getData() } : null);
+            return;
+        }
+        if (code == CHOIX_PARCOURS) {
+            if (res != RESULT_OK || data == null || data.getData() == null) return;
+            final Uri u = data.getData();
+            new Thread(() -> {
+                try (InputStream in = getContentResolver().openInputStream(u)) {
+                    if (in == null) throw new IOException("Impossible d'ouvrir ce fichier.");
+                    ByteArrayOutputStream tout = new ByteArrayOutputStream(); byte[] b = new byte[16384]; int n;
+                    while ((n = in.read(b)) > 0) { tout.write(b, 0, n); if (tout.size() > 30 * 1024 * 1024) throw new IOException("Fichier trop gros (plus de 30 Mo)."); }
+                    if (!ecrireFichier(new File(dossier, "import-parcours.txt"), android.util.Base64.encodeToString(tout.toByteArray(), android.util.Base64.NO_WRAP))) throw new IOException("Le téléphone a refusé d'écrire le fichier.");
+                    js("window.surParcours && window.surParcours(true, " + JSONObject.quote(nomDuFichier(u)) + ")");
+                } catch (Throwable e) {
+                    js("window.surParcours && window.surParcours(false, " + JSONObject.quote(e instanceof IOException && e.getMessage() != null ? e.getMessage() : "Lecture impossible.") + ")");
+                }
+            }).start();
             return;
         }
         if (code == CHOIX_FICHIER) {

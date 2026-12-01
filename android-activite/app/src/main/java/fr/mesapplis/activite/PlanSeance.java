@@ -97,6 +97,9 @@ final class PlanSeance {
     /** ⏹ arrête la séance préparée (l'enregistrement de la séance continue). */
     void arreter() { if (!fini) { arrete = true; entrer(blocs.size()); } }
 
+    /** N° du bloc en cours (1…), nb + 1 une fois fini. */
+    int blocNo() { return fini ? blocs.size() + 1 : b + 1; }
+
     String etatJson() {
         Bloc k = !fini && b >= 0 && b < blocs.size() ? blocs.get(b) : null;
         Bloc s = !fini && b + 1 < blocs.size() ? blocs.get(b + 1) : null;

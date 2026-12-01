@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -889,15 +889,39 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
 
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
 const VELO_MODES = ["libre", "ERG", "pente", "résistance", "VTT"];
+/* code du rapport de Mon VTT : 302106 = 30×21 vitesse 6 (essai 42) ; ancien format 3021 = 30×21 */
+function vttCodeTxt(c) { return c >= 10000 ? " V" + (c % 100) + " · " + Math.floor(c / 10000) + "×" + (Math.floor(c / 100) % 100) : " " + Math.floor(c / 100) + "×" + (c % 100); }
 function veloResume(V) { const t = []; if (V.pMoy != null) t.push("⚡ " + V.pMoy + " W moy · max " + V.pMax); if (V.cadMoy != null) t.push(V.cadMoy + " tr/min"); if (V.dist) t.push(kmTxt(V.dist)); if (V.kj) t.push(V.kj + " kJ"); return t.length ? t : ["home-trainer : aucune mesure"]; }
 /* tableau par tranches de 5 minutes (watts, cadence, vitesse, cardio, mode le plus utilisé) */
 function veloTranches(R, pas) { const V = R.velo, L = (V && V.l) || [], fc = {}, T = []; pas = pas || 300; (R.l || []).forEach(x => { if (x[1] > 0) fc[x[0]] = x[1]; });
   for (let d = 0; d <= (L.length ? L[L.length - 1][0] : -1); d += pas) { const q = L.filter(x => x[0] >= d && x[0] < d + pas); if (!q.length) continue; const w = q.filter(x => x[1] >= 0).map(x => x[1]), c = q.filter(x => x[2] > 0).map(x => x[2]), v = q.filter(x => x[3] >= 0).map(x => x[3] / 10), f = q.map(x => fc[x[0]]).filter(Boolean), modes = {};
-    q.forEach(x => { const k = x[4] ? VELO_MODES[x[4]] + (x[4] === 1 ? " " + Math.round(x[5] / 10) + " W" : x[4] === 2 ? " " + (x[5] / 10).toLocaleString("fr-FR") + " %" : x[4] === 4 ? " " + Math.floor(Math.round(x[5] / 10) / 100) + "×" + (Math.round(x[5] / 10) % 100) : " " + Math.round(x[5] / 10) + " %") : "libre"; modes[k] = (modes[k] || 0) + 1; });
+    q.forEach(x => { const k = x[4] ? VELO_MODES[x[4]] + (x[4] === 1 ? " " + Math.round(x[5] / 10) + " W" : x[4] === 2 ? " " + (x[5] / 10).toLocaleString("fr-FR") + " %" : x[4] === 4 ? vttCodeTxt(Math.round(x[5] / 10)) : " " + Math.round(x[5] / 10) + " %") : "libre"; modes[k] = (modes[k] || 0) + 1; });
     const moy = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null; T.push({ debut: d, sec: q.length, w: moy(w), wMax: w.length ? Math.max(...w) : null, cad: moy(c), vit: v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null, fc: moy(f), mode: Object.keys(modes).sort((a, b) => modes[b] - modes[a])[0] }); }
   return T; }
 function lignesVelo(R) { const V = R.velo; if (!V) return []; const T = ["", "HOME-TRAINER : " + veloResume(V).join(" · ") + (V.vitMoy != null ? " · " + String(V.vitMoy).replace(".", ",") + " km/h moy" : ""), "Tranche | Watts moy / max | Cadence | Vitesse | FC moy | Mode"];
-  veloTranches(R).forEach(t => T.push([chrono(t.debut), (t.w != null ? t.w + " / " + t.wMax : "–"), (t.cad != null ? t.cad : "–"), (t.vit != null ? String(t.vit).replace(".", ",") + " km/h" : "–"), (t.fc || "–"), t.mode].join(" | "))); return T; }
+  veloTranches(R).forEach(t => T.push([chrono(t.debut), (t.w != null ? t.w + " / " + t.wMax : "–"), (t.cad != null ? t.cad : "–"), (t.vit != null ? String(t.vit).replace(".", ",") + " km/h" : "–"), (t.fc || "–"), t.mode].join(" | ")));
+  /* essai 42 : journal des changements — réaction du home-trainer (watts mesurés 1, 3 et 5 s après) */
+  const J = Array.isArray(V.j) ? V.j : []; if (J.length) { T.push("", "Changements (réaction du home-trainer) : " + J.length, "Temps | Changement | Demandé avant → après | Cadence | W +1 s | +3 s | +5 s");
+    const w = (x) => x >= 0 ? String(x) : "–"; J.forEach(x => T.push([chrono(x[0]), x[1], w(x[2]) + " → " + w(x[3]) + " W", x[4] > 0 ? x[4] : "–", w(x[5]), w(x[6]), w(x[7])].join(" | "))); }
+  return T; }
+
+/* ===== 🗺️ Parcours du home-trainer (essai 42) : profil d'altitude tiré d'un GPX ou d'un .fit ===== */
+function gpxLire(texte) { const t = String(texte || ""), pts = [], re = /<(trkpt|rtept)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/\1>)/g; let m;
+  while ((m = re.exec(t))) { const la = /lat\s*=\s*["']([-\d.eE+]+)["']/.exec(m[2]), lo = /lon\s*=\s*["']([-\d.eE+]+)["']/.exec(m[2]), el = /<ele>\s*([-\d.eE+]+)\s*<\/ele>/.exec(m[3] || "");
+    if (la && lo) pts.push({ la: Number(la[1]), lo: Number(lo[1]), alt: el ? Number(el[1]) : null }); }
+  if (pts.length < 10) throw new Error("Ce fichier ne contient pas de parcours GPX (moins de 10 points)."); return pts; }
+/* points {la, lo, alt, d?} → altitude tous les « pas » mètres (sans lissage), distance totale */
+function parcoursProfil(pts, pas) { pas = pas || 10; const D = [], A = []; let d = 0, prec = null; const avecD = pts.some(p => p.d != null && p.la == null);
+  pts.forEach(p => { if (avecD) { if (p.d != null) d = Math.max(d, p.d); } else if (p.la != null && p.lo != null) { if (prec) d += fitDistance(prec, p); prec = p; } else return;
+    if (p.alt != null && isFinite(p.alt)) { if (D.length && d <= D[D.length - 1]) A[A.length - 1] = p.alt; else { D.push(d); A.push(p.alt); } } });
+  if (D.length < 2) throw new Error("Ce fichier n'a pas d'altitude : impossible d'en tirer les pentes.");
+  const total = D[D.length - 1] - D[0], alts = []; let j = 0;
+  for (let x = D[0]; x <= D[D.length - 1] + 1e-6; x += pas) { while (j < D.length - 2 && D[j + 1] < x) j++; const k = D[j + 1] > D[j] ? (x - D[j]) / (D[j + 1] - D[j]) : 0; alts.push(Math.round((A[j] + (A[j + 1] - A[j]) * Math.max(0, Math.min(1, k))) * 10) / 10); }
+  return { pas, alts, total: Math.round(total) }; }
+/* lissage (moyenne glissante sur « lissage » mètres) et dénivelé positif */
+function parcoursLisser(alts, pas, lissage) { const n = Math.max(0, Math.round((lissage || 0) / pas / 2)); if (!n) return alts.slice();
+  return alts.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(alts.length - 1, i + n); k++) { s += alts[k]; c++; } return Math.round(s / c * 10) / 10; }); }
+function parcoursDplus(alts) { let d = 0; for (let i = 1; i < alts.length; i++) d += Math.max(0, alts[i] - alts[i - 1]); return Math.round(d); }
 
 /* ===== 📥 Import d'une sortie de montre (fichier .fit : COROS, Garmin…) =====
    fitLire(octets) lit les messages « record » (un point par seconde en général) : heure, position, distance, cardio, altitude.
@@ -955,6 +979,7 @@ const N = { FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, l
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
+  gpxLire, parcoursProfil, parcoursLisser, parcoursDplus, vttCodeTxt,
   gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,

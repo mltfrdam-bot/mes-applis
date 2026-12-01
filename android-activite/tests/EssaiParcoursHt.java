@@ -1,0 +1,36 @@
+package fr.mesapplis.activite;
+
+import java.io.File;
+
+/** Essai hors téléphone de ParcoursHt.java (🗺️), de l'inertie (Braquets) et du journal (Velo) — essai 42, appelé par activite/tests/test-ftms.js. */
+public class EssaiParcoursHt {
+    public static void main(String[] a) {
+        StringBuilder sb = new StringBuilder("{");
+        // profil tous les 10 m : 1 km plat à 100 m, 1 km à +6 %, 1 km à -6 %
+        StringBuilder alt = new StringBuilder();
+        for (int i = 0; i <= 300; i++) { double h = i <= 100 ? 100 : i <= 200 ? 100 + (i - 100) * 0.6 : 160 - (i - 200) * 0.6; alt.append(i == 0 ? "" : ",").append(h); }
+        ParcoursHt p = ParcoursHt.lire("Essai\n10\n100\n" + alt);
+        ParcoursHt.Cote c = p.cotes.isEmpty() ? null : p.cotes.get(0);
+        sb.append("\"total\":").append(Math.round(p.total)).append(",\"dplus\":").append(Math.round(p.dplusTotal)).append(",\"nbCotes\":").append(p.cotes.size())
+          .append(",\"coteDebut\":").append(c == null ? -1 : Math.round(c.debut)).append(",\"coteFin\":").append(c == null ? -1 : Math.round(c.fin)).append(",\"cotePente\":").append(c == null ? -1 : Math.round(c.pente))
+          .append(",\"p500\":").append(Math.round(p.penteFichier(500))).append(",\"p1500\":").append(Math.round(p.penteFichier(1500))).append(",\"p2500\":").append(Math.round(p.penteFichier(2500)));
+        ParcoursHt d = ParcoursHt.lire("Essai\n10\n50\n" + alt); d.avancer(0, 0); for (int s = 1; s <= 150; s++) d.avancer(s * 1000L, 36); sb.append(",\"p1500dif50\":").append(Math.round(d.pente()));
+        StringBuilder dit = new StringBuilder();
+        long ms = 0; p.avancer(ms, 36); dit.append(p.prendreADire()).append(" / ");
+        for (int s = 1; s <= 60; s++) { ms += 1000; p.avancer(ms, 36); String x = p.prendreADire(); if (x != null) dit.append(x).append(" / "); }
+        sb.append(",\"posApres60s\":").append(Math.round(p.position()));
+        for (int s = 61; s <= 400 && !p.fini; s++) { ms += 1000; p.avancer(ms, 36); String x = p.prendreADire(); if (x != null) dit.append(x).append(" / "); }
+        sb.append(",\"fini\":").append(p.fini).append(",\"dit\":\"").append(dit.toString().replace("\"", "'")).append('"');
+        // inertie
+        sb.append(",\"inertieDef\":").append(Math.round(Braquets.lire("").inertie)).append(",\"inertie0\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|0")).inertie))
+          .append(",\"inertieMax\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|99")).inertie));
+        // journal : changement à 10 s, watts mesurés 70 puis montée
+        File f = new File(a[0], "velo-essai.txt"); f.delete();
+        Velo v = Velo.nouveau(f, 0);
+        int[] w = {70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 70, 71, 78, 85, 90, 94, 95, 95};
+        for (int s = 0; s < w.length; s++) { Ftms.Mesure m = new Ftms.Mesure(); m.puissance = w[s]; m.cadence = 80; m.vitesse = 15; v.seconde(s, m); if (s == 10) v.evenement(10, "Vitesse 6 → 7 · 30×18", 70, 95, 80); }
+        String j = v.resumeJson(); sb.append(",\"j\":").append(j.substring(j.indexOf("\"j\":") + 4, j.length() - 1));
+        Velo r = Velo.reprendre(f, 0); String jr = r.resumeJson(); sb.append(",\"jRepris\":").append(jr.substring(jr.indexOf("\"j\":")).split("\\],\\[").length);
+        System.out.println(sb.append('}'));
+    }
+}

@@ -13,11 +13,13 @@ import java.util.Locale;
  * Java simple (testé hors du téléphone, android-activite/tests/EssaiBraquets.java).
  *
  * Réglages (texte venu de la page, ⚙️ Réglages → 🚲 Mon VTT) :
- * « plateaux|pignons|circonférence mm|poids cycliste kg|poids vélo kg|roulement×10000|air×100|pignon de départ »
- * ex. « 30|46,37,32,28,24,21,18,15,13,11|2290|62|11|80|51|21 ».
+ * « plateaux|pignons|circonférence mm|poids cycliste kg|poids vélo kg|roulement×10000|air×100|pignon de départ|inertie s »
+ * ex. « 30|46,37,32,28,24,21,18,15,13,11|2290|62|11|80|51|21|3 ».
+ * Essai 42 : les vitesses sont dites et affichées comme sur le vélo, de 1 (le plus grand pignon, facile) à 10 (le plus petit, dur) ;
+ * l'inertie (0 à 10 s) adoucit les changements de dureté comme l'élan du vélo.
  */
 final class Braquets {
-    static final String DEFAUT = "30|46,37,32,28,24,21,18,15,13,11|2290|62|11|80|51|21";
+    static final String DEFAUT = "30|46,37,32,28,24,21,18,15,13,11|2290|62|11|80|51|21|3";
 
     final int[] plateaux;          // du plus petit au plus grand
     final int[] pignons;           // du plus grand (facile) au plus petit (dur)
@@ -25,10 +27,11 @@ final class Braquets {
     final double masse;            // cycliste + vélo, kg
     final double crr, cw;          // roulement, prise au vent (kg/m)
     final int depart;              // dents du pignon de départ
+    final double inertie;          // s : temps pour que la dureté rejoigne la nouvelle valeur (0 = d'un coup)
     private int p = 0, i = 0;      // plateau et pignon engagés (indices)
 
-    private Braquets(int[] plateaux, int[] pignons, double circ, double masse, double crr, double cw, int depart) {
-        this.plateaux = plateaux; this.pignons = pignons; this.circ = circ; this.masse = masse; this.crr = crr; this.cw = cw; this.depart = depart;
+    private Braquets(int[] plateaux, int[] pignons, double circ, double masse, double crr, double cw, int depart, double inertie) {
+        this.plateaux = plateaux; this.pignons = pignons; this.circ = circ; this.masse = masse; this.crr = crr; this.cw = cw; this.depart = depart; this.inertie = inertie;
         auDepart();
     }
 
@@ -59,7 +62,8 @@ final class Braquets {
         double crr = nombre(x, 5, 80, 10, 400) / 10000.0;
         double cw = nombre(x, 6, 51, 10, 150) / 100.0;
         int dep = (int) nombre(x, 7, 21, 8, 80);
-        return new Braquets(pl, pi, circ, masse, crr, cw, dep);
+        double ine = nombre(x, 8, 3, 0, 10);
+        return new Braquets(pl, pi, circ, masse, crr, cw, dep, ine);
     }
 
     /** Remet le pignon de départ (le plus proche s'il n'existe pas) sur le plus petit plateau. */
@@ -72,12 +76,14 @@ final class Braquets {
     int pignon() { return pignons[i]; }
     boolean plusieursPlateaux() { return plateaux.length > 1; }
 
-    /** Code gardé dans la séance (consigne) : plateau × 100 + pignon, ex. 3021 = 30×21. */
-    int code() { return plateau() * 100 + pignon(); }
+    int vitesseNo() { return i + 1; }
 
-    /** Remet le rapport d'un code (après appli tuée). */
+    /** Code gardé dans la séance (consigne) : plateau × 10000 + pignon × 100 + vitesse, ex. 302106 = 30×21, vitesse 6 (avant l'essai 42 : 3021). */
+    int code() { return plateau() * 10000 + pignon() * 100 + vitesseNo(); }
+
+    /** Remet le rapport d'un code (après appli tuée), ancien ou nouveau format. */
     void depuisCode(int c) {
-        int pl = c / 100, pi = c % 100;
+        int pl = c >= 10000 ? c / 10000 : c / 100, pi = c >= 10000 ? (c / 100) % 100 : c % 100;
         for (int k = 0; k < plateaux.length; k++) if (plateaux[k] == pl) p = k;
         for (int k = 0; k < pignons.length; k++) if (pignons[k] == pi) i = k;
     }
@@ -105,13 +111,13 @@ final class Braquets {
     }
 
     /** Ce que dit la voix au changement de vitesse. */
-    String phrase() { return (plusieursPlateaux() ? "Plateau " + plateau() + ", pignon " : "Pignon ") + pignon(); }
+    String phrase() { return (plusieursPlateaux() ? "Plateau " + (p + 1) + ", vitesse " : "Vitesse ") + vitesseNo(); }
 
-    /** « 30×21 » pour l'écran et la notification. */
-    String texte() { return plateau() + "×" + pignon(); }
+    /** « V6 · 30×21 » pour l'écran et la notification. */
+    String texte() { return "V" + vitesseNo() + " · " + plateau() + "×" + pignon(); }
 
     String etatJson(double pente, int cible) {
-        return String.format(Locale.ROOT, "{\"pl\":%d,\"pi\":%d,\"dev\":%.2f,\"pente\":%.1f,\"cible\":%d,\"nbPl\":%d,\"nbPi\":%d,\"rang\":%d}",
-                plateau(), pignon(), developpement(), pente, cible, plateaux.length, pignons.length, i + 1);
+        return String.format(Locale.ROOT, "{\"pl\":%d,\"pi\":%d,\"dev\":%.2f,\"pente\":%.1f,\"cible\":%d,\"nbPl\":%d,\"nbPi\":%d,\"rang\":%d,\"plNo\":%d,\"inertie\":%.1f}",
+                plateau(), pignon(), developpement(), pente, cible, plateaux.length, pignons.length, i + 1, p + 1, inertie);
     }
 }

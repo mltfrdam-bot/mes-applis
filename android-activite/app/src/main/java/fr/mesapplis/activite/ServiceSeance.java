@@ -97,6 +97,12 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     private String consigneCle = "";
     // essai 41 : 🧩 séance préparée en cours (ou finie, gardée pour l'affichage)
     private volatile PlanSeance plan;
+    // essai 42 : inertie de Mon VTT, journal des changements, parcours GPX/FIT
+    private double vttLisse = -1; private long vttLisseT = 0;
+    private volatile boolean vttUtilise = false;
+    private int planBlocVu = -1; private String ftpPhaseVu = "";
+    private volatile ParcoursHt route;
+    private volatile long routeDebut = 0;
     private volatile long planDebut = 0;
     private volatile double penteRoute = 0;
     private volatile int vttCible = 0, vttEnvoye = -1;
@@ -794,6 +800,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             Velo v = velo;
             if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
             if (v != null && e != null && plan != null) planSeconde(maintenant);
+            if (v != null && e != null && route != null) routeSeconde(v, maintenant);
             if (v != null && e != null) { Ftms.Mesure m = kickr.frais() ? kickr.mesure() : SANS_MESURE; synchronized (m) { v.seconde((int) ((maintenant - e.debut) / 1000), v.mode() == Ftms.VTT ? vttSeconde(m, maintenant) : m); } }
             if (maintenant - dernierTaux >= 2000) { accTaux = (int) Math.round(accCompte * 1000.0 / Math.max(1, maintenant - dernierTaux)); accCompte = 0; dernierTaux = maintenant; }
             if (++compteur % 5 == 0) majNotification(false);
@@ -906,6 +913,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                   .append(",\"vit\":").append(v.mode() == Ftms.VTT && vtt != null ? (ok && m.cadence >= 0 ? String.format(Locale.ROOT, "%.1f", vtt.vitesse(m.cadence)) : "-1") : ok && m.vitesse >= 0 ? String.format(Locale.ROOT, "%.1f", m.vitesse) : "-1")
                   .append(",\"dist\":").append(Math.round(v.distance())).append(",\"mode\":").append(v.mode()).append(",\"val\":").append(String.format(Locale.ROOT, "%.1f", v.consigne()));
                 if (v.mode() == Ftms.VTT && vtt != null) sb.append(",\"vtt\":").append(vtt.etatJson(penteRoute, vttCible));
+                ParcoursHt rt = route; if (rt != null) sb.append(",\"route\":").append(rt.etatJson()).append(",\"routeId\":").append(routeDebut);
                 PlanSeance ps = plan; if (ps != null) sb.append(",\"plan\":").append(ps.etatJson()).append(",\"planId\":").append(planDebut);
                 TestFtp tf = ftp; if (tf != null) sb.append(",\"ftp\":").append(tf.etatJson()).append(",\"ftpId\":").append(ftpDebut);
                 sb.append('}');
@@ -922,6 +930,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         Velo v = velo;
         if (v == null) return false;
         if (mode == Ftms.VTT) { vttActiver(v, false); return true; }
+        journal("Mode " + texteMode(mode, valeur), (int) Math.round(v.consigne()), (int) Math.round(valeur));
         v.regler(mode, valeur);
         h.post(() -> { kickr.regler(mode, valeur); majNotification(true); });
         return true;
@@ -932,7 +941,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** Lance un test (réglages venus de la page). Seulement pendant une séance de home-trainer. */
     boolean ftpDemarrer(String reglages) {
         if (velo == null) return false;
-        h.post(() -> { plan = null; ftp = TestFtp.lire(reglages); ftpDebut = System.currentTimeMillis(); consigneCle = ""; });
+        h.post(() -> { plan = null; route = null; ftpPhaseVu = ""; ftp = TestFtp.lire(reglages); ftpDebut = System.currentTimeMillis(); consigneCle = ""; });
         return true;
     }
 
@@ -951,6 +960,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         Ftms.Mesure m = kickr.frais() ? kickr.mesure() : SANS_MESURE;
         int w, cad; synchronized (m) { w = m.puissance; cad = (int) Math.round(m.cadence); }
         t.seconde((int) ((maintenant - ftpDebut) / 1000), w, cad);
+        if (!t.phaseTxt().equals(ftpPhaseVu)) { ftpPhaseVu = t.phaseTxt(); journal("Test FTP : " + ftpPhaseVu + (t.mode == TestFtp.MODE_ERG ? " " + t.watts + " W" : " (côte " + pctTxt(t.pente) + " %)"), w, t.mode == TestFtp.MODE_ERG ? t.watts : -1); }
         ftpAppliquer(t);
         String p = t.prendreADire();
         if (p != null) parler(p);
@@ -975,12 +985,59 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         else { v.regler(mode, val); kickr.regler(mode, val); majNotification(true); }
     }
 
+    // ---------- Journal des changements (essai 42) ----------
+
+    static String pctTxt(double v) { return String.format(Locale.FRANCE, "%.1f", v).replace(",0", ""); }
+
+    /** Note un changement dans l'enregistrement du home-trainer (heure, watts demandés avant / après, cadence) : réaction lue dans le détail copié. */
+    private void journal(String quoi, int avant, int apres) {
+        Velo v = velo; Enregistreur e = enr;
+        if (v == null || e == null) return;
+        double cad = kickr.frais() ? kickr.mesure().cadence : -1;
+        v.evenement((int) ((System.currentTimeMillis() - e.debut) / 1000), quoi, avant, apres, cad < 0 ? -1 : (int) Math.round(cad));
+    }
+
+    // ---------- 🗺️ Parcours GPX / FIT (essai 42) ----------
+
+    /** Lance un parcours (profil venu de la page, voir ParcoursHt) : passe en Mon VTT, arrête un test FTP ou une séance préparée. */
+    boolean routeDemarrer(String texte) {
+        Velo v = velo;
+        if (v == null) return false;
+        h.post(() -> {
+            ftp = null; plan = null;
+            route = ParcoursHt.lire(texte); routeDebut = System.currentTimeMillis();
+            if (v.mode() != Ftms.VTT) vttActiver(v, false);
+            journal("Parcours " + route.nom, (int) Math.round(v.consigne()), vttCible);
+            routeSeconde(v, System.currentTimeMillis());
+        });
+        return true;
+    }
+
+    boolean routeArreter() {
+        ParcoursHt r = route; if (r == null || r.fini) return false;
+        h.post(() -> { r.arreter(); penteRoute = 0; vttEnvoyer(true); String p = r.prendreADire(); if (p != null) parler(p); journal("Parcours arrêté", vttCible, vttCible); });
+        return true;
+    }
+
+    /** Chaque seconde : avance avec la vitesse de Mon VTT et donne la pente de l'endroit comme côte. */
+    private void routeSeconde(Velo v, long maintenant) {
+        ParcoursHt r = route;
+        if (r == null || r.fini) return;
+        if (v.mode() != Ftms.VTT) vttActiver(v, false);
+        Braquets b = vtt;
+        double cad = kickr.frais() ? kickr.mesure().cadence : -1;
+        r.avancer(maintenant, b == null || cad < 0 ? 0 : b.vitesse(cad));
+        penteRoute = r.pente();
+        String p = r.prendreADire();
+        if (p != null) { parler(p); if (p.startsWith("Dans") || p.startsWith("Côte") || p.startsWith("Arrivée")) journal(p.length() > 70 ? p.substring(0, 70) : p, vttCible, vttCible); }
+    }
+
     // ---------- 🧩 Séance préparée (essai 41) ----------
 
     /** Lance une séance préparée (texte venu de la page, voir PlanSeance). Arrête un test FTP en cours. */
     boolean planDemarrer(String texte) {
         if (velo == null) return false;
-        h.post(() -> { ftp = null; plan = PlanSeance.lire(texte); planDebut = System.currentTimeMillis(); consigneCle = ""; planSeconde(System.currentTimeMillis()); });
+        h.post(() -> { ftp = null; route = null; planBlocVu = -1; plan = PlanSeance.lire(texte); planDebut = System.currentTimeMillis(); consigneCle = ""; planSeconde(System.currentTimeMillis()); });
         return true;
     }
 
@@ -1007,7 +1064,12 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
 
     /** Consigne du bloc (pas imposée : on peut la changer à la main jusqu'au bloc suivant) + annonce. */
     private void planAppliquer(PlanSeance p) {
-        consigne(p.mode, p.valeur, false);
+        Velo v = velo;
+        int m = p.mode;
+        if (m == Ftms.PENTE && v != null && (v.mode() == Ftms.VTT || vttUtilise)) m = Ftms.VTT;   // essai 42 : en Mon VTT, la pente du bloc devient la côte
+        if (p.blocNo() != planBlocVu) { planBlocVu = p.blocNo(); journal(p.fini ? "Fin de la séance préparée" : "Bloc " + p.blocNo() + "/" + p.blocs.size() + " : " + texteMode(m == Ftms.VTT ? Ftms.PENTE : m, p.valeur) + (m == Ftms.VTT ? " (Mon VTT)" : ""),
+                v == null ? 0 : (int) Math.round(v.mode() == Ftms.VTT ? vttCible : v.consigne()), m == Ftms.VTT && vtt != null ? vtt.watts(kickr.frais() ? kickr.mesure().cadence : -1, p.valeur) : (int) Math.round(p.valeur)); }
+        consigne(m, p.valeur, false);
         String s = p.prendreADire();
         if (s != null) parler(s);
     }
@@ -1019,6 +1081,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** Passe en mode « Mon VTT » (rapport gardé s'il y en avait déjà un, sinon le pignon de départ). */
     private void vttActiver(Velo v, boolean dire) {
         if (vtt == null) vtt = vttLire();
+        vttUtilise = true;
+        Ftms.Mesure mm = kickr.frais() ? kickr.mesure() : SANS_MESURE;
+        vttLisse = mm.puissance > 0 ? mm.puissance : -1; vttLisseT = System.currentTimeMillis();   // l'inertie part des watts du moment
+        journal("Mon VTT, " + vtt.phrase().toLowerCase(Locale.FRANCE), (int) Math.round(v.consigne()), vtt.watts(mm.cadence, penteRoute));
         v.regler(Ftms.VTT, vtt.code());
         vttEnvoye = -1;
         h.post(() -> { vttEnvoyer(true); majNotification(true); });
@@ -1053,9 +1119,14 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         vttCible = w;
         long t = System.currentTimeMillis();
         if (!forcer && t - vttEnvoyeT < 900) return;
-        if (!forcer && Math.abs(w - vttEnvoye) < 2 && t - vttEnvoyeT < 5000) return;
-        vttEnvoye = w; vttEnvoyeT = t;
-        kickr.regler(Ftms.ERG, w);
+        // essai 42 : inertie — la dureté rejoint la nouvelle valeur en douceur (≈ 95 % en « inertie » secondes), comme l'élan du vélo
+        double cmd = w;
+        if (b.inertie > 0 && vttLisse >= 0) { double dt = Math.min(2, Math.max(0, (t - vttLisseT) / 1000.0)); cmd = vttLisse + (w - vttLisse) * (1 - Math.exp(-dt * 3 / b.inertie)); }
+        vttLisse = cmd; vttLisseT = t;
+        int envoi = (int) Math.round(cmd);
+        if (!forcer && Math.abs(envoi - vttEnvoye) < 2 && t - vttEnvoyeT < 5000) return;
+        vttEnvoye = envoi; vttEnvoyeT = t;
+        kickr.regler(Ftms.ERG, envoi);
     }
 
     /** Changement de vitesse (manette ou écran) : « dur », « facile », « platPlus », « platMoins », « pentePlus », « penteMoins ». */
@@ -1071,6 +1142,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         boolean etaitVtt = v.mode() == Ftms.VTT;
         if (vtt == null) vtt = vttLire();
         Braquets b = vtt;
+        int vAvant = b.vitesseNo(); double pAvant = penteRoute, cad = kickr.frais() ? kickr.mesure().cadence : -1; int wAvant = b.watts(cad, penteRoute);
         boolean ok;
         String butee;
         switch (quoi) {
@@ -1086,6 +1158,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         vibrer(new long[]{0, 50});
         if (!etaitVtt) { vttActiver(v, true); return; }
         v.regler(Ftms.VTT, b.code());
+        if (quoi.startsWith("pente")) journal("Pente " + pctTxt(pAvant) + " → " + pctTxt(penteRoute) + " %", wAvant, b.watts(cad, penteRoute));
+        else journal("Vitesse " + vAvant + " → " + b.vitesseNo() + (b.plusieursPlateaux() ? " (plateau " + b.plateau() + ")" : "") + " · " + b.plateau() + "×" + b.pignon(), wAvant, b.watts(cad, penteRoute));
         h.post(() -> { vttEnvoyer(true); majNotification(true); });
         if (quoi.startsWith("pente")) parler("Pente " + String.format(Locale.FRANCE, "%.1f", penteRoute).replace(",0", "") + " pour cent");
         else parler(b.phrase());
@@ -1108,7 +1182,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             case Ftms.ERG: return "ERG " + Math.round(val) + " W";
             case Ftms.PENTE: return "pente " + String.format(Locale.FRANCE, "%.1f", val) + " %";
             case Ftms.RESISTANCE: return "résistance " + Math.round(val) + " %";
-            case Ftms.VTT: { int c = (int) Math.round(val); return "VTT " + (c / 100) + "×" + (c % 100); }
+            case Ftms.VTT: { int c = (int) Math.round(val); return c >= 10000 ? "VTT V" + (c % 100) + " · " + (c / 10000) + "×" + ((c / 100) % 100) : "VTT " + (c / 100) + "×" + (c % 100); }
             default: return "libre";
         }
     }
