@@ -75,6 +75,10 @@ test("Parcours ⏸ pause : ni toi ni le fantôme n'avancez, home-trainer à plat
 test("Parcours 💾 reprise après appli fermée : même position, même fantôme, « Parcours repris », pas de « Bonne route » ni de côte redite", () => {
   assert.strictEqual(rt.repPos, 1000); assert.strictEqual(rt.repPos2, 1100); assert.strictEqual(rt.repFant, 550);
   assert.ok(rt.repDit.startsWith("Parcours repris à 1 kilomètre."), rt.repDit); assert.ok(!rt.repDit2.includes("Bonne route") && !rt.repDit2.includes("côte de 1 kilomètre"), rt.repDit2); });
+test("Parcours 🚦 consignes : lues, annoncées 50 m avant, gardées pour la reprise", () => {
+  assert.strictEqual(rt.nbCons, 2, "la consigne au-delà de l'arrivée est ignorée");
+  assert.strictEqual(rt.consDits, "Passe en vitesse 8. | Sprint de 15 secondes, en vitesse 8 ! | ", rt.consDits);
+  assert.ok(rt.consEtat.endsWith(";11"), rt.consEtat); assert.strictEqual(rt.phV, "Passe en vitesse 5."); });
 test("Mon VTT : inertie lue (3 s par défaut, 0 à 10), journal des changements avec les watts mesurés 1, 3 et 5 s après", () => {
   assert.deepStrictEqual([rt.inertieDef, rt.inertie0, rt.inertieMax], [3, 0, 3]);
   assert.deepStrictEqual(rt.j, [[10, "Vitesse 6 → 7 · 30×18", 70, 95, 80, 71, 85, 94]]); assert.strictEqual(rt.jRepris, 1); });

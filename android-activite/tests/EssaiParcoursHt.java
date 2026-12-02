@@ -48,6 +48,11 @@ public class EssaiParcoursHt {
         for (int s = 1; s <= 10; s++) k2.avancer(500000 + s * 1000, 36); String kd2 = String.valueOf(k2.prendreADire());
         sb.append(",\"repPos\":").append(Math.round(k.position())).append(",\"repPos2\":").append(Math.round(k2.position())).append(",\"repFant\":").append(Math.round(k2.fantPos()))
           .append(",\"repDit\":\"").append(String.valueOf(kd).replace("\"", "'")).append("\",\"repDit2\":\"").append(kd2.replace("\"", "'")).append('"');
+        // 🚦 essai 47 : consignes (ligne 8), annoncées 50 m avant, gardées dans l'état sauvé
+        ParcoursHt cq = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n\n\n\n300|V8;600|SPRINT 15 V8;5000|trop loin"); long cm = 0; cq.avancer(cm, 36); cq.prendreADire();
+        StringBuilder dits = new StringBuilder(); for (int s = 1; s <= 70; s++) { cm += 1000; cq.avancer(cm, 36); String x = cq.prendreADire(); if (x != null && !x.startsWith("Kilom")) dits.append(x).append(" | "); }
+        sb.append(",\"nbCons\":").append(cq.consignes.size()).append(",\"consDits\":\"").append(dits.toString().replace("\"", "'")).append("\",\"consEtat\":\"").append(cq.etatSauve()).append('"')
+          .append(",\"phV\":\"").append(ParcoursHt.phrase("v 5")).append('"');
         // inertie
         sb.append(",\"inertieDef\":").append(Math.round(Braquets.lire("").inertie)).append(",\"inertie0\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|0")).inertie))
           .append(",\"inertieMax\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|99")).inertie));

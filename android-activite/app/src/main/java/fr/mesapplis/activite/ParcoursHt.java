@@ -15,6 +15,9 @@ import java.util.Locale;
  */
 final class ParcoursHt {
     static final class Cote { double debut, fin, pente; boolean annoncee, sommet; }
+    /** 🚦 essai 47 : consigne posée sur la route (point nommé du GPX : « V8 », « SPRINT 15 V8 »…), annoncée 50 m avant. */
+    static final class Consigne { double d; String texte; boolean dite; }
+    final List<Consigne> consignes = new ArrayList<>();
 
     final String nom;
     final double pas, difficulte, total, dplusTotal;
@@ -61,8 +64,22 @@ final class ParcoursHt {
                 if (fd != null && l.length > 6 && !l[6].trim().isEmpty()) { String[] y = l[6].split(","); ff = new int[fd.length]; for (int i = 0; i < Math.min(y.length, ff.length); i++) ff[i] = (int) Double.parseDouble(y[i].trim()); }
             }
         } catch (Exception e) { fd = null; ff = null; }
-        return new ParcoursHt(nom, pas, dif, alt, fp, fd, ff);
+        ParcoursHt r = new ParcoursHt(nom, pas, dif, alt, fp, fd, ff);
+        // ligne 8 (essai 47) : consignes « distance|texte;distance|texte »
+        if (l.length > 7) for (String c : l[7].split(";")) { int i = c.indexOf('|'); if (i <= 0) continue;
+            try { Consigne k = new Consigne(); k.d = Double.parseDouble(c.substring(0, i).trim()); k.texte = c.substring(i + 1).trim(); if (!k.texte.isEmpty() && k.d >= 0 && k.d <= r.total) r.consignes.add(k); } catch (Exception ignored) {} }
+        r.consignes.sort((u, w) -> Double.compare(u.d, w.d));
+        return r;
     }
+
+    /** Ce que la voix dit pour une consigne : « V8 » → « Passe en vitesse 8. » ; « SPRINT 15 V8 » → « Sprint de 15 secondes, en vitesse 8. » */
+    static String phrase(String t) {
+        String u = t.trim().toUpperCase(Locale.ROOT); java.util.regex.Matcher v = java.util.regex.Pattern.compile("\\bV ?(\\d{1,2})\\b").matcher(u); String vit = v.find() ? v.group(1) : null;
+        if (u.startsWith("SPRINT")) { java.util.regex.Matcher n = java.util.regex.Pattern.compile("SPRINT\\D*(\\d+)").matcher(u); return "Sprint" + (n.find() ? " de " + n.group(1) + " secondes" : "") + (vit != null ? ", en vitesse " + vit : "") + " !"; }
+        if (vit != null && u.matches("V ?\\d{1,2}")) return "Passe en vitesse " + vit + ".";
+        return t.trim() + ".";
+    }
+    Consigne prochaineConsigne() { for (Consigne c : consignes) if (c.d >= pos - 5) return c; return null; }
 
     /** Pente brute du fichier (en %) au point p (m), bornée de -15 à 20 %. */
     double penteFichier(double p) {
@@ -155,6 +172,7 @@ final class ParcoursHt {
                 dire((dans > 30 ? "Dans " + km(dans) + ", côte" : "Côte") + " de " + km(c.fin - c.debut) + " à " + pct(c.pente) + " pour cent" + (difficulte != 100 ? ", difficulté " + Math.round(difficulte) + " pour cent." : ".")); }
             if (!c.sommet && pos >= c.fin) { c.sommet = true; if (c.annoncee) dire("Sommet !"); }
         }
+        for (Consigne c : consignes) if (!c.dite && pos >= c.d - 50) { c.dite = true; if (pos < c.d + 30) dire(phrase(c.texte)); }
         int k = (int) (pos / 1000);
         if (k > dernierKm) { dernierKm = k; dire("Kilomètre " + k + ". Reste " + km(total - pos) + " et " + Math.round(Math.max(0, dplusTotal - dplusFait())) + " mètres de dénivelé." + (fantD != null ? " " + ecartPhrase() : "")); }
     }
@@ -165,7 +183,8 @@ final class ParcoursHt {
     String etatSauve() {
         StringBuilder a = new StringBuilder(), b = new StringBuilder();
         for (Cote c : cotes) { a.append(c.annoncee ? '1' : '0'); b.append(c.sommet ? '1' : '0'); }
-        return String.format(Locale.ROOT, "%.1f;%.1f;%b;%b;%d;%d;%b;%s;%s", pos, tEcoule, pause, fini, dernierKm, cote, fantArriveDit, a.length() > 0 ? a : "-", b.length() > 0 ? b : "-");
+        StringBuilder cs = new StringBuilder(); for (Consigne c : consignes) cs.append(c.dite ? '1' : '0');
+        return String.format(Locale.ROOT, "%.1f;%.1f;%b;%b;%d;%d;%b;%s;%s;%s", pos, tEcoule, pause, fini, dernierKm, cote, fantArriveDit, a.length() > 0 ? a : "-", b.length() > 0 ? b : "-", cs.length() > 0 ? cs : "-");
     }
     /** Remet l'état gardé ; la prochaine seconde annonce « Parcours repris » au lieu de « Bonne route ». */
     void restaurer(String t) {
@@ -174,6 +193,8 @@ final class ParcoursHt {
             pos = Math.max(0, Math.min(total, Double.parseDouble(x[0]))); tEcoule = Math.max(0, Double.parseDouble(x[1]));
             pause = Boolean.parseBoolean(x[2]); fini = Boolean.parseBoolean(x[3]); dernierKm = Integer.parseInt(x[4]); cote = Integer.parseInt(x[5]); fantArriveDit = Boolean.parseBoolean(x[6]);
             for (int i = 0; i < cotes.size(); i++) { cotes.get(i).annoncee = i < x[7].length() && x[7].charAt(i) == '1'; cotes.get(i).sommet = i < x[8].length() && x[8].charAt(i) == '1'; }
+            if (x.length > 9) for (int i = 0; i < consignes.size(); i++) consignes.get(i).dite = i < x[9].length() && x[9].charAt(i) == '1';
+            else for (Consigne c : consignes) c.dite = c.d < pos;
             repris = true;
         } catch (Exception ignored) {}
     }
@@ -187,10 +208,15 @@ final class ParcoursHt {
         Cote pro = null;
         for (Cote c : cotes) if (c.fin > pos) { pro = c; break; }
         return String.format(Locale.ROOT,
-                "{\"nom\":\"%s\",\"pos\":%.0f,\"total\":%.0f,\"pente\":%.1f,\"penteF\":%.1f,\"dif\":%.0f,\"alt\":%.0f,\"dplus\":%.0f,\"dplusT\":%.0f,\"fini\":%b,\"pause\":%b,\"t\":%.0f,\"cote\":%s,\"fant\":%s}",
+                "{\"nom\":\"%s\",\"pos\":%.0f,\"total\":%.0f,\"pente\":%.1f,\"penteF\":%.1f,\"dif\":%.0f,\"alt\":%.0f,\"dplus\":%.0f,\"dplusT\":%.0f,\"fini\":%b,\"pause\":%b,\"t\":%.0f,\"cote\":%s,\"fant\":%s,\"cons\":%s}",
                 nom.replace("\\", "/").replace("\"", "'"), pos, total, pente(), fini ? 0 : penteFichier(pos), difficulte, altitude(pos), dplusFait(), dplusTotal, fini, pause, tEcoule,
                 pro == null ? "null" : String.format(Locale.ROOT, "{\"dans\":%.0f,\"lon\":%.0f,\"pente\":%.1f}", Math.max(0, pro.debut - pos), pro.fin - pro.debut, pro.pente),
                 fantD == null ? "null" : String.format(Locale.ROOT, "{\"pos\":%.0f,\"vit\":%.1f,\"fc\":%d,\"ecartM\":%.0f,\"ecartS\":%s,\"fini\":%b}",
-                        fantPos(), fantVitesse(), fantCardio(), pos - fantPos(), Double.isNaN(ecartS()) ? "null" : String.valueOf(Math.round(ecartS())), fantFini()));
+                        fantPos(), fantVitesse(), fantCardio(), pos - fantPos(), Double.isNaN(ecartS()) ? "null" : String.valueOf(Math.round(ecartS())), fantFini()),
+                consJson());
+    }
+    private String consJson() {
+        Consigne c = prochaineConsigne(); if (c == null) return "null";
+        return String.format(Locale.ROOT, "{\"dans\":%.0f,\"texte\":\"%s\"}", Math.max(0, c.d - pos), c.texte.replace("\\", "/").replace("\"", "'"));
     }
 }
