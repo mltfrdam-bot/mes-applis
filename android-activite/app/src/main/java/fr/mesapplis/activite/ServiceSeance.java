@@ -58,6 +58,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** États du GPS pour l'écran. */
     static final int GPS_ARRET = 0, GPS_RECHERCHE = 1, GPS_OK = 2, GPS_ETEINT = 3, GPS_SANS_DROIT = 4, GPS_LIMITE = 5;
     static final String JOURNAL = "seance-en-cours.txt";
+    static final String ROUTE = "parcours-ht-en-cours.txt", ROUTE_ETAT = "parcours-ht-etat.txt";   // essai 46 : parcours repris si l'appli est tuée
     private static final String CANAL = "seance";
     private static final int ID_NOTIF = 1;
     private static final long ARRET_SI_INUTILE = 10 * 60 * 1000;
@@ -103,6 +104,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     private int planBlocVu = -1; private String ftpPhaseVu = "";
     private volatile ParcoursHt route;
     private volatile long routeDebut = 0;
+    private long routeSauveMs = 0;
     private volatile long planDebut = 0;
     private volatile double penteRoute = 0;
     private volatile int vttCible = 0, vttEnvoye = -1;
@@ -125,6 +127,31 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     static boolean droitGps(Context c) { return c.checkSelfPermission("android.permission.ACCESS_FINE_LOCATION") == PackageManager.PERMISSION_GRANTED; }
     static File dossierEnregistrements(File dossier) { return new File(dossier, "enregistrements"); }
     static boolean aReprendre(Context c) { File f = new File(dossierDonnees(c), JOURNAL); return f.exists() && f.length() > 0; }
+
+    /** essai 46 : petit fichier texte écrit d'un coup (fichier .tmp puis renommé). */
+    static void ecrireTexte(File f, String t) {
+        try { File tmp = new File(f.getPath() + ".tmp"); try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(t.getBytes(StandardCharsets.UTF_8)); } if (f.exists()) f.delete(); tmp.renameTo(f); } catch (Exception ignored) {}
+    }
+    static String lireTexte(File f) {
+        try { return new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8); } catch (Exception e) { return null; }
+    }
+    private void routeSauver() {
+        ParcoursHt r = route; Enregistreur e = enr; if (r == null || e == null) return;
+        ecrireTexte(new File(dossier, ROUTE_ETAT), e.debut + ";" + routeDebut + "\n" + r.etatSauve());
+    }
+    private void routeOublier() { new File(dossier, ROUTE).delete(); new File(dossier, ROUTE_ETAT).delete(); }
+    /** Au redémarrage du service pendant une séance home-trainer : le parcours reprend où il en était. */
+    private void routeReprendre(Enregistreur e) {
+        try {
+            String t = lireTexte(new File(dossier, ROUTE)), st = lireTexte(new File(dossier, ROUTE_ETAT));
+            if (t == null || st == null) return;
+            int i = t.indexOf('\n'); if (i < 0 || !t.substring(0, i).trim().equals(String.valueOf(e.debut))) { routeOublier(); return; }
+            String[] l = st.split("\n", 2); String[] tete = l[0].split(";");
+            if (l.length < 2 || !tete[0].trim().equals(String.valueOf(e.debut))) return;
+            ParcoursHt r = ParcoursHt.lire(t.substring(i + 1)); r.restaurer(l[1]);
+            routeDebut = Long.parseLong(tete[1].trim()); route = r;
+        } catch (Exception ignored) {}
+    }
 
     /** Écrit un enregistrement terminé dans « enregistrements/rec-<début>.json ». Renvoie le nom du fichier, ou "" en cas d'échec. */
     static String ecrireEnregistrement(File dossier, long debut, String json) {
@@ -161,7 +188,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             Velo v = null;
             try { v = Velo.reprendre(Velo.fichierDe(dossierEnregistrements(dossier), e.debut), e.debut); } catch (Exception ignored) {}
             String nom = ecrireEnregistrement(dossier, e.debut, avecVelo(e.terminer(fin, "APK (séance clôturée après coup)", parcours), v));
-            if (!nom.isEmpty()) { journal.delete(); new File(dossier, FANTOME).delete(); }
+            if (!nom.isEmpty()) { journal.delete(); new File(dossier, FANTOME).delete(); new File(dossier, ROUTE).delete(); new File(dossier, ROUTE_ETAT).delete(); }
         } catch (Exception ignored) {}
     }
 
@@ -201,6 +228,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             if (velo == null) velo = Velo.nouveau(Velo.fichierDe(dossierEnregistrements(dossier), e.debut), e.debut);
             kickr.regler(velo.mode(), velo.consigne());
             kickr.demarrer(p.getString("kickrAdresse", ""));
+            routeReprendre(e);
         }
     }
 
@@ -941,7 +969,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** Lance un test (réglages venus de la page). Seulement pendant une séance de home-trainer. */
     boolean ftpDemarrer(String reglages) {
         if (velo == null) return false;
-        h.post(() -> { plan = null; route = null; ftpPhaseVu = ""; ftp = TestFtp.lire(reglages); ftpDebut = System.currentTimeMillis(); consigneCle = ""; });
+        h.post(() -> { plan = null; route = null; routeOublier(); ftpPhaseVu = ""; ftp = TestFtp.lire(reglages); ftpDebut = System.currentTimeMillis(); consigneCle = ""; });
         return true;
     }
 
@@ -1006,6 +1034,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         h.post(() -> {
             ftp = null; plan = null;
             route = ParcoursHt.lire(texte); routeDebut = System.currentTimeMillis();
+            Enregistreur en = enr; if (en != null) { ecrireTexte(new File(dossier, ROUTE), en.debut + "\n" + texte); routeSauver(); }
             // essai 45 : en Mon VTT, la consigne n'est pas en watts (le 01/12 le rapport affichait « 302106 → 0 W ») : on note la cible en watts
             int avant = v.mode() == Ftms.VTT ? vttCible : (int) Math.round(v.consigne());
             if (v.mode() != Ftms.VTT) vttActiver(v, false);
@@ -1018,13 +1047,13 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** ⏸ / ▶ du parcours (le fantôme s'arrête aussi ; le home-trainer passe à plat). */
     boolean routePause() {
         ParcoursHt r = route; if (r == null || r.fini) return false;
-        h.post(() -> { boolean p = r.basculerPause(); penteRoute = r.pente(); vttEnvoyer(true); String d = r.prendreADire(); if (d != null) parler(d); journal(p ? "Parcours en pause" : "Parcours repris", vttCible, vttCible); });
+        h.post(() -> { boolean p = r.basculerPause(); penteRoute = r.pente(); vttEnvoyer(true); String d = r.prendreADire(); if (d != null) parler(d); journal(p ? "Parcours en pause" : "Parcours repris", vttCible, vttCible); routeSauver(); });
         return true;
     }
 
     boolean routeArreter() {
         ParcoursHt r = route; if (r == null || r.fini) return false;
-        h.post(() -> { r.arreter(); penteRoute = 0; vttEnvoyer(true); String p = r.prendreADire(); if (p != null) parler(p); journal("Parcours arrêté", vttCible, vttCible); });
+        h.post(() -> { r.arreter(); penteRoute = 0; vttEnvoyer(true); String p = r.prendreADire(); if (p != null) parler(p); journal("Parcours arrêté", vttCible, vttCible); routeSauver(); });
         return true;
     }
 
@@ -1037,6 +1066,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         double cad = kickr.frais() ? kickr.mesure().cadence : -1;
         r.avancer(maintenant, b == null || cad < 0 ? 0 : b.vitesse(cad));
         penteRoute = r.pente();
+        if (maintenant - routeSauveMs >= 3000 || r.fini) { routeSauveMs = maintenant; routeSauver(); }
         String p = r.prendreADire();
         if (p != null) { parler(p); if (p.startsWith("Dans") || p.startsWith("Côte") || p.startsWith("Arrivée")) journal(p.length() > 70 ? p.substring(0, 70) : p, vttCible, vttCible); }
     }
@@ -1046,7 +1076,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** Lance une séance préparée (texte venu de la page, voir PlanSeance). Arrête un test FTP en cours. */
     boolean planDemarrer(String texte) {
         if (velo == null) return false;
-        h.post(() -> { ftp = null; route = null; planBlocVu = -1; plan = PlanSeance.lire(texte); planDebut = System.currentTimeMillis(); consigneCle = ""; planSeconde(System.currentTimeMillis()); });
+        h.post(() -> { ftp = null; route = null; routeOublier(); planBlocVu = -1; plan = PlanSeance.lire(texte); planDebut = System.currentTimeMillis(); consigneCle = ""; planSeconde(System.currentTimeMillis()); });
         return true;
     }
 
@@ -1240,6 +1270,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         fantome = null;
         try { manettes.arreter(); } catch (Exception ignored) {}
         new File(dossier, FANTOME).delete();
+        route = null; routeOublier();
         enr = null;
         e.fermerJournal(true);
         gps = null;

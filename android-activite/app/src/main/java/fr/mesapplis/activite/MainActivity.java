@@ -845,6 +845,25 @@ public class MainActivity extends Activity {
             });
         }
 
+        /** essai 46 : 🛣️ vue 3D du parcours — plein écran, paysage, écran allumé ; tout est rendu en quittant la vue. */
+        @JavascriptInterface public void vue3d(final boolean oui) {
+            runOnUiThread(() -> {
+                try {
+                    android.view.Window w = getWindow();
+                    android.view.WindowInsetsController c = w.getInsetsController();
+                    if (oui) {
+                        w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                        if (c != null) { c.hide(android.view.WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
+                    } else {
+                        w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                        if (c != null) c.show(android.view.WindowInsets.Type.systemBars());
+                    }
+                } catch (Exception ignored) {}
+            });
+        }
+
         /** 1.19 : une notification simple (alerte du suivi du matériel). Touchée, elle ouvre l'appli. */
         @JavascriptInterface public boolean notifier(String titre, String texte, int numero) {
             try {

@@ -40,7 +40,7 @@ jobs:
       - name: Copier l'appli dans l'APK
         run: |
           mkdir -p android-activite/app/src/main/assets/www
-          cp activite/index.html activite/noyau.js activite/donnees-integrees.js android-activite/app/src/main/assets/www/
+          cp activite/index.html activite/noyau.js activite/donnees-integrees.js activite/three.min.js android-activite/app/src/main/assets/www/
           if [ -d activite/carnet ]; then mkdir -p android-activite/app/src/main/assets/www/carnet && cp activite/carnet/* android-activite/app/src/main/assets/www/carnet/; fi
           sed -i "s/<string name=\"app_name\">[^<]*</<string name=\"app_name\">Journal ESSAI</" android-activite/app/src/main/res/values/strings.xml
       - name: Fabriquer et signer

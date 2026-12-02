@@ -41,6 +41,13 @@ public class EssaiParcoursHt {
         for (int s = 1; s <= 120; s++) { hm += 1000; h.avancer(hm, s < 60 ? 10 : 40); String x = h.prendreADire(); if (x != null) hd.append(x).append(" / "); }
         sb.append(",\"hDit\":\"").append(hd.toString().replace("\"", "'")).append("\",\"hFc\":").append(h.fantCardio());
         ParcoursHt sansF = ParcoursHt.lire("Essai\n10\n100\n" + alt); sb.append(",\"sansFant\":").append(sansF.aFantome()).append(",\"sansFantJson\":").append(sansF.etatJson().contains("\"fant\":null"));
+        // 💾 essai 46 : reprise après appli tuée (100 s roulées à 36 km/h, puis état relu dans un parcours neuf)
+        ParcoursHt k = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n5\n" + fd); long km = 0; k.avancer(km, 36); k.prendreADire();
+        for (int s = 1; s <= 100; s++) { km += 1000; k.avancer(km, 36); } k.prendreADire(); String et = k.etatSauve();
+        ParcoursHt k2 = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n5\n" + fd); k2.restaurer(et); k2.avancer(500000, 36); String kd = k2.prendreADire();
+        for (int s = 1; s <= 10; s++) k2.avancer(500000 + s * 1000, 36); String kd2 = String.valueOf(k2.prendreADire());
+        sb.append(",\"repPos\":").append(Math.round(k.position())).append(",\"repPos2\":").append(Math.round(k2.position())).append(",\"repFant\":").append(Math.round(k2.fantPos()))
+          .append(",\"repDit\":\"").append(String.valueOf(kd).replace("\"", "'")).append("\",\"repDit2\":\"").append(kd2.replace("\"", "'")).append('"');
         // inertie
         sb.append(",\"inertieDef\":").append(Math.round(Braquets.lire("").inertie)).append(",\"inertie0\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|0")).inertie))
           .append(",\"inertieMax\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|99")).inertie));

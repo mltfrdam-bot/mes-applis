@@ -131,6 +131,7 @@ final class ParcoursHt {
     /** Avance de la vitesse donnée (km/h) depuis l'appel précédent (ms = horloge). */
     void avancer(long ms, double vitesseKmh) {
         if (fini) return;
+        if (dernierMs < 0 && repris) { dernierMs = ms; repris = false; dire("Parcours repris à " + km(pos) + "." + (fantD != null && !fini ? " " + ecartPhrase() : "")); return; }
         if (dernierMs < 0) { dernierMs = ms; dire("Parcours " + nom + " : " + km(total) + ", " + Math.round(dplusTotal) + " mètres de dénivelé. Bonne route !"); return; }
         double dt = Math.max(0, Math.min(5, (ms - dernierMs) / 1000.0));
         dernierMs = ms;
@@ -156,6 +157,25 @@ final class ParcoursHt {
         }
         int k = (int) (pos / 1000);
         if (k > dernierKm) { dernierKm = k; dire("Kilomètre " + k + ". Reste " + km(total - pos) + " et " + Math.round(Math.max(0, dplusTotal - dplusFait())) + " mètres de dénivelé." + (fantD != null ? " " + ecartPhrase() : "")); }
+    }
+
+    // ---------- 💾 essai 46 : reprise après appli fermée (caméra, vidéo…) ----------
+    private boolean repris = false;
+    /** État à garder dans le téléphone : pos;temps;pause;fini;km;côté;fantôme arrivé;côtes annoncées;sommets. */
+    String etatSauve() {
+        StringBuilder a = new StringBuilder(), b = new StringBuilder();
+        for (Cote c : cotes) { a.append(c.annoncee ? '1' : '0'); b.append(c.sommet ? '1' : '0'); }
+        return String.format(Locale.ROOT, "%.1f;%.1f;%b;%b;%d;%d;%b;%s;%s", pos, tEcoule, pause, fini, dernierKm, cote, fantArriveDit, a.length() > 0 ? a : "-", b.length() > 0 ? b : "-");
+    }
+    /** Remet l'état gardé ; la prochaine seconde annonce « Parcours repris » au lieu de « Bonne route ». */
+    void restaurer(String t) {
+        try {
+            String[] x = t.trim().split(";");
+            pos = Math.max(0, Math.min(total, Double.parseDouble(x[0]))); tEcoule = Math.max(0, Double.parseDouble(x[1]));
+            pause = Boolean.parseBoolean(x[2]); fini = Boolean.parseBoolean(x[3]); dernierKm = Integer.parseInt(x[4]); cote = Integer.parseInt(x[5]); fantArriveDit = Boolean.parseBoolean(x[6]);
+            for (int i = 0; i < cotes.size(); i++) { cotes.get(i).annoncee = i < x[7].length() && x[7].charAt(i) == '1'; cotes.get(i).sommet = i < x[8].length() && x[8].charAt(i) == '1'; }
+            repris = true;
+        } catch (Exception ignored) {}
     }
 
     /** ⏹ arrêt du parcours. */
