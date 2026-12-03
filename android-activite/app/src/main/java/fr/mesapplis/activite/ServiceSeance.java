@@ -1069,11 +1069,21 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         Braquets b = vtt;
         double cad = kickr.frais() ? kickr.mesure().cadence : -1;
         r.avancer(maintenant, b == null || cad < 0 ? 0 : b.vitesse(cad));
-        penteRoute = r.pente();
+        double pAvant = penteRoute; penteRoute = r.pente(); penteJournal(pAvant, cad);
         if (maintenant - routeSauveMs >= 3000 || r.fini) { routeSauveMs = maintenant; routeSauver(); }
         String p = r.prendreADire();
         if (p != null) { parler(p); if (p.startsWith("Dans") || p.startsWith("Côte") || p.startsWith("Arrivée")) journal(p.length() > 70 ? p.substring(0, 70) : p, vttCible, vttCible); }
         panneauSeconde(r.prendreAtteinte(), maintenant);
+    }
+
+    // ---------- 📈 essai 54 : chaque changement de pente d'au moins 1 % (depuis le dernier noté) va dans le journal,
+    // avec les watts demandés avant / après ; le rapport y ajoute les watts mesurés 1, 3 et 5 s après (à-coups ?)
+    private double penteNotee = Double.NaN;
+    private void penteJournal(double pAvant, double cad) {
+        Braquets b = vtt; if (b == null) return;
+        if (Double.isNaN(penteNotee)) { penteNotee = penteRoute; return; }
+        if (Math.abs(penteRoute - penteNotee) < 1) return;
+        journal("Pente " + pctTxt(penteNotee) + " → " + pctTxt(penteRoute) + " %", b.watts(cad, pAvant), b.watts(cad, penteRoute)); penteNotee = penteRoute;
     }
 
     // ---------- 🚦 essai 53 : vitesse demandée par un panneau (auto / rappel / rien) ----------
@@ -1201,7 +1211,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     }
 
     /** 🗺️ Balade libre : pente de la rue sous les roues (seulement s'il n'y a pas de parcours). */
-    boolean baladePente(double p) { h.post(() -> { if (route != null || !balade) return; double q = Math.max(-10, Math.min(20, Math.round(p * 10) / 10.0)); if (Math.abs(q - penteRoute) < 0.05) return; penteRoute = q;
+    boolean baladePente(double p) { h.post(() -> { if (route != null || !balade) return; double q = Math.max(-10, Math.min(20, Math.round(p * 10) / 10.0)); if (Math.abs(q - penteRoute) < 0.05) return; double pA = penteRoute; penteRoute = q; penteJournal(pA, kickr.frais() ? kickr.mesure().cadence : -1);
         Velo v = velo; if (v != null && v.mode() == Ftms.VTT) vttEnvoyer(true); }); return true; }
     void baladeActiver(boolean oui) { balade = oui; if (!oui) h.post(() -> { if (route == null) { penteRoute = 0; Velo v = velo; if (v != null && v.mode() == Ftms.VTT) vttEnvoyer(true); } }); }
 
@@ -1308,7 +1318,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         fantome = null;
         try { manettes.arreter(); } catch (Exception ignored) {}
         new File(dossier, FANTOME).delete();
-        route = null; routeOublier(); balade = false;
+        route = null; routeOublier(); balade = false; penteNotee = Double.NaN;
         enr = null;
         e.fermerJournal(true);
         gps = null;
