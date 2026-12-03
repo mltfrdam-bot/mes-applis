@@ -33,5 +33,14 @@ function parcoursFantome(pts, d0, total) { const T = [], X = [], F = []; let d =
   return { pas: pasF, d: dist, fc: fc.some(x => x > 0) ? fc : null, duree: Math.round(T[T.length - 1] - T[0]) }; }
 function parcoursLisser(alts, pas, lissage) { const n = Math.max(0, Math.round((lissage || 0) / pas / 2)); if (!n) return alts.slice();
   return alts.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(alts.length - 1, i + n); k++) { s += alts[k]; c++; } return Math.round(s / c * 10) / 10; }); }
-g.Noyau = { fitDistance, gpxLire, parcoursProfil, parcoursFantome, parcoursLisser };
+/* 🌀 Atelier 3D : tracé vu du dessus, en mètres (x vers l'est, y vers le nord), un point tous les « pas » m le long du parcours,
+   aligné sur parcoursProfil (même départ : premier point avec altitude), puis lissé sur ±lis m pour gommer le tremblement du GPS. */
+function parcoursTrace(pts, pas, lis) { pas = pas || 10; const P = pts.filter(p => p.la != null && p.lo != null); if (P.length < 2) return null;
+  const la0 = P[0].la * Math.PI / 180, kx = 6371000 * Math.cos(la0) * Math.PI / 180, ky = 6371000 * Math.PI / 180, C = []; let d = 0, prec = null, d0 = null;
+  P.forEach(p => { if (prec) d += fitDistance(prec, p); prec = p; if (d0 == null && p.alt != null && isFinite(p.alt)) d0 = d; if (!C.length || d > C[C.length - 1][0]) C.push([d, (p.lo - P[0].lo) * kx, (p.la - P[0].la) * ky]); });
+  if (d0 == null) d0 = 0; const xs = [], ys = []; let j = 0;
+  for (let x = d0; x <= C[C.length - 1][0] + 1e-6; x += pas) { while (j < C.length - 2 && C[j + 1][0] < x) j++; const k = Math.max(0, Math.min(1, (x - C[j][0]) / ((C[j + 1][0] - C[j][0]) || 1))); xs.push(C[j][1] + (C[j + 1][1] - C[j][1]) * k); ys.push(C[j][2] + (C[j + 1][2] - C[j][2]) * k); }
+  const n = Math.max(0, Math.round((lis == null ? 20 : lis) / pas)), moy = (a) => a.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(a.length - 1, i + n); k++) { s += a[k]; c++; } return Math.round(s / c * 10) / 10; });
+  return { xs: moy(xs), ys: moy(ys) }; }
+g.Noyau = { fitDistance, gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursTrace };
 })(window);

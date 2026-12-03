@@ -25,8 +25,16 @@ R3.regler = function (m, r) { const avant = JSON.stringify(m.regl); Object.assig
   m.cam.fov = m.regl.champ; m.cam.updateProjectionMatrix(); m.scene.fog.far = m.regl.brouillard; m.scene.fog.near = Math.min(80, m.regl.brouillard / 4); m.cam.far = m.regl.brouillard + 200; m.cam.updateProjectionMatrix();
   if (JSON.stringify(m.regl) !== avant) m.base = -1e9; };
 R3.taille = function (m, w, h) { m.rendu.setSize(w, h, false); m.cam.aspect = w / Math.max(1, h); m.cam.updateProjectionMatrix(); };
-/* profil : altitudes (m) tous les « pas » m, consignes [[distance, texte]] (facultatif) ; null = route plate */
-R3.profil = function (m, alts, pas, cons) { m.prof = alts && alts.length > 1 ? { alts, pas: pas || 10, cons: cons || null } : null; m.base = -1e9; };
+/* profil : altitudes (m) tous les « pas » m, consignes [[distance, texte]] (facultatif) ; null = route plate.
+   trace (facultatif) : { xs, ys } en m (est, nord), même pas que les altitudes → les vrais virages ; sans trace : route droite.
+   Demi-tours (> 120° sur 30 m) : la route est dessinée jusqu'au demi-tour, avec une aire pour tourner (aller-retour sur la même route). */
+R3.profil = function (m, alts, pas, cons, trace) { m.prof = alts && alts.length > 1 ? { alts, pas: pas || 10, cons: cons || null, xs: trace && trace.xs, ys: trace && trace.ys, demiTours: [] } : null; m.base = -1e9;
+  const P = m.prof; if (P && P.xs) { const n = Math.min(P.xs.length, P.alts.length), k = Math.max(1, Math.round(15 / P.pas));
+    for (let i = k; i < n - k; i++) { const a1 = Math.atan2(P.ys[i] - P.ys[i - k], P.xs[i] - P.xs[i - k]), a2 = Math.atan2(P.ys[i + k] - P.ys[i], P.xs[i + k] - P.xs[i]); let d = Math.abs(a2 - a1); if (d > Math.PI) d = 2 * Math.PI - d;
+      if (d > 2.1 && (!P.demiTours.length || i * P.pas - P.demiTours[P.demiTours.length - 1] > 100)) P.demiTours.push(i * P.pas); } } };
+/* point du tracé (m, est / nord) à la distance d ; route droite vers le nord sans trace */
+function plan(m, d) { const P = m.prof; if (!P || !P.xs) return [0, d]; const n = Math.min(P.xs.length, P.alts.length), x = Math.max(0, Math.min(n - 1, d / P.pas)), i = Math.floor(x), j = Math.min(n - 1, i + 1), k = x - i;
+  return [P.xs[i] + (P.xs[j] - P.xs[i]) * k, P.ys[i] + (P.ys[j] - P.ys[i]) * k]; }
 R3.alt = function (m, d) { const P = m.prof; if (!P) return 0; const a = P.alts, x = Math.max(0, Math.min(a.length - 1, d / P.pas)), i = Math.floor(x), j = Math.min(a.length - 1, i + 1); return a[i] + (a[j] - a[i]) * (x - i); };
 R3.pente = function (m, d) { const P = m.prof; if (!P) return 0; return (R3.alt(m, d + P.pas) - R3.alt(m, d - P.pas)) / (2 * P.pas) * 100; };
 function panneauKm(m, km) { const cle = "k" + km; if (m.panneaux[cle]) return m.panneaux[cle]; const c = document.createElement("canvas"); c.width = 128; c.height = 64; const x = c.getContext("2d");
@@ -41,38 +49,49 @@ function panneauConsigne(m, t) { const cle = "c:" + t; if (m.panneaux[cle]) retu
   return (m.panneaux[cle] = new m.T.CanvasTexture(c)); }
 /* reconstruit le décor autour de la position d0 (m réels) */
 R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe) { m.scene.remove(m.groupe); m.groupe.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.map) o.material.dispose(); }); }
-  const G = new T.Group(); m.groupe = G; m.scene.add(G); m.base = d0; m.ref = R3.alt(m, d0);
-  const de = Math.max(-200, d0 - 60 / E), a = d0 + (m.regl.brouillard + 150) / E, pas = Math.max(2, 4 / E), z = (d) => -(d - d0) * E, y = (d) => (R3.alt(m, d) - m.ref) * E;
+  const G = new T.Group(); m.groupe = G; m.scene.add(G); m.base = d0; m.ref = R3.alt(m, d0); m.orig = plan(m, d0);
+  const dt = ((m.prof && m.prof.demiTours) || []).find(x => x > d0 + 5), dtAv = ((m.prof && m.prof.demiTours) || []).filter(x => x <= d0 + 5).pop();
+  let de = Math.max(-200, d0 - 60 / E), a = d0 + (m.regl.brouillard + 150) / E; if (dt != null) a = Math.min(a, dt + 8); if (dtAv != null) de = Math.max(de, dtAv - 8);
+  m.debut = de; m.fin = a; const pas = Math.max(2, 4 / E), y = (d) => (R3.alt(m, d) - m.ref) * E;
+  // point de la route décalé de « off » m vers la droite (x, z du monde) ; la route suit le tracé, étiré de E
+  const W = (d, off) => R3.monde(m, d, off);
   const ruban = (xs, f, couleurs) => { const nl = Math.floor((a - de) / pas) + 1, pos = [], col = [], idx = [], cc = couleurs.map(k => new T.Color(k));
-    for (let r = 0; r < nl; r++) { const d = de + r * pas; xs.forEach((x, i) => { pos.push(x, f(x, d), z(d)); const k = cc[Math.min(i, cc.length - 1)]; col.push(k.r, k.g, k.b); }); }
+    for (let r = 0; r < nl; r++) { const d = de + r * pas; xs.forEach((x, i) => { const w = W(d, x); pos.push(w[0], f(x, d), w[1]); const k = cc[Math.min(i, cc.length - 1)]; col.push(k.r, k.g, k.b); }); }
     for (let r = 0; r < nl - 1; r++) for (let i = 0; i < xs.length - 1; i++) { const p = r * xs.length + i, q = p + xs.length; idx.push(p, q, p + 1, p + 1, q, q + 1); }
     const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals();
     return new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })); };
   const colline = (x, d) => Math.abs(x) < 20 ? 0 : (Math.abs(x) - 20) / 60 * (4 + 5 * Math.sin(d / 170 + (x > 0 ? 1.3 : 4.1)) + 3 * Math.sin(d / 61));
-  G.add(ruban([-90, -45, -20, -8, -2.6, 2.6, 8, 20, 45, 90], (x, d) => y(d) - 0.08 + colline(x, d), ["#6f9a4c", "#78a552", "#7fae58", "#86b55c", "#8cbc60", "#8cbc60", "#86b55c", "#7fae58", "#78a552", "#6f9a4c"]));
+  const larg = m.prof && m.prof.xs ? [-45, -25, -12, -6, -2.6, 2.6, 6, 12, 25, 45] : [-90, -45, -20, -8, -2.6, 2.6, 8, 20, 45, 90];
+  G.add(ruban(larg, (x, d) => y(d) - 0.08 + colline(x, d), ["#6f9a4c", "#78a552", "#7fae58", "#86b55c", "#8cbc60", "#8cbc60", "#86b55c", "#7fae58", "#78a552", "#6f9a4c"]));
+  if (dt != null && dt < a + 1) { const c = W(dt, 0), aire = new T.Mesh(new T.CircleGeometry(6, 32), new T.MeshLambertMaterial({ color: "#5b5f66" })); aire.rotation.x = -Math.PI / 2; aire.position.set(c[0], y(dt) + 0.005, c[1]); G.add(aire); }
   G.add(ruban([-2.6, -2.2], (x, d) => y(d) - 0.03, ["#b8a27a"])); G.add(ruban([2.2, 2.6], (x, d) => y(d) - 0.03, ["#b8a27a"]));
   G.add(ruban([-2.2, 2.2], (x, d) => y(d), ["#5b5f66"]));
   G.add(ruban([-2.05, -1.93], (x, d) => y(d) + 0.01, ["#f4f4f4"])); G.add(ruban([1.93, 2.05], (x, d) => y(d) + 0.01, ["#f4f4f4"]));
-  { const pos = [], idx = []; for (let d = Math.ceil(de / 10) * 10; d < a; d += 10) { const n = pos.length / 3, y0 = y(d) + 0.012, y1 = y(d + 4) + 0.012;   // pointillés : 4 m peints tous les 10 m
-      pos.push(-0.07, y0, z(d), 0.07, y0, z(d), -0.07, y1, z(d + 4), 0.07, y1, z(d + 4)); idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3); }
+  { const pos = [], idx = []; for (let d = Math.ceil(de / 10) * 10; d + 4 < a; d += 10) { const n = pos.length / 3, y0 = y(d) + 0.012, y1 = y(d + 4) + 0.012, p0 = W(d, -0.07), p1 = W(d, 0.07), p2 = W(d + 4, -0.07), p3 = W(d + 4, 0.07);   // pointillés : 4 m peints tous les 10 m
+      pos.push(p0[0], y0, p0[1], p1[0], y0, p1[1], p2[0], y1, p2[1], p3[0], y1, p3[1]); idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3); }
     const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); G.add(new T.Mesh(geo, new T.MeshBasicMaterial({ color: "#ffffff", side: T.DoubleSide }))); }
   const m4 = new T.Matrix4(), ep = m.regl.piquets, places = []; for (let d = Math.ceil(de / ep) * ep; d < a; d += ep) places.push([-3, d], [3, d]);
   const pq = new T.InstancedMesh(new T.BoxGeometry(0.12, 1, 0.12), new T.MeshLambertMaterial({ color: "#f2f2f2" }), places.length), tete = new T.InstancedMesh(new T.BoxGeometry(0.14, 0.25, 0.14), new T.MeshLambertMaterial({ color: "#d0392b" }), places.length);
-  places.forEach(([x, d], i) => { m4.makeTranslation(x, y(d) + 0.5, z(d)); pq.setMatrixAt(i, m4); m4.makeTranslation(x, y(d) + 1.12, z(d)); tete.setMatrixAt(i, m4); }); G.add(pq, tete);
-  for (let d = Math.max(100, Math.ceil(de / 100) * 100); d < a; d += 100) { const p = new T.Mesh(new T.PlaneGeometry(1.4, 0.7), new T.MeshBasicMaterial({ map: panneauKm(m, Math.round(d / 100)), side: T.DoubleSide })); p.position.set(3.8, y(d) + 1.6, z(d)); G.add(p);
-    const mt = new T.Mesh(new T.BoxGeometry(0.08, 1.3, 0.08), new T.MeshLambertMaterial({ color: "#777" })); mt.position.set(3.8, y(d) + 0.65, z(d)); G.add(mt); }
+  places.forEach(([x, d], i) => { const w = W(d, x); m4.makeTranslation(w[0], y(d) + 0.5, w[1]); pq.setMatrixAt(i, m4); m4.makeTranslation(w[0], y(d) + 1.12, w[1]); tete.setMatrixAt(i, m4); }); G.add(pq, tete);
+  const face = (o, d) => { const t = R3.direction(m, d); o.rotation.y = Math.atan2(-t[0], -t[1]); };   // panneau tourné vers le cycliste qui arrive
+  for (let d = Math.max(100, Math.ceil(de / 100) * 100); d < a; d += 100) { const p = new T.Mesh(new T.PlaneGeometry(1.4, 0.7), new T.MeshBasicMaterial({ map: panneauKm(m, Math.round(d / 100)), side: T.DoubleSide })); const w = W(d, 3.8); p.position.set(w[0], y(d) + 1.6, w[1]); face(p, d); G.add(p);
+    const mt = new T.Mesh(new T.BoxGeometry(0.08, 1.3, 0.08), new T.MeshLambertMaterial({ color: "#777" })); mt.position.set(w[0], y(d) + 0.65, w[1]); G.add(mt); }
   ((m.prof && m.prof.cons) || []).forEach(([d, t]) => { if (d < de || d > a) return; const carre = String(t).toUpperCase().startsWith("SPRINT");
     const p = new T.Mesh(carre ? new T.PlaneGeometry(2.2, 2.2) : new T.CircleGeometry(1.2, 40), new T.MeshBasicMaterial({ map: panneauConsigne(m, t), transparent: !carre, side: T.DoubleSide }));
-    p.position.set(3.4, y(d) + 2.8, z(d)); G.add(p); const mt = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 2.8, 8), new T.MeshLambertMaterial({ color: "#8a8a8a" })); mt.position.set(3.4, y(d) + 1.4, z(d)); G.add(mt); });
-  const arbres = [], prob = m.regl.arbres / 100; for (let s = Math.floor(de / 7); s * 7 < a; s++) [-1, 1].forEach(c => { if (hasard(s * 2 + (c > 0 ? 1 : 0)) >= prob) return; const x = c * (5.5 + hasard(s * 3 + c) * 45), d = s * 7 + hasard(s * 5 + c) * 6; arbres.push([x, d, 0.7 + hasard(s * 7 + c) * 0.9]); });
+    const w = W(d, 3.4); p.position.set(w[0], y(d) + 2.8, w[1]); face(p, d); G.add(p); const mt = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 2.8, 8), new T.MeshLambertMaterial({ color: "#8a8a8a" })); mt.position.set(w[0], y(d) + 1.4, w[1]); G.add(mt); });
+  const arbres = [], prob = m.regl.arbres / 100; for (let s = Math.floor(de / 7); s * 7 < a; s++) [-1, 1].forEach(c => { if (hasard(s * 2 + (c > 0 ? 1 : 0)) >= prob) return; const x = c * (5.5 + hasard(s * 3 + c) * (m.prof && m.prof.xs ? 30 : 45)), d = s * 7 + hasard(s * 5 + c) * 6; arbres.push([x, d, 0.7 + hasard(s * 7 + c) * 0.9]); });
   const tronc = new T.InstancedMesh(new T.CylinderGeometry(0.15, 0.2, 1.6, 6), new T.MeshLambertMaterial({ color: "#7a5532" }), arbres.length), cime = new T.InstancedMesh(new T.ConeGeometry(1.4, 4, 7), new T.MeshLambertMaterial({ color: "#3f7d3a" }), arbres.length), q = new T.Quaternion(), v = new T.Vector3();
-  arbres.forEach(([x, d, k], i) => { const yy = y(d) + colline(x, d) - 0.08; m4.compose(v.set(x, yy + 0.8 * k, z(d)), q, new T.Vector3(k, k, k)); tronc.setMatrixAt(i, m4); m4.compose(v.set(x, yy + 3.6 * k, z(d)), q, new T.Vector3(k, k, k)); cime.setMatrixAt(i, m4); }); G.add(tronc, cime); };
+  arbres.forEach(([x, d, k], i) => { const yy = y(d) + colline(x, d) - 0.08, w = W(d, x); m4.compose(v.set(w[0], yy + 0.8 * k, w[1]), q, new T.Vector3(k, k, k)); tronc.setMatrixAt(i, m4); m4.compose(v.set(w[0], yy + 3.6 * k, w[1]), q, new T.Vector3(k, k, k)); cime.setMatrixAt(i, m4); }); G.add(tronc, cime); };
+/* direction de la route (vecteur unitaire x, z du monde) à la distance d */
+R3.direction = function (m, d) { const h = m.prof ? m.prof.pas : 10, a = plan(m, d - h), b = plan(m, d + h), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, -dy / l]; };
+/* point du monde (x, z) à la distance d, décalé de « off » m à droite de la route */
+R3.monde = function (m, d, off) { const E = m.regl.sens, p = plan(m, d), t = R3.direction(m, d), o = m.orig || [0, 0]; return [(p[0] - o[0]) * E - t[1] * off, -(p[1] - o[1]) * E + t[0] * off]; };
 /* une image : position p (m réels), fantôme fpos (m ou null). Renvoie la durée de reconstruction du décor (ms) ou 0. */
 R3.image = function (m, p, fpos) { const E = m.regl.sens; let ms = 0;
-  if ((p - m.base) * E > 300 || p < m.base) { const t0 = performance.now(); R3.construire(m, p); ms = performance.now() - t0; }
-  const z = (d) => -(d - m.base) * E, y = (d) => (R3.alt(m, d) - m.ref) * E, devant = 30 / E;
-  m.cam.position.set(-0.9, y(p) + m.regl.camH, z(p)); m.cam.lookAt(-0.7, y(p + devant) + m.regl.camH - 0.3, z(p + devant));
-  if (fpos != null) { m.fant.visible = true; m.fant.position.set(0.9, y(fpos) + 0.8, z(fpos)); } else m.fant.visible = false;
+  if ((p - m.base) * E > 300 || p < m.base || p > m.fin - 3) { const t0 = performance.now(); R3.construire(m, p); ms = performance.now() - t0; }
+  const y = (d) => (R3.alt(m, d) - m.ref) * E, devant = 30 / E, c = R3.monde(m, p, -0.9), l = R3.monde(m, p + devant, -0.7);
+  m.cam.position.set(c[0], y(p) + m.regl.camH, c[1]); m.cam.lookAt(l[0], y(p + devant) + m.regl.camH - 0.3, l[1]);
+  if (fpos != null) { const f = R3.monde(m, fpos, 0.9); m.fant.visible = true; m.fant.position.set(f[0], y(fpos) + 0.8, f[1]); } else m.fant.visible = false;
   m.rendu.render(m.scene, m.cam); return ms; };
 g.Route3D = R3;
 })(typeof window !== "undefined" ? window : globalThis);
