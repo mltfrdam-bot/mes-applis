@@ -56,7 +56,7 @@ input[type=range]{width:100%;height:32px}
 /* ===== Atelier 3D : banc d'essai du moteur de route (route3d.js), avec un vélo virtuel en JavaScript =====
    Mêmes règles de vitesse que VeloVirtuel.java de l'appli : 17,5 km/h à plat, 15 à 5 %, 40 à −10 % (max 45), inertie. */
 const $ = (q) => document.querySelector(q), N = window.Noyau, R3 = window.Route3D;
-const DEP = { sens: 1, relief: 2, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20, lissage: 100, voix: 1, fant: 1 };
+const DEP = { sens: 1, relief: 2, tete: 30, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20, lissage: 100, voix: 1, fant: 1 };
 let RG = Object.assign({}, DEP); try { Object.assign(RG, JSON.parse(localStorage.getItem("atelier3d-regl") || "{}")); } catch (e) {}
 const garder = () => { try { localStorage.setItem("atelier3d-regl", JSON.stringify(RG)); } catch (e) {} };
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -126,7 +126,7 @@ function noter(now) { H5.push([now, V.vit, R3.pente(M, V.pos), V.pos]); while (H
 function releve() { const n = H5.length, moy = (k) => n ? H5.reduce((s, x) => s + x[k], 0) / n : 0, f5 = D.sec.slice(-5).map(x => x[0]);
   return ["📸 RELEVÉ ATELIER 3D · " + new Date().toLocaleTimeString("fr-FR") + " · " + (PB ? PB.nom : "–"),
     "Écran " + (innerWidth > innerHeight ? "PAYSAGE" : "PORTRAIT") + " " + innerWidth + "×" + innerHeight,
-    "Réglages : sensation ×" + nb(RG.sens, 1) + " · relief ×" + nb(RG.relief, 1) + " · hauteur de vue " + nb(RG.camH, 2) + " m · largeur de vue " + RG.champ + "° · arbres " + RG.arbres + " % · piquets " + RG.piquets + " m · visibilité " + RG.brouillard + " m · lissage " + RG.lissage + " m",
+    "Réglages : sensation ×" + nb(RG.sens, 1) + " · relief ×" + nb(RG.relief, 1) + " · tête " + RG.tete + " % · hauteur de vue " + nb(RG.camH, 2) + " m · largeur de vue " + RG.champ + "° · arbres " + RG.arbres + " % · piquets " + RG.piquets + " m · visibilité " + RG.brouillard + " m · lissage " + RG.lissage + " m",
     "5 dernières s : position " + km(n ? H5[0][3] : V.pos) + " → " + km(V.pos) + " · vitesse moy " + nb(moy(1), 1) + " km/h" + (V.impose != null ? " (imposée)" : "") + " · pente moy " + nb(moy(2), 1) + " % (de " + nb(n ? Math.min(...H5.map(x => x[2])) : 0, 1) + " à " + nb(n ? Math.max(...H5.map(x => x[2])) : 0, 1) + ") · images/s " + (f5.join(" ") || "?")].join("\n"); }
 $("#btnP").addEventListener("click", async () => { try { await navigator.clipboard.writeText(releve()); msg("📸 Relevé copié : colle-le à Claude.", 2000); } catch (x) { msg("Copie refusée par le navigateur.", 2500); } });
 
@@ -148,6 +148,7 @@ function hud() { const p = R3.pente(M, V.pos), bloc = (v, u, c) => '<div class="
 const LIGNES = [
   ["sens", "Sensation de vitesse", "Étire la route : le décor défile plus vite, distances et pentes vraies inchangées", 0.1, 1, "×"],
   ["relief", "Relief", "Grossit les montées et descentes à l'écran (la pente affichée reste la vraie)", 0.5, 1, "×"],
+  ["tete", "Tête qui suit la pente", "0 % = regard toujours à l'horizontale ; 100 % = regard collé à la route (une pente qui faiblit semble remonter)", 10, 0, " %"],
   ["camH", "Hauteur de vue", "Hauteur de tes yeux au-dessus de la route (m)", 0.1, 2, ""],
   ["champ", "Largeur de vue", "Angle de vue (degrés) : plus large = effet de vitesse sur les côtés", 5, 0, "°"],
   ["arbres", "Arbres", "Quantité d'arbres sur les côtés (%)", 10, 0, " %"],

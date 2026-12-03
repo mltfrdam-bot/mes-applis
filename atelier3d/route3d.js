@@ -7,8 +7,8 @@
 (function (g) {
 "use strict";
 const R3 = {};
-R3.REGL = { sens: 1, relief: 2, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20 };
-R3.LIMITES = { sens: [0.5, 3, 0.1], relief: [1, 4, 0.5], camH: [0.6, 3, 0.1], champ: [40, 100, 5], arbres: [0, 100, 10], brouillard: [300, 1500, 100], piquets: [5, 50, 5] };
+R3.REGL = { sens: 1, relief: 2, tete: 30, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20 };
+R3.LIMITES = { sens: [0.5, 3, 0.1], relief: [1, 4, 0.5], tete: [0, 100, 10], camH: [0.6, 3, 0.1], champ: [40, 100, 5], arbres: [0, 100, 10], brouillard: [300, 1500, 100], piquets: [5, 50, 5] };
 function hasard(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 R3.couleurPente = (p) => p <= -2 ? "#2e86c1" : p < 2 ? "#3a9d4a" : p < 5 ? "#d4ac0d" : p < 8 ? "#e67e22" : "#c0392b";
 
@@ -95,7 +95,10 @@ R3.monde = function (m, d, off) { const E = m.regl.sens, p = plan(m, d), t = R3.
 R3.image = function (m, p, fpos) { const E = m.regl.sens; let ms = 0;
   if ((p - m.base) * E > 300 || p < m.base || p > m.fin - 3) { const t0 = performance.now(); R3.construire(m, p); ms = performance.now() - t0; }
   const y = (d) => (R3.alt(m, d) - m.ref) * E * m.regl.relief, devant = 30 / E, c = R3.monde(m, p, -0.9), l = R3.monde(m, p + devant, -0.7);
-  m.cam.position.set(c[0], y(p) + m.regl.camH, c[1]); m.cam.lookAt(l[0], y(p + devant) + m.regl.camH - 0.3, l[1]);
+  // regard : la tête ne suit qu'une partie de la pente (« tete » %), en douceur → l'horizon reste presque droit,
+  // une descente continue se voit comme une descente (avant : la caméra plongeait avec la pente, et une pente qui faiblit semblait remonter)
+  const visee = (y(p + devant) - y(p)) * m.regl.tete / 100; m.visee = m.visee == null ? visee : m.visee + (visee - m.visee) * 0.06;
+  m.cam.position.set(c[0], y(p) + m.regl.camH, c[1]); m.cam.lookAt(l[0], y(p) + m.regl.camH - 0.3 * devant / 30 + m.visee, l[1]);
   if (fpos != null) { const f = R3.monde(m, fpos, 0.9); m.fant.visible = true; m.fant.position.set(f[0], y(fpos) + 0.8, f[1]); } else m.fant.visible = false;
   m.rendu.render(m.scene, m.cam); return ms; };
 g.Route3D = R3;
