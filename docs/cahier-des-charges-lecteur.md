@@ -228,6 +228,16 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - Annonce : faite avec l'intro du morceau suivant (début de la musique, sans blanc), plutôt qu'un refrain deviné, pour un enchaînement naturel.
 - Pack : « Playlist seule » ou « Playlist + Lecteur » (APK installée copiée sur la clé + LISEZ-MOI.txt).
 
+### 13.10 Pack zip, copie fiable, playlist par dossier, « à la suite » — *validé le 03/12/2026, livré le 03/12/2026 (version 2.1)*
+
+- **Pack au choix** : 📁 Dossier (lisible sur autoradio, télé, PC) ou 🗜 un seul fichier zip (musiques non recompressées, donc rapide). Zip coupé en parties de moins de 4 Go (« Nom (partie 1 sur 2).zip ») car beaucoup de clés USB (FAT32) refusent les fichiers plus gros. Dans chaque zip : la liste (`pack-lecteur.json`, `playlist.m3u`) en premier, puis chansons et paroles. Avec « Ajouter le Lecteur », `Lecteur.apk` + `LISEZ-MOI.txt` sont posés à côté du zip. Choix gardés pour la fois suivante.
+- **Copie fiable** : en arrière-plan (service avec notification et barre de progression), continue écran éteint ou appli fermée. Chaque chanson copiée est vérifiée (taille + contrôle du contenu), refaite une fois si besoin ; un zip est relu en entier avant d'être renommé (`.part` → `.zip`), donc un zip présent sur la clé est toujours complet. Après 3 échecs de suite (clé débranchée ou pleine) : arrêt, « 🔁 Reprendre » dans le rapport et la notification ; ce qui est déjà copié et vérifié n'est pas recopié (dossier : fichier par fichier ; zip : partie par partie). Rapport avec 📋 Copier.
+- **📥 Import** : « 📁 Dossier » ou « 🗜 Fichier zip » (plusieurs parties choisies d'un coup). Chansons déjà sur le téléphone : pas recopiées. Il manque une partie : le rapport le dit, il suffit d'importer l'autre ensuite.
+- **Playlist par dossier** : dans un dossier, « 📃 Tout ajouter à une playlist » ; dans « ➕ Ajouter des titres », « 📁 Ajouter des dossiers entiers » (cases à cocher).
+- **À la suite dans l'ordre du choix** : « ▶ Lire ensuite » place chaque nouveau titre après le précédent choisi (pas juste après le titre en cours). Bandeau « 3e dans la file · Annuler ».
+- **💾 Enregistrer en playlist** : bouton en bas de la file d'attente (nouvelle playlist « Ma sélection du jj/mm » ou playlist existante).
+- **Petites pochettes sous la lecture en cours** : ★ Favoris · 🔥 Plus écoutées · 🆕 Récentes ; un appui = à la suite ; toucher l'onglet déjà choisi cache ou montre la bande.
+
 ### 13.3 Voix traduite pour les podcasts (plus tard, à confirmer)
 
 - Idée : écouter un podcast anglais en français. L'appli écrit ce qui est dit, le traduit, puis le lit avec une voix française d'Android, la voix d'origine baissée en fond.
