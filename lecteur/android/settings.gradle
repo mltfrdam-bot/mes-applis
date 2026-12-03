@@ -1,6 +1,5 @@
 // Copie de Maven Central chez Google en premier : Maven Central refuse parfois les fabrications GitHub (erreur 429)
-def miroir = "https://maven-central.storage-download.googleapis.com/maven2/"
 pluginManagement { repositories { google(); maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }; mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositories { google(); maven { url miroir }; mavenCentral() } }
+dependencyResolutionManagement { repositories { google(); maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }; mavenCentral() } }
 rootProject.name = "lecteur"
 include ":app"
