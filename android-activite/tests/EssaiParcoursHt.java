@@ -53,6 +53,11 @@ public class EssaiParcoursHt {
         StringBuilder dits = new StringBuilder(); for (int s = 1; s <= 70; s++) { cm += 1000; cq.avancer(cm, 36); String x = cq.prendreADire(); if (x != null && !x.startsWith("Kilom")) dits.append(x).append(" | "); }
         sb.append(",\"nbCons\":").append(cq.consignes.size()).append(",\"consDits\":\"").append(dits.toString().replace("\"", "'")).append("\",\"consEtat\":\"").append(cq.etatSauve()).append('"')
           .append(",\"phV\":\"").append(ParcoursHt.phrase("v 5")).append('"');
+        // 🚲 essai 48 : vélo virtuel — plat 17,5 km/h, −10 % ≈ 40 km/h, ×4 = 4 s simulées par seconde, panneaux dits
+        ParcoursHt vq = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n\n\n\n150|V8"); VeloVirtuel vv = new VeloVirtuel(vq); String vd = ""; for (int s = 0; s < 30; s++) { String x = vv.seconde(); if (x != null) vd += x + " | "; }
+        double vPlat = vv.vit, p30 = vq.position(); vv.mult = 4; vv.seconde(); double p34 = vq.position();
+        sb.append(",\"vPlat\":").append(Math.round(vPlat * 10) / 10.0).append(",\"vDesc\":").append(Math.round(VeloVirtuel.vitesseVisee(-10))).append(",\"vMont\":").append(VeloVirtuel.vitesseVisee(5))
+          .append(",\"vAv4\":").append(Math.round(p34 - p30)).append(",\"vDit\":\"").append(vd.replace("\"", "'")).append("\",\"vEtat\":").append(vv.etatJson().startsWith("{\"vit\":"));
         // inertie
         sb.append(",\"inertieDef\":").append(Math.round(Braquets.lire("").inertie)).append(",\"inertie0\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|0")).inertie))
           .append(",\"inertieMax\":").append(Math.round(Braquets.lire(Braquets.DEFAUT.replace("|21|3", "|21|99")).inertie));

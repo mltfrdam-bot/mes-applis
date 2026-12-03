@@ -172,6 +172,13 @@ public class MainActivity extends Activity {
     private File dossier;
     private ToneGenerator son;
     private TextToSpeech voix;
+    // 🚲 essai 48 : vélo virtuel (roule tout seul sur un parcours, sans séance ni home-trainer)
+    private volatile VeloVirtuel virtuel = null;
+    private final android.os.Handler hVirtuel = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable tourVirtuel = new Runnable() { @Override public void run() {
+        VeloVirtuel v = virtuel; if (v == null) return;
+        try { String d = v.seconde(); if (d != null && voixPrete && voix != null) voix.speak(d, TextToSpeech.QUEUE_ADD, null, "virtuel"); } catch (Exception ignored) {}
+        hVirtuel.postDelayed(this, 1000); } };
     private boolean voixPrete = false;
 
     @Override
@@ -692,6 +699,18 @@ public class MainActivity extends Activity {
                 try { Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT); i.addCategory(Intent.CATEGORY_OPENABLE); i.setType("*/*"); startActivityForResult(i, CHOIX_PARCOURS); }
                 catch (Exception e) { js("window.surParcours && window.surParcours(false, " + JSONObject.quote("Impossible d'ouvrir le choix de fichier.") + ")"); }
             });
+        }
+        /** Essai 48 : 🚲 vélo virtuel sur un parcours (même texte que routeDemarrer). */
+        @JavascriptInterface public boolean virtuelDemarrer(String texte) {
+            try { VeloVirtuel v = new VeloVirtuel(ParcoursHt.lire(texte)); hVirtuel.post(() -> { hVirtuel.removeCallbacks(tourVirtuel); virtuel = v; tourVirtuel.run(); }); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public String virtuelEtat() { VeloVirtuel v = virtuel; try { return v == null ? "null" : v.etatJson(); } catch (Exception e) { return "null"; } }
+        /** « pause » (bascule), « x1 » / « x2 » / « x4 », « stop ». */
+        @JavascriptInterface public void virtuelCommande(String c) {
+            hVirtuel.post(() -> { VeloVirtuel v = virtuel; if (v == null) return;
+                if ("pause".equals(c)) v.route.pause = !v.route.pause;
+                else if ("x1".equals(c)) v.mult = 1; else if ("x2".equals(c)) v.mult = 2; else if ("x4".equals(c)) v.mult = 4;
+                else if ("stop".equals(c)) { virtuel = null; hVirtuel.removeCallbacks(tourVirtuel); try { if (voix != null) voix.stop(); } catch (Exception ignored) {} } });
         }
         @JavascriptInterface public boolean routeDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeDemarrer(texte); }
         @JavascriptInterface public boolean routePause() { ServiceSeance s = ServiceSeance.actif; return s != null && s.routePause(); }

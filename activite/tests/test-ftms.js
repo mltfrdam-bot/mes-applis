@@ -57,7 +57,7 @@ test("Séance préparée : ⏭ bloc suivant, ⏹ arrêt (repasse en libre), dur�
   assert.strictEqual(p.suivV, 200); assert.strictEqual(p.suivReste, 1200); assert.strictEqual(p.stopFini, true); assert.strictEqual(p.stopMode, 0); assert.ok(p.stopDit.startsWith("Séance préparée arrêtée"));
   assert.deepStrictEqual([p.d1, p.d2], ["1 minute 30", "45 secondes"]); });
 /* essai 42 : 🗺️ parcours GPX/FIT (ParcoursHt.java), inertie (Braquets), journal des changements (Velo) */
-execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "ParcoursHt.java"), path.join(src, "Braquets.java"), path.join(src, "Velo.java"), path.join(src, "Ftms.java"), path.join(racine, "android-activite/tests/EssaiParcoursHt.java")], { env, stdio: "inherit" });
+execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "ParcoursHt.java"), path.join(src, "VeloVirtuel.java"), path.join(src, "Braquets.java"), path.join(src, "Velo.java"), path.join(src, "Ftms.java"), path.join(racine, "android-activite/tests/EssaiParcoursHt.java")], { env, stdio: "inherit" });
 const rr = spawnSync("java", ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", path.join(tmp, "classes"), "fr.mesapplis.activite.EssaiParcoursHt", tmp], { env, encoding: "utf8" });
 const rt = JSON.parse((rr.stdout || "").trim() || "null"); assert.ok(rt, rr.stderr);
 test("Parcours : 3 km (plat 1 km, côte 1 km à 6 %, descente), côte trouvée, pente au bon endroit, difficulté 50 %", () => {
@@ -79,6 +79,9 @@ test("Parcours 🚦 consignes : lues, annoncées 50 m avant, gardées pour la re
   assert.strictEqual(rt.nbCons, 2, "la consigne au-delà de l'arrivée est ignorée");
   assert.strictEqual(rt.consDits, "Passe en vitesse 8. | Sprint de 15 secondes, en vitesse 8 ! | ", rt.consDits);
   assert.ok(rt.consEtat.endsWith(";11"), rt.consEtat); assert.strictEqual(rt.phV, "Passe en vitesse 5."); });
+test("🚲 Vélo virtuel : 17,5 km/h à plat, 15 à 5 %, 40 à −10 %, ×4, départ et panneau annoncés", () => {
+  assert.strictEqual(rt.vPlat, 17.5); assert.strictEqual(rt.vMont, 15); assert.strictEqual(rt.vDesc, 40); assert.ok(rt.vAv4 > 15 && rt.vAv4 < 25, rt.vAv4);
+  assert.ok(rt.vDit.includes("Bonne route") && rt.vDit.includes("Passe en vitesse 8."), rt.vDit); assert.ok(rt.vEtat); });
 test("Mon VTT : inertie lue (3 s par défaut, 0 à 10), journal des changements avec les watts mesurés 1, 3 et 5 s après", () => {
   assert.deepStrictEqual([rt.inertieDef, rt.inertie0, rt.inertieMax], [3, 0, 3]);
   assert.deepStrictEqual(rt.j, [[10, "Vitesse 6 → 7 · 30×18", 70, 95, 80, 71, 85, 94]]); assert.strictEqual(rt.jRepris, 1); });
