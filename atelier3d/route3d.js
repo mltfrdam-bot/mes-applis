@@ -89,6 +89,7 @@ R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe)
   const tronc = new T.InstancedMesh(new T.CylinderGeometry(0.15, 0.2, 1.6, 6), new T.MeshLambertMaterial({ color: "#7a5532" }), arbres.length), cime = new T.InstancedMesh(new T.ConeGeometry(1.4, 4, 7), new T.MeshLambertMaterial({ color: "#3f7d3a" }), arbres.length), q = new T.Quaternion(), v = new T.Vector3();
   if (m.extras) try { m.extras(m, G, T, { de, a, y }); } catch (e) { console.error(e); }   // décor venu d'ailleurs (balade libre : bâtiments, intersections, stops…)
   arbres.forEach(([x, d, k], i) => { const yy = y(d) + colline(x, d) - 0.08, w = W(d, x); m4.compose(v.set(w[0], yy + 0.8 * k, w[1]), q, new T.Vector3(k, k, k)); tronc.setMatrixAt(i, m4); m4.compose(v.set(w[0], yy + 3.6 * k, w[1]), q, new T.Vector3(k, k, k)); cime.setMatrixAt(i, m4); }); G.add(tronc, cime); };
+R3.plan = (m, d) => plan(m, d);
 /* point du plan (x est, y nord, z altitude, en m) → monde ; « avecSens » : position étirée par la sensation (les tailles, elles, ne le sont pas) */
 R3.versMonde = function (m, x, yN, z) { const E = m.regl.sens, o = m.orig || [0, 0]; return [(x - o[0]) * E, (z - m.ref) * E * m.regl.relief, -(yN - o[1]) * E]; };
 /* direction de la route (vecteur unitaire x, z du monde) à la distance d */
@@ -98,7 +99,12 @@ R3.monde = function (m, d, off) { const E = m.regl.sens, p = plan(m, d), t = R3.
 /* une image : position p (m réels), fantôme fpos (m ou null). Renvoie la durée de reconstruction du décor (ms) ou 0. */
 R3.image = function (m, p, fpos) { const E = m.regl.sens; let ms = 0;
   if ((p - m.base) * E > 300 || p < m.base || p > m.fin - 3) { const t0 = performance.now(); R3.construire(m, p); ms = performance.now() - t0; }
-  const y = (d) => (R3.alt(m, d) - m.ref) * E * m.regl.relief, devant = 30 / E, c = R3.monde(m, p, -0.9), l = R3.monde(m, p + devant, -0.7);
+  const y = (d) => (R3.alt(m, d) - m.ref) * E * m.regl.relief, devant = 30 / E, c = R3.monde(m, p, -0.9);
+  // cap du regard : entre la direction de la route sous les roues et celle à ~12 m devant, puis suivi en douceur
+  // (avant : on visait 15-30 m devant → dans un virage serré la caméra tournait trop tôt, vers l'herbe)
+  const t0 = R3.direction(m, p), t1 = R3.direction(m, p + 12 / E), cap = Math.atan2(t0[0] * 0.6 + t1[0] * 0.4, t0[1] * 0.6 + t1[1] * 0.4);
+  if (m.cap == null || Math.abs(p - (m.capPos || 0)) > 40) m.cap = cap; else { let dc = cap - m.cap; while (dc > Math.PI) dc -= 2 * Math.PI; while (dc < -Math.PI) dc += 2 * Math.PI; m.cap += dc * 0.12; } m.capPos = p;
+  const l = [c[0] + Math.sin(m.cap) * devant * E, c[1] + Math.cos(m.cap) * devant * E];
   // regard : la tête ne suit qu'une partie de la pente (« tete » %), en douceur → l'horizon reste presque droit,
   // une descente continue se voit comme une descente (avant : la caméra plongeait avec la pente, et une pente qui faiblit semblait remonter)
   const visee = (y(p + devant) - y(p)) * m.regl.tete / 100; m.visee = m.visee == null ? visee : m.visee + (visee - m.visee) * 0.06;
