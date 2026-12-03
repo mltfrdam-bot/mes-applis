@@ -18,6 +18,7 @@
   #v3dHaut > div { background: rgba(255,255,255,.85); border-radius: 10px; padding: 2px 10px; text-align: center; min-width: 64px; } #v3dHaut b { display: block; font-size: 30px; line-height: 1.1; color: #1d2329; } #v3dHaut .fc b { color: #c0392b; } #v3dHaut small { font-size: 12px; color: #444; }
   #v3dBas { position: absolute; left: 6px; right: 6px; bottom: 6px; background: rgba(255,255,255,.85); border-radius: 10px; padding: 6px 10px; text-align: center; font-size: 17px; pointer-events: none; }
   #v3dVirt { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; } #v3dVirt button { background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; font-weight: 800; padding: 8px 10px; font-size: 16px; min-width: 44px; } #v3dVirt button.actif { border-color: #b5461c; color: #b5461c; }
+  #v3dCop { position: absolute; bottom: 52px; right: 6px; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; padding: 6px 10px; font-size: 18px; }
   #v3dRet { position: absolute; top: 6px; right: 6px; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; font-weight: 800; padding: 10px 12px; font-size: 15px; }
   /* barre du haut */
   #haut { flex: 0 0 auto; min-height: 60px; padding: 6px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #fff; border-bottom: 1px solid #d9dce1; }
@@ -413,13 +414,27 @@ function v3dCharger(fin) { if (window.THREE) { fin(); return; } if (V3D.charge) 
   s.onload = () => { V3D.charge = false; fin(); }; s.onerror = () => { V3D.charge = false; toast("Vue 3D impossible : le fichier three.min.js manque dans l'appli.", 4000); v3dFermer(); }; document.head.appendChild(s); }
 function v3dOuvrir() { let d = $("#v3d");
   if (!d) { d = document.createElement("div"); d.id = "v3d";
-    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
+    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><button id="v3dCop" data-do="v3dCopier">📋</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
     document.body.appendChild(d); let x0 = null, y0 = 0;
     d.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
     d.addEventListener("touchend", (e) => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (dx > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) v3dFermer(); }, { passive: true });
     window.addEventListener("resize", v3dTaille); }
-  d.classList.remove("cache"); V3D.on = true; Pont.vue3d(true); $("#v3dVirt").classList.toggle("cache", !V3D.virt); $("#v3dRet").classList.toggle("cache", !!V3D.virt);
+  d.classList.remove("cache"); V3D.on = true; Pont.vue3d(true); v3dDiagNeuf(); $("#v3dVirt").classList.toggle("cache", !V3D.virt); $("#v3dRet").classList.toggle("cache", !!V3D.virt);
   v3dCharger(() => { if (!V3D.on) return; if (!V3D.sc) v3dInit(); v3dTaille(); V3D.base = -1e9; V3D.dernier = performance.now(); requestAnimationFrame(v3dBoucle); }); }
+/* 📋 essai 50 : rapport de fluidité de la vue 3D (images par seconde, à-coups, rattrapages, reconstructions du décor) */
+function v3dDiagNeuf() { V3D.diag = { debut: Date.now(), sec: [], cur: null, ec: 0, majs: [], recons: [] }; }
+function v3dDiagImage(now, dtv) { const D = V3D.diag; if (!D) return; if (!D.cur || now - D.cur.t0 >= 1000) { if (D.cur) { D.sec.push([D.cur.n, Math.round(D.cur.max * 1000), Math.round(D.ec * 10) / 10]); if (D.sec.length > 600) D.sec.shift(); } D.cur = { t0: now, n: 0, max: 0 }; D.ec = 0; }
+  D.cur.n++; if (dtv < 1) D.cur.max = Math.max(D.cur.max, dtv); }
+function v3dRapport() { const D = V3D.diag, S3 = V3D.sc; if (!D || !D.sec.length) return "Pas encore de mesure : laisse tourner la vue 3D au moins 10 s.";
+  const l = D.sec.slice(1), fps = l.map(x => x[0]), moy = Math.round(fps.reduce((a, b) => a + b, 0) / l.length), mi = Math.min(...fps), acoups = l.filter(x => x[1] > 50).length, ecm = Math.max(...l.map(x => x[2]));
+  const mj = D.majs.slice(-60), mjm = mj.length ? Math.round(mj.reduce((a, b) => a + b, 0) / mj.length * 100) / 100 : 0, gl = S3 && S3.rendu.getContext(), dbg = gl && gl.getExtension("WEBGL_debug_renderer_info");
+  return ["VUE 3D — rapport de fluidité (" + (V3D.virt ? "vélo virtuel" : "séance") + ") · " + new Date().toLocaleString("fr-FR") + " · " + "APK " + Pont.version(),
+    "Écran " + window.innerWidth + "×" + window.innerHeight + " · densité " + (window.devicePixelRatio || 1) + " (rendu " + (S3 ? S3.rendu.getPixelRatio() : "?") + ") · carte graphique " + (dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : "?"),
+    "Durée mesurée " + l.length + " s · images/s moy " + moy + " · min " + mi + " · secondes avec un à-coup (image > 50 ms) : " + acoups,
+    "Position reçue toutes les " + mjm + " s en moyenne (" + mj.length + " dernières) · plus grand rattrapage " + ecm + " m",
+    "Reconstructions du décor (ms) : " + (D.recons.join(", ") || "aucune"),
+    "Seconde par seconde (images/s · pire image ms · rattrapage m) :", l.slice(-120).map((x, i) => x.join("/")).join(" ")].join("\n"); }
+async function v3dCopier() { const ok = await Pont.copier(v3dRapport()); toast(ok ? "📋 Rapport 3D copié : colle-le à Claude." : "Copie impossible.", 2500); }
 function v3dFermer() { if (V3D.virt) { V3D.virt = false; clearInterval(V3D.tVirt); try { AndroidApp.virtuelCommande("stop"); } catch (e) {} } V3D.on = false; const d = $("#v3d"); if (d) d.classList.add("cache"); Pont.vue3d(false); }
 function v3dTaille() { const S3 = V3D.sc; if (!S3) return; const w = window.innerWidth, h = window.innerHeight; S3.rendu.setSize(w, h, false); S3.cam.aspect = w / Math.max(1, h); S3.cam.updateProjectionMatrix(); }
 function v3dInit() { const T = THREE, c = $("#v3dC"), rendu = new T.WebGLRenderer({ canvas: c, antialias: true });
@@ -478,7 +493,9 @@ function v3dConstruire(d0) { const S3 = V3D.sc, T = S3.T; if (S3.groupe) { S3.sc
 /* chaque seconde : les mesures (position, vitesse, fantôme) et les chiffres affichés */
 function v3dMaj(k, rt) { if (!V3D.on || (V3D.virt && k.mult == null)) return; const pos = rt ? rt.pos : (k.dist || 0), vit = Number(k.vit) > 0 ? Number(k.vit) : 0, F = rt && rt.fant;
   const route = !!(rt && rtProfilVu && rtProfilVu.alts && rtProfilVu.nom === rt.nom); if (V3D.mes && V3D.mes.route !== route) V3D.base = -1e9;
-  V3D.mes = { pos, vit: vit * (k.mult || 1), t: performance.now(), route, fpos: F && !F.fini ? F.pos : null, pause: !!(rt && rt.pause) };
+  const nv = !V3D.mes || V3D.mes.pos !== pos || V3D.mes.route !== route, maint = performance.now();
+  if (nv && V3D.mes && V3D.diag) { const dtp = (maint - V3D.mes.t) / 1000; if (dtp > 0) V3D.diag.majs.push(Math.round(dtp * 100) / 100); }
+  V3D.mes = { pos, vit: vit * (k.mult || 1), t: nv ? maint : V3D.mes.t, route, fpos: F && !F.fini ? F.pos : null, pause: !!(rt && rt.pause) };
   const met = (id, v) => { const el = $(id); if (el && el.innerHTML !== v) el.innerHTML = v; }, kv = k.vtt, pe = rt && !rt.fini ? rt.pente : kv ? kv.pente : null;
   const bloc = (v, u) => '<div><b>' + v + '</b><small>' + u + '</small></div>';
   met("#v3dHaut", bloc(k.w >= 0 ? k.w : "–", "watts") + bloc(k.cad >= 0 ? k.cad : "–", "tr/min") + '<div class="fc">' + bloc(k.fc != null ? k.fc : (S.h10 && S.h10.fc || "–"), "❤️ cardio").slice(5) +
@@ -489,11 +506,14 @@ function v3dMaj(k, rt) { if (!V3D.on || (V3D.virt && k.mult == null)) return; co
   if (su) bas += ' · <b style="color:' + rtCouleur(su.pente) + '">' + (su.c < 0 ? "▼" : su.c === 0 ? "▬" : "▲") + " " + String(su.pente).replace(".", ",") + " % dans " + N.kmTxt(su.dans) + "</b>";
   if (rt && rt.cons && !rt.fini) bas += ' · <b style="color:#d0021b">🚦 ' + esc(rt.cons.texte) + " dans " + N.kmTxt(rt.cons.dans) + "</b>";
   met("#v3dBas", bas); }
-function v3dBoucle(now) { if (!V3D.on || !V3D.sc) return; requestAnimationFrame(v3dBoucle); const S3 = V3D.sc, m = V3D.mes, dt = Math.min(0.2, Math.max(0, (now - V3D.dernier) / 1000)); V3D.dernier = now; if (!m) return;
+function v3dBoucle(now) { if (!V3D.on || !V3D.sc) return; requestAnimationFrame(v3dBoucle); const S3 = V3D.sc, m = V3D.mes, dtv = Math.max(0, (now - V3D.dernier) / 1000), dt = Math.min(0.2, dtv); V3D.dernier = now; v3dDiagImage(now, dtv); if (!m) return;
   // position lissée : on avance à la vitesse mesurée, et on rattrape doucement la position donnée par le service
-  const cible = m.pause ? m.pos : m.pos + m.vit / 3.6 * Math.min(2, (now - m.t) / 1000);
-  if (V3D.aff < 0 || Math.abs(cible - V3D.aff) > 50) V3D.aff = cible; else V3D.aff += (m.pause ? 0 : m.vit / 3.6 * dt) + (cible - V3D.aff) * Math.min(1, dt * 1.5);
-  const p = V3D.aff; if (p - V3D.base > 300 || p < V3D.base) v3dConstruire(p); const z = (d) => -(d - V3D.base);
+  // essai 50 : la position du service n'arrive qu'une fois par seconde ; on l'extrapole depuis l'heure où elle a CHANGÉ
+  // (avant : l'heure de chaque lecture, toutes les 0,5 s → la cible reculait et l'image avançait / s'arrêtait)
+  const cible = m.pause ? m.pos : m.pos + m.vit / 3.6 * Math.min(1.5, (now - m.t) / 1000), ec = cible - V3D.aff;
+  if (V3D.aff < 0 || Math.abs(ec) > 50) V3D.aff = cible; else V3D.aff += (m.pause ? 0 : m.vit / 3.6 * dt) + ec * Math.min(1, dt * 0.8);
+  if (V3D.diag) V3D.diag.ec = Math.max(V3D.diag.ec, Math.abs(ec));
+  const p = V3D.aff; if (p - V3D.base > 300 || p < V3D.base) { const t0 = performance.now(); v3dConstruire(p); if (V3D.diag) V3D.diag.recons.push(Math.round(performance.now() - t0)); } const z = (d) => -(d - V3D.base);
   S3.cam.position.set(-0.9, v3dAlt(p) + 1.55, z(p)); S3.cam.lookAt(-0.7, v3dAlt(p + 30) + 1.25, z(p + 30));
   if (m.fpos != null && m.route) { const fp = m.fpos + (m.pause ? 0 : 0); S3.fant.visible = true; S3.fant.position.set(0.9, v3dAlt(fp) + 0.8, z(fp)); } else S3.fant.visible = false;
   S3.rendu.render(S3.scene, S3.cam); }
@@ -1415,7 +1435,8 @@ const ACTIONS = {
     const { a, txt } = rtTexte(p); let ok = false; try { ok = !!(window.AndroidApp && AndroidApp.virtuelDemarrer && AndroidApp.virtuelDemarrer(txt)); } catch (e) {}
     if (!ok) { toast("Le vélo virtuel ne marche que dans l'appli.", 2500); return; }
     rtProfilVu = { nom: p.nom, pas: p.pas || 10, alts: a, cons: p.cons || null }; fermerFenetre(); V3D.virt = true; V3D.mes = null; V3D.aff = -1; v3dOuvrir();
-    clearInterval(V3D.tVirt); V3D.tVirt = setInterval(v3dVirtTic, 500); v3dVirtTic(); if (S.enr) toast("Une séance tourne aussi : le vélo virtuel ne la touche pas.", 3000); },
+    clearInterval(V3D.tVirt); V3D.tVirt = setInterval(v3dVirtTic, 250); v3dVirtTic(); if (S.enr) toast("Une séance tourne aussi : le vélo virtuel ne la touche pas.", 3000); },
+  v3dCopier: () => v3dCopier(),
   v3dV: (b) => { try { AndroidApp.virtuelCommande(b.dataset.c); } catch (e) {} if (b.dataset.c === "stop") v3dFermer(); },
   rtPause: () => { try { if (!AndroidApp.routePause()) toast("Aucun parcours en cours.", 1500); } catch (e) {} },
   rtStop: () => { if (Date.now() - plSupprT > 3000) { plSupprT = Date.now(); toast("Appuie encore sur ⏹ pour arrêter le parcours.", 3000); return; } try { AndroidApp.routeArreter(); } catch (e) {} },
