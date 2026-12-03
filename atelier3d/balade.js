@@ -53,8 +53,22 @@ B.demarrer = function (x, y, vx, vy) { let best = -1, bd = 1e18; C.noeuds.forEac
   const opt = options(best, -1, CH.capFin); ajouter(opt[0].arete, best); prolonger(); B.version = (B.version || 0) + 1; return B.profil(); };
 B.profil = function () { return { nom: "Balade libre", pas: PAS, alts: CH.z.slice(), cons: null, trace: { xs: CH.x.slice(), ys: CH.y.slice(), seuil: 2.9 }, balade: 1 }; };   // seuil : seuls les vrais demi-tours (impasse) coupent la route dessinée
 /* à chaque image : position (m) ; renvoie true si le chemin a changé (il faut redonner le profil au moteur) */
-B.avancer = function (pos) { CH.pos = pos; const n0 = CH.x.length; if ((CH.x.length - 1) * PAS - pos < AVANCE - 300) { prolonger(); }
+B.avancer = function (pos) { CH.pos = pos; if (CH.guide) return false; const n0 = CH.x.length; if ((CH.x.length - 1) * PAS - pos < AVANCE - 300) { prolonger(); }
   while (JS.length && JS[0].i * PAS < pos - 200) JS.shift(); return CH.x.length !== n0; };
+/* ---------- 👻 course calée sur la carte : le chemin suit exactement la sortie, le fantôme court à sa vraie allure ---------- */
+B.guider = function (course) { const P = course.pts, X = [], Y = [], Z = [], A = [];
+  const zA = (i, sv) => { const e = C.aretes[i], t = e.L > 0 ? Math.max(0, Math.min(1, sv / e.L)) * (e.z.length - 1) : 0, k = Math.floor(t), j = Math.min(e.z.length - 1, k + 1); return e.z[k] + (e.z[j] - e.z[k]) * (t - k); };
+  let reste = 0; X.push(P[0][0]); Y.push(P[0][1]); Z.push(zA(P[0][2], P[0][3])); A.push(P[0][2]);
+  for (let k = 1; k < P.length; k++) { const a = P[k - 1], b = P[k], l = Math.hypot(b[0] - a[0], b[1] - a[1]); let u = PAS - reste;
+    while (u <= l) { const f = l ? u / l : 0, i = f < 0.5 ? a[2] : b[2], sv = (a[2] === b[2] ? a[3] + (b[3] - a[3]) * f : (f < 0.5 ? a[3] : b[3])); X.push(a[0] + (b[0] - a[0]) * f); Y.push(a[1] + (b[1] - a[1]) * f); Z.push(zA(i, sv)); A.push(i); u += PAS; }
+    reste = l - (u - PAS); }
+  CH = { x: X, y: Y, z: Z, a: A, reste: 0, pos: 0, noeud: -1, via: -1, capFin: 0, vu: {}, guide: 1 }; JS = [];
+  // virages du parcours : changement de cap de plus de 35° sur ±15 m
+  B.virages = []; const cp = (i) => Math.atan2(Y[Math.min(Y.length - 1, i + 1)] - Y[Math.max(0, i - 1)], X[Math.min(X.length - 1, i + 1)] - X[Math.max(0, i - 1)]);
+  for (let i = 2; i < X.length - 2; i++) { let t = cp(i + 1) - cp(i - 2); while (t > Math.PI) t -= 2 * Math.PI; while (t < -Math.PI) t += 2 * Math.PI;
+    if (Math.abs(t) > 0.6 && (!B.virages.length || i * PAS - B.virages[B.virages.length - 1].d > 40)) B.virages.push({ d: i * PAS, angle: t }); }
+  B.version = (B.version || 0) + 1; const pr = B.profil(); pr.nom = course.nom; pr.fant = course.fant; return pr; };
+B.virage = (pos, max) => { if (!CH || !CH.guide) return null; const v = (B.virages || []).find(v => v.d > pos + 3); return v && v.d - pos <= (max || 150) ? { v, dans: v.d - pos } : null; };
 /* prochaine intersection avec un vrai choix devant (à moins de « max » m) */
 B.prochaine = function (pos, max) { const J = JS.find(j => j.i * PAS > pos + 8 && j.opt.length > 1); return J && J.i * PAS - pos <= (max || 200) ? { j: J, dans: J.i * PAS - pos } : null; };
 B.choisir = function (J, k) { if (k === J.choix || k >= J.opt.length) return false; const ix = JS.indexOf(J); if (ix < 0) return false;
@@ -136,12 +150,13 @@ B.sol = function (m, G, T, w) { if (!CH) return; const R3 = g.Route3D, lis = m.p
   G.add(new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))); };
 
 /* ---------- petite carte : routes autour, chemin devant, toi ---------- */
-B.carte = function (cx, W, H, pos) { if (!CH) return; const k = Math.max(0, Math.min(CH.x.length - 1, Math.round(pos / PAS))), x0 = CH.x[k], y0 = CH.y[k], ech = Math.min(W, H) / 700;
+B.carte = function (cx, W, H, pos, fpos) { if (!CH) return; const k = Math.max(0, Math.min(CH.x.length - 1, Math.round(pos / PAS))), x0 = CH.x[k], y0 = CH.y[k], ech = Math.min(W, H) / 700;
   const X = (x) => W / 2 + (x - x0) * ech, Y = (y) => H / 2 - (y - y0) * ech;
   cx.clearRect(0, 0, W, H); cx.fillStyle = "rgba(255,255,255,.88)"; cx.fillRect(0, 0, W, H); cx.lineCap = "round";
   C.aretes.forEach(e => { if (e.bb[2] < x0 - 400 || e.bb[0] > x0 + 400 || e.bb[3] < y0 - 400 || e.bb[1] > y0 + 400) return; cx.strokeStyle = INTERDITES[e.t] ? "#e0a96d" : "#b9bec5"; cx.lineWidth = e.t === "secondary" || e.t === "trunk" ? 4 : 2; cx.beginPath();
     for (let q = 0; q < e.p.length; q += 2) q ? cx.lineTo(X(e.p[q]), Y(e.p[q + 1])) : cx.moveTo(X(e.p[q]), Y(e.p[q + 1])); cx.stroke(); });
   cx.strokeStyle = "#2e6fd8"; cx.lineWidth = 3; cx.beginPath(); for (let i = k; i < Math.min(CH.x.length, k + 60); i++) i === k ? cx.moveTo(X(CH.x[i]), Y(CH.y[i])) : cx.lineTo(X(CH.x[i]), Y(CH.y[i])); cx.stroke();
+  if (fpos != null) { const f = Math.max(0, Math.min(CH.x.length - 1, Math.round(fpos / PAS))); cx.fillStyle = "#2e6fd8"; cx.beginPath(); cx.arc(X(CH.x[f]), Y(CH.y[f]), 5, 0, 7); cx.fill(); cx.strokeStyle = "#fff"; cx.lineWidth = 2; cx.stroke(); }
   cx.fillStyle = "#c0392b"; cx.beginPath(); cx.arc(W / 2, H / 2, 6, 0, 7); cx.fill(); cx.strokeStyle = "#fff"; cx.lineWidth = 2; cx.stroke(); };
 B._dbg = () => ({ a: [...new Set(CH.a)].slice(0, 8).map(i => { const e = C.aretes[i]; return e ? [i, e.t, e.a, e.b, Math.round(e.L), ADJ[e.a].length, ADJ[e.b].length, e.n] : i; }), js: JS.slice(0, 4).map(j => [j.i, j.noeud, j.opt.map(o => [o.arete, Math.round(o.angle * 57), o.demi || 0])]) });
 g.Balade = B;
