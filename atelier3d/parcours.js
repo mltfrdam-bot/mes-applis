@@ -40,7 +40,8 @@ function parcoursTrace(pts, pas, lis) { pas = pas || 10; const P = pts.filter(p 
   P.forEach(p => { if (prec) d += fitDistance(prec, p); prec = p; if (d0 == null && p.alt != null && isFinite(p.alt)) d0 = d; if (!C.length || d > C[C.length - 1][0]) C.push([d, (p.lo - P[0].lo) * kx, (p.la - P[0].la) * ky]); });
   if (d0 == null) d0 = 0; const xs = [], ys = []; let j = 0;
   for (let x = d0; x <= C[C.length - 1][0] + 1e-6; x += pas) { while (j < C.length - 2 && C[j + 1][0] < x) j++; const k = Math.max(0, Math.min(1, (x - C[j][0]) / ((C[j + 1][0] - C[j][0]) || 1))); xs.push(C[j][1] + (C[j + 1][1] - C[j][1]) * k); ys.push(C[j][2] + (C[j + 1][2] - C[j][2]) * k); }
-  const n = Math.max(0, Math.round((lis == null ? 20 : lis) / pas)), moy = (a) => a.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(a.length - 1, i + n); k++) { s += a[k]; c++; } return Math.round(s / c * 10) / 10; });
-  return { xs: moy(xs), ys: moy(ys) }; }
+  const n = Math.max(0, Math.round((lis == null ? 30 : lis) / pas)), moy = (a) => a.map((_, i) => { let s = 0, c = 0; for (let k = Math.max(0, i - n); k <= Math.min(a.length - 1, i + n); k++) { s += a[k]; c++; } return s / c; });
+  const r = (a) => a.map(v => Math.round(v * 10) / 10);
+  return { xs: r(moy(moy(xs))), ys: r(moy(moy(ys))) }; }   // deux passages : virages arrondis, sans angles
 g.Noyau = { fitDistance, gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursTrace };
 })(window);

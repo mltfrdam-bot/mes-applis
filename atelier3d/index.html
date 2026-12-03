@@ -32,6 +32,7 @@ button:focus-visible{outline:3px solid #b5461c}
 .v{min-width:58px;text-align:center;font-weight:800;font-variant-numeric:tabular-nums}
 input[type=range]{width:100%;height:32px}
 .ligne{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+#prof{position:fixed;left:6px;bottom:52px;width:min(260px,32vw);height:54px;border-radius:10px;pointer-events:none}
 #carte{position:fixed;right:6px;bottom:52px;width:170px;height:130px;border-radius:10px;display:none;pointer-events:none}
 #msg{position:fixed;left:50%;top:40%;transform:translateX(-50%);padding:10px 16px;font-weight:700;display:none;max-width:90%;text-align:center}
 #tourne{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;font-size:20px;font-weight:700;background:rgba(169,212,245,.6);pointer-events:none}
@@ -46,7 +47,7 @@ input[type=range]{width:100%;height:32px}
 <div id="tourne">↻ Tourne ton téléphone en paysage<br><small>(et appuie sur ⛶ dans les réglages pour le plein écran)</small></div>
 <div id="reg" class="pan"></div>
 <div id="msg" class="pan"></div>
-<canvas id="carte" width="170" height="130"></canvas>
+<canvas id="carte" width="170" height="130"></canvas><canvas id="prof" width="340" height="70"></canvas>
 <input id="fic" type="file" accept=".gpx,.fit,application/gpx+xml,application/octet-stream" hidden>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script src="parcours.js"></script>
@@ -56,7 +57,7 @@ input[type=range]{width:100%;height:32px}
 /* ===== Atelier 3D : banc d'essai du moteur de route (route3d.js), avec un vélo virtuel en JavaScript =====
    Mêmes règles de vitesse que VeloVirtuel.java de l'appli : 17,5 km/h à plat, 15 à 5 %, 40 à −10 % (max 45), inertie. */
 const $ = (q) => document.querySelector(q), N = window.Noyau, R3 = window.Route3D;
-const DEP = { sens: 1, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20, lissage: 100, voix: 1, fant: 1 };
+const DEP = { sens: 1, relief: 2, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20, lissage: 100, voix: 1, fant: 1 };
 let RG = Object.assign({}, DEP); try { Object.assign(RG, JSON.parse(localStorage.getItem("atelier3d-regl") || "{}")); } catch (e) {}
 const garder = () => { try { localStorage.setItem("atelier3d-regl", JSON.stringify(RG)); } catch (e) {} };
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -80,13 +81,21 @@ const CA = $("#carte"), cx = CA.getContext("2d"); let CF = null;
 function carteFond() { CF = null; CA.style.display = PB && PB.trace ? "block" : "none"; if (!PB || !PB.trace) return; const { xs, ys } = PB.trace, W = CA.width, H = CA.height;
   const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), k = Math.min((W - 16) / ((x1 - x0) || 1), (H - 16) / ((y1 - y0) || 1));
   CF = { f: (i) => [W / 2 + (xs[i] - (x0 + x1) / 2) * k, H / 2 - (ys[i] - (y0 + y1) / 2) * k] }; }
-function carte(p, fp) { if (!CF) return; const { xs } = PB.trace, n = xs.length, W = CA.width, H = CA.height, at = (d) => CF.f(Math.max(0, Math.min(n - 1, Math.round(d / PB.pas))));
+/* 📈 profil du parcours (coin bas gauche) : ta position et le fantôme */
+const PR = $("#prof"), px = PR.getContext("2d");
+function profilDessin(p, fp) { if (!PB) return; const a = N.parcoursLisser(PB.alts, PB.pas, RG.lissage), W = PR.width, H = PR.height, n = a.length, mi = Math.min(...a), ma = Math.max(...a), dz = Math.max(20, ma - mi);
+  const X = (i) => 6 + i / (n - 1) * (W - 12), Y = (v) => H - 8 - (v - mi) / dz * (H - 20), at = (d) => Math.max(0, Math.min(n - 1, d / PB.pas));
+  px.clearRect(0, 0, W, H); px.fillStyle = "rgba(255,255,255,.85)"; px.fillRect(0, 0, W, H);
+  for (let i = 1; i < n; i++) { const pe = (a[i] - a[i - 1]) / PB.pas * 100; px.strokeStyle = R3.couleurPente(pe); px.lineWidth = 3; px.beginPath(); px.moveTo(X(i - 1), Y(a[i - 1])); px.lineTo(X(i), Y(a[i])); px.stroke(); }
+  const pt = (d, c) => { const i = at(d), j = Math.floor(i), v = a[j] + ((a[Math.min(n - 1, j + 1)] || a[j]) - a[j]) * (i - j); px.fillStyle = c; px.beginPath(); px.arc(X(i), Y(v), 5, 0, 7); px.fill(); px.strokeStyle = "#fff"; px.lineWidth = 2; px.stroke(); };
+  if (fp != null) pt(fp, "#2e6fd8"); pt(p, "#c0392b"); px.fillStyle = "#333"; px.font = "bold 11px sans-serif"; px.fillText(Math.round(ma - mi) + " m de dénivelé", 10, 13); }
+function carte(p, fp) { profilDessin(p, fp); if (!CF) return; const { xs } = PB.trace, n = xs.length, W = CA.width, H = CA.height, at = (d) => CF.f(Math.max(0, Math.min(n - 1, Math.round(d / PB.pas))));
   cx.clearRect(0, 0, W, H); cx.fillStyle = "rgba(255,255,255,.85)"; cx.fillRect(0, 0, W, H); cx.lineWidth = 3; cx.strokeStyle = "#5b5f66"; cx.beginPath(); for (let i = 0; i < n; i++) { const [a, b] = CF.f(i); i ? cx.lineTo(a, b) : cx.moveTo(a, b); } cx.stroke();
   const pt = (d, c) => { const [a, b] = at(d); cx.fillStyle = c; cx.beginPath(); cx.arc(a, b, 6, 0, 7); cx.fill(); cx.strokeStyle = "#fff"; cx.lineWidth = 2; cx.stroke(); };
   if (fp != null) pt(fp, "#2e6fd8"); pt(p, "#c0392b"); }
 $("#fic").addEventListener("change", async (e) => { const f = e.target.files[0]; if (!f) return; try { const oct = new Uint8Array(await f.arrayBuffer());
     const pts = (oct.length > 12 && String.fromCharCode(oct[8], oct[9], oct[10], oct[11]) === ".FIT") ? (() => { throw new Error("les fichiers .fit arriveront plus tard dans l'atelier ; prends un GPX"); })() : N.gpxLire(new TextDecoder("utf-8").decode(oct));
-    const pr = N.parcoursProfil(pts, 10); chargerParcours({ nom: f.name.replace(/\.(gpx|fit)$/i, ""), pas: pr.pas, alts: pr.alts, cons: pr.cons || null, trace: N.parcoursTrace(pts, pr.pas, 20), fant: pr.fant || null }); }
+    const pr = N.parcoursProfil(pts, 10); chargerParcours({ nom: f.name.replace(/\.(gpx|fit)$/i, ""), pas: pr.pas, alts: pr.alts, cons: pr.cons || null, trace: N.parcoursTrace(pts, pr.pas, 30), fant: pr.fant || null }); }
   catch (x) { msg("Fichier refusé : " + (x.message || "illisible"), 3500); } e.target.value = ""; });
 
 // vélo virtuel
@@ -129,6 +138,7 @@ function hud() { const p = R3.pente(M, V.pos), bloc = (v, u, c) => '<div class="
 // réglages
 const LIGNES = [
   ["sens", "Sensation de vitesse", "Étire la route : le décor défile plus vite, distances et pentes vraies inchangées", 0.1, 1, "×"],
+  ["relief", "Relief", "Grossit les montées et descentes à l'écran (la pente affichée reste la vraie)", 0.5, 1, "×"],
   ["camH", "Hauteur de vue", "Hauteur de tes yeux au-dessus de la route (m)", 0.1, 2, ""],
   ["champ", "Largeur de vue", "Angle de vue (degrés) : plus large = effet de vitesse sur les côtés", 5, 0, "°"],
   ["arbres", "Arbres", "Quantité d'arbres sur les côtés (%)", 10, 0, " %"],

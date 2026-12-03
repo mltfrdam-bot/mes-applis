@@ -2,12 +2,13 @@
    Une seule source pour le dessin : route, relief, décor, panneaux, caméra, sensation de vitesse.
    Ne gère ni les mesures ni l'affichage des chiffres : on lui donne une position (m) et il dessine.
    Sensation de vitesse « sens » : la route est étirée dans sa longueur ET en hauteur (les pentes gardent leur allure),
-   la largeur et la taille des objets ne changent pas → le décor défile « sens » fois plus vite ; distances et pentes vraies inchangées. */
+   la largeur et la taille des objets ne changent pas → le décor défile « sens » fois plus vite ; distances et pentes vraies inchangées.
+   Relief « relief » : hauteurs grossies à l'écran seulement (×2 par défaut, sinon les côtes se voient mal) ; la pente affichée et envoyée reste la vraie. */
 (function (g) {
 "use strict";
 const R3 = {};
-R3.REGL = { sens: 1, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20 };
-R3.LIMITES = { sens: [0.5, 3, 0.1], camH: [0.6, 3, 0.1], champ: [40, 100, 5], arbres: [0, 100, 10], brouillard: [300, 1500, 100], piquets: [5, 50, 5] };
+R3.REGL = { sens: 1, relief: 2, camH: 1.55, champ: 65, arbres: 50, brouillard: 750, piquets: 20 };
+R3.LIMITES = { sens: [0.5, 3, 0.1], relief: [1, 4, 0.5], camH: [0.6, 3, 0.1], champ: [40, 100, 5], arbres: [0, 100, 10], brouillard: [300, 1500, 100], piquets: [5, 50, 5] };
 function hasard(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }
 R3.couleurPente = (p) => p <= -2 ? "#2e86c1" : p < 2 ? "#3a9d4a" : p < 5 ? "#d4ac0d" : p < 8 ? "#e67e22" : "#c0392b";
 
@@ -33,8 +34,9 @@ R3.profil = function (m, alts, pas, cons, trace) { m.prof = alts && alts.length 
     for (let i = k; i < n - k; i++) { const a1 = Math.atan2(P.ys[i] - P.ys[i - k], P.xs[i] - P.xs[i - k]), a2 = Math.atan2(P.ys[i + k] - P.ys[i], P.xs[i + k] - P.xs[i]); let d = Math.abs(a2 - a1); if (d > Math.PI) d = 2 * Math.PI - d;
       if (d > 2.1 && (!P.demiTours.length || i * P.pas - P.demiTours[P.demiTours.length - 1] > 100)) P.demiTours.push(i * P.pas); } } };
 /* point du tracé (m, est / nord) à la distance d ; route droite vers le nord sans trace */
-function plan(m, d) { const P = m.prof; if (!P || !P.xs) return [0, d]; const n = Math.min(P.xs.length, P.alts.length), x = Math.max(0, Math.min(n - 1, d / P.pas)), i = Math.floor(x), j = Math.min(n - 1, i + 1), k = x - i;
-  return [P.xs[i] + (P.xs[j] - P.xs[i]) * k, P.ys[i] + (P.ys[j] - P.ys[i]) * k]; }
+function plan(m, d) { const P = m.prof; if (!P || !P.xs) return [0, d]; const n = Math.min(P.xs.length, P.alts.length), x = Math.max(0, Math.min(n - 1, d / P.pas)), i = Math.floor(x), t = x - i,
+    a = Math.max(0, i - 1), b = i, c = Math.min(n - 1, i + 1), e = Math.min(n - 1, i + 2), cr = (p0, p1, p2, p3) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
+  return [cr(P.xs[a], P.xs[b], P.xs[c], P.xs[e]), cr(P.ys[a], P.ys[b], P.ys[c], P.ys[e])]; }   // courbe douce (Catmull-Rom) entre les points du tracé
 R3.alt = function (m, d) { const P = m.prof; if (!P) return 0; const a = P.alts, x = Math.max(0, Math.min(a.length - 1, d / P.pas)), i = Math.floor(x), j = Math.min(a.length - 1, i + 1); return a[i] + (a[j] - a[i]) * (x - i); };
 R3.pente = function (m, d) { const P = m.prof; if (!P) return 0; return (R3.alt(m, d + P.pas) - R3.alt(m, d - P.pas)) / (2 * P.pas) * 100; };
 function panneauKm(m, km) { const cle = "k" + km; if (m.panneaux[cle]) return m.panneaux[cle]; const c = document.createElement("canvas"); c.width = 128; c.height = 64; const x = c.getContext("2d");
@@ -52,7 +54,7 @@ R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe)
   const G = new T.Group(); m.groupe = G; m.scene.add(G); m.base = d0; m.ref = R3.alt(m, d0); m.orig = plan(m, d0);
   const dt = ((m.prof && m.prof.demiTours) || []).find(x => x > d0 + 5), dtAv = ((m.prof && m.prof.demiTours) || []).filter(x => x <= d0 + 5).pop();
   let de = Math.max(-200, d0 - 60 / E), a = d0 + (m.regl.brouillard + 150) / E; if (dt != null) a = Math.min(a, dt + 8); if (dtAv != null) de = Math.max(de, dtAv - 8);
-  m.debut = de; m.fin = a; const pas = Math.max(2, 4 / E), y = (d) => (R3.alt(m, d) - m.ref) * E;
+  m.debut = de; m.fin = a; const pas = Math.max(1.5, 3 / E), y = (d) => (R3.alt(m, d) - m.ref) * E * m.regl.relief;
   // point de la route décalé de « off » m vers la droite (x, z du monde) ; la route suit le tracé, étiré de E
   const W = (d, off) => R3.monde(m, d, off);
   const ruban = (xs, f, couleurs) => { const nl = Math.floor((a - de) / pas) + 1, pos = [], col = [], idx = [], cc = couleurs.map(k => new T.Color(k));
@@ -83,13 +85,13 @@ R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe)
   const tronc = new T.InstancedMesh(new T.CylinderGeometry(0.15, 0.2, 1.6, 6), new T.MeshLambertMaterial({ color: "#7a5532" }), arbres.length), cime = new T.InstancedMesh(new T.ConeGeometry(1.4, 4, 7), new T.MeshLambertMaterial({ color: "#3f7d3a" }), arbres.length), q = new T.Quaternion(), v = new T.Vector3();
   arbres.forEach(([x, d, k], i) => { const yy = y(d) + colline(x, d) - 0.08, w = W(d, x); m4.compose(v.set(w[0], yy + 0.8 * k, w[1]), q, new T.Vector3(k, k, k)); tronc.setMatrixAt(i, m4); m4.compose(v.set(w[0], yy + 3.6 * k, w[1]), q, new T.Vector3(k, k, k)); cime.setMatrixAt(i, m4); }); G.add(tronc, cime); };
 /* direction de la route (vecteur unitaire x, z du monde) à la distance d */
-R3.direction = function (m, d) { const h = m.prof ? m.prof.pas : 10, a = plan(m, d - h), b = plan(m, d + h), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, -dy / l]; };
+R3.direction = function (m, d) { const h = 4, a = plan(m, d - h), b = plan(m, d + h), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, -dy / l]; };
 /* point du monde (x, z) à la distance d, décalé de « off » m à droite de la route */
 R3.monde = function (m, d, off) { const E = m.regl.sens, p = plan(m, d), t = R3.direction(m, d), o = m.orig || [0, 0]; return [(p[0] - o[0]) * E - t[1] * off, -(p[1] - o[1]) * E + t[0] * off]; };
 /* une image : position p (m réels), fantôme fpos (m ou null). Renvoie la durée de reconstruction du décor (ms) ou 0. */
 R3.image = function (m, p, fpos) { const E = m.regl.sens; let ms = 0;
   if ((p - m.base) * E > 300 || p < m.base || p > m.fin - 3) { const t0 = performance.now(); R3.construire(m, p); ms = performance.now() - t0; }
-  const y = (d) => (R3.alt(m, d) - m.ref) * E, devant = 30 / E, c = R3.monde(m, p, -0.9), l = R3.monde(m, p + devant, -0.7);
+  const y = (d) => (R3.alt(m, d) - m.ref) * E * m.regl.relief, devant = 30 / E, c = R3.monde(m, p, -0.9), l = R3.monde(m, p + devant, -0.7);
   m.cam.position.set(c[0], y(p) + m.regl.camH, c[1]); m.cam.lookAt(l[0], y(p + devant) + m.regl.camH - 0.3, l[1]);
   if (fpos != null) { const f = R3.monde(m, fpos, 0.9); m.fant.visible = true; m.fant.position.set(f[0], y(fpos) + 0.8, f[1]); } else m.fant.visible = false;
   m.rendu.render(m.scene, m.cam); return ms; };
