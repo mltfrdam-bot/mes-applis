@@ -18,6 +18,9 @@
   #v3dHaut > div { background: rgba(255,255,255,.85); border-radius: 10px; padding: 2px 10px; text-align: center; min-width: 64px; } #v3dHaut b { display: block; font-size: 30px; line-height: 1.1; color: #1d2329; } #v3dHaut .fc b { color: #c0392b; } #v3dHaut small { font-size: 12px; color: #444; }
   #v3dBas { position: absolute; left: 6px; right: 6px; bottom: 6px; background: rgba(255,255,255,.85); border-radius: 10px; padding: 6px 10px; text-align: center; font-size: 17px; pointer-events: none; }
   #v3dVirt { position: absolute; top: 6px; right: 6px; display: flex; gap: 4px; } #v3dVirt button { background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; font-weight: 800; padding: 8px 10px; font-size: 16px; min-width: 44px; } #v3dVirt button.actif { border-color: #b5461c; color: #b5461c; }
+  .bcote { position: absolute; top: 34%; display: none; flex-direction: column; gap: 6px; max-width: 44%; } #bG { left: 6px; align-items: flex-start; } #bD { right: 6px; align-items: flex-end; }
+  .bcote button, .bcote .fl { background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 12px; padding: 6px 10px; font-weight: 800; font-size: 17px; text-align: left; color: #222; }
+  .bcote button.on { border-color: #b5461c; color: #b5461c; } .bcote .fl { font-size: 20px; color: #b5461c; border-color: #b5461c; } .bcote small { display: block; font-size: 12px; font-weight: 600; color: #444; }
   #v3dCop { position: absolute; bottom: 52px; right: 6px; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; padding: 6px 10px; font-size: 18px; }
   #v3dRet { position: absolute; top: 6px; right: 6px; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; font-weight: 800; padding: 10px 12px; font-size: 15px; }
   /* barre du haut */
@@ -123,6 +126,8 @@
 
 <script src="donnees-integrees.js"></script>
 <script src="noyau.js"></script>
+<script src="route3d.js"></script>
+<script src="balade.js"></script>
 <script>
 window.addEventListener("error", (e) => { try { if (window.AndroidApp && AndroidApp.bugNoter) AndroidApp.bugNoter("Page", (e.message || "erreur") + " @" + (e.lineno || "?") + ":" + (e.colno || "?")); } catch (x) {} });
 window.addEventListener("unhandledrejection", (e) => { try { if (window.AndroidApp && AndroidApp.bugNoter) AndroidApp.bugNoter("Page", "promesse : " + (e.reason && e.reason.message || e.reason)); } catch (x) {} });
@@ -414,7 +419,7 @@ function v3dCharger(fin) { if (window.THREE) { fin(); return; } if (V3D.charge) 
   s.onload = () => { V3D.charge = false; fin(); }; s.onerror = () => { V3D.charge = false; toast("Vue 3D impossible : le fichier three.min.js manque dans l'appli.", 4000); v3dFermer(); }; document.head.appendChild(s); }
 function v3dOuvrir() { let d = $("#v3d");
   if (!d) { d = document.createElement("div"); d.id = "v3d";
-    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><button id="v3dCop" data-do="v3dCopier">📋</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
+    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><div id="bG" class="bcote"></div><div id="bD" class="bcote"></div><button id="v3dCop" data-do="v3dCopier">📋</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
     document.body.appendChild(d); let x0 = null, y0 = 0;
     d.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
     d.addEventListener("touchend", (e) => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (dx > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) v3dFermer(); }, { passive: true });
@@ -436,67 +441,75 @@ function v3dRapport() { const D = V3D.diag, S3 = V3D.sc; if (!D || !D.sec.length
     "Seconde par seconde (images/s · pire image ms · rattrapage m) :", l.slice(-120).map((x, i) => x.join("/")).join(" ")].join("\n"); }
 async function v3dCopier() { const ok = await Pont.copier(v3dRapport()); toast(ok ? "📋 Rapport 3D copié : colle-le à Claude." : "Copie impossible.", 2500); }
 function v3dFermer() { if (V3D.virt) { V3D.virt = false; clearInterval(V3D.tVirt); try { AndroidApp.virtuelCommande("stop"); } catch (e) {} } V3D.on = false; const d = $("#v3d"); if (d) d.classList.add("cache"); Pont.vue3d(false); }
-function v3dTaille() { const S3 = V3D.sc; if (!S3) return; const w = window.innerWidth, h = window.innerHeight; S3.rendu.setSize(w, h, false); S3.cam.aspect = w / Math.max(1, h); S3.cam.updateProjectionMatrix(); }
-function v3dInit() { const T = THREE, c = $("#v3dC"), rendu = new T.WebGLRenderer({ canvas: c, antialias: true });
-  rendu.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  const scene = new T.Scene(), ciel = new T.Color("#a9d4f5"); scene.background = ciel; scene.fog = new T.Fog(ciel, 80, 750);
-  scene.add(new T.HemisphereLight("#ffffff", "#5d7a45", 1.0)); const so = new T.DirectionalLight("#fff6e0", 1.2); so.position.set(-40, 80, 30); scene.add(so);
-  const cam = new T.PerspectiveCamera(65, 1, 0.1, 1200);
-  const fant = new T.Mesh(new T.SphereGeometry(0.6, 20, 14), new T.MeshLambertMaterial({ color: "#2e6fd8", emissive: "#1a3f80", transparent: true, opacity: 0.85 })); fant.visible = false; scene.add(fant);
-  V3D.sc = { T, rendu, scene, cam, fant, groupe: null }; }
-/* altitude du parcours (m) au point d (m) ; sans parcours : route plate */
-function v3dAlt(d) { const P = rtProfilVu, m = V3D.mes; if (!m || !m.route || !P || !P.alts) return 0; const a = P.alts, pas = P.pas || 10, x = Math.max(0, Math.min(a.length - 1, d / pas)), i = Math.floor(x), j = Math.min(a.length - 1, i + 1); return a[i] + (a[j] - a[i]) * (x - i); }
-function v3dHasard(n) { const x = Math.sin(n * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); }   // même décor à chaque passage
-function v3dPanneau(km) { if (V3D.panneaux[km]) return V3D.panneaux[km]; const c = document.createElement("canvas"); c.width = 128; c.height = 64; const g = c.getContext("2d");
-  g.fillStyle = "#ffffff"; g.fillRect(0, 0, 128, 64); g.strokeStyle = "#b5461c"; g.lineWidth = 6; g.strokeRect(3, 3, 122, 58); g.fillStyle = "#222"; g.font = "bold 34px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText(String((km / 10).toFixed(1)).replace(".", ","), 64, 34); const t = new V3D.sc.T.CanvasTexture(c); V3D.panneaux[km] = t; return t; }
-/* 🚦 essai 47 : panneau de consigne — rond blanc cerclé de rouge « V8 », ou carré bleu « SPRINT 15 s · V8 » */
-function v3dConsigneTex(t) { const cle = "c:" + t; if (V3D.panneaux[cle]) return V3D.panneaux[cle]; const c = document.createElement("canvas"); c.width = 256; c.height = 256; const g = c.getContext("2d"), u = t.toUpperCase();
-  g.textAlign = "center"; g.textBaseline = "middle";
-  if (u.startsWith("SPRINT")) { const n = /SPRINT\D*(\d+)/.exec(u), v = /\bV ?(\d{1,2})\b/.exec(u); g.fillStyle = "#1f5fbf"; g.fillRect(8, 8, 240, 240); g.strokeStyle = "#fff"; g.lineWidth = 10; g.strokeRect(20, 20, 216, 216);
-    g.fillStyle = "#fff"; g.font = "bold 50px sans-serif"; g.fillText("SPRINT", 128, 80); g.font = "bold 56px sans-serif"; g.fillText(n ? n[1] + " s" : "", 128, 140); g.font = "bold 44px sans-serif"; g.fillText(v ? "V" + v[1] : "", 128, 200); }
-  else { g.fillStyle = "#fff"; g.beginPath(); g.arc(128, 128, 120, 0, 7); g.fill(); g.strokeStyle = "#d0021b"; g.lineWidth = 26; g.beginPath(); g.arc(128, 128, 104, 0, 7); g.stroke();
-    g.fillStyle = "#111"; g.font = "bold " + (u.length <= 3 ? 92 : u.length <= 5 ? 60 : 40) + "px sans-serif"; g.fillText(u.slice(0, 8), 128, 134); }
-  const tx = new V3D.sc.T.CanvasTexture(c); V3D.panneaux[cle] = tx; return tx; }
-function v3dConstruire(d0) { const S3 = V3D.sc, T = S3.T; if (S3.groupe) { S3.scene.remove(S3.groupe); S3.groupe.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.map) o.material.dispose(); }); }
-  const G = new T.Group(); S3.groupe = G; S3.scene.add(G); V3D.base = d0; const de = Math.max(-200, d0 - 60), a = d0 + 1000, pas = 4, z = (d) => -(d - d0);
-  // ruban : colonnes en travers (x), lignes le long de la route (d) ; y donné par f(x, d)
-  const ruban = (xs, f, couleurs) => { const nl = Math.floor((a - de) / pas) + 1, pos = [], col = [], idx = [], cc = couleurs.map(k => new T.Color(k));
-    for (let r = 0; r < nl; r++) { const d = de + r * pas; xs.forEach((x, i) => { pos.push(x, f(x, d), z(d)); const k = cc[Math.min(i, cc.length - 1)]; col.push(k.r, k.g, k.b); }); }
-    for (let r = 0; r < nl - 1; r++) for (let i = 0; i < xs.length - 1; i++) { const p = r * xs.length + i, q = p + xs.length; idx.push(p, q, p + 1, p + 1, q, q + 1); }
-    const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setAttribute("color", new T.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    return new T.Mesh(g, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })); };
-  const colline = (x, d) => Math.abs(x) < 20 ? 0 : (Math.abs(x) - 20) / 60 * (4 + 5 * Math.sin(d / 170 + (x > 0 ? 1.3 : 4.1)) + 3 * Math.sin(d / 61));
-  G.add(ruban([-90, -45, -20, -8, -2.6, 2.6, 8, 20, 45, 90], (x, d) => v3dAlt(d) - 0.08 + colline(x, d), ["#6f9a4c", "#78a552", "#7fae58", "#86b55c", "#8cbc60", "#8cbc60", "#86b55c", "#7fae58", "#78a552", "#6f9a4c"]));
-  G.add(ruban([-2.6, -2.2], (x, d) => v3dAlt(d) - 0.03, ["#b8a27a"])); G.add(ruban([2.2, 2.6], (x, d) => v3dAlt(d) - 0.03, ["#b8a27a"]));    // bas-côtés en terre
-  G.add(ruban([-2.2, 2.2], (x, d) => v3dAlt(d), ["#5b5f66"]));                                                                                // la route
-  G.add(ruban([-2.05, -1.93], (x, d) => v3dAlt(d) + 0.01, ["#f4f4f4"])); G.add(ruban([1.93, 2.05], (x, d) => v3dAlt(d) + 0.01, ["#f4f4f4"]));   // lignes de bord
-  // pointillés du milieu : 4 m peints tous les 10 m
-  { const pos = [], idx = []; for (let d = Math.ceil(de / 10) * 10; d < a; d += 10) { const n = pos.length / 3, y0 = v3dAlt(d) + 0.012, y1 = v3dAlt(d + 4) + 0.012;
-      pos.push(-0.07, y0, z(d), 0.07, y0, z(d), -0.07, y1, z(d + 4), 0.07, y1, z(d + 4)); idx.push(n, n + 2, n + 1, n + 1, n + 2, n + 3); }
-    const g = new T.BufferGeometry(); g.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); G.add(new T.Mesh(g, new T.MeshBasicMaterial({ color: "#ffffff", side: T.DoubleSide }))); }
-  // piquets tous les 20 m des deux côtés (blancs à tête rouge)
-  const m4 = new T.Matrix4(), places = []; for (let d = Math.ceil(de / 20) * 20; d < a; d += 20) places.push([-3, d], [3, d]);
-  const pq = new T.InstancedMesh(new T.BoxGeometry(0.12, 1, 0.12), new T.MeshLambertMaterial({ color: "#f2f2f2" }), places.length), tete = new T.InstancedMesh(new T.BoxGeometry(0.14, 0.25, 0.14), new T.MeshLambertMaterial({ color: "#d0392b" }), places.length);
-  places.forEach(([x, d], i) => { m4.makeTranslation(x, v3dAlt(d) + 0.5, z(d)); pq.setMatrixAt(i, m4); m4.makeTranslation(x, v3dAlt(d) + 1.12, z(d)); tete.setMatrixAt(i, m4); }); G.add(pq, tete);
-  // panneau tous les 100 m (distance en km)
-  for (let d = Math.max(100, Math.ceil(de / 100) * 100); d < a; d += 100) { const p = new T.Mesh(new T.PlaneGeometry(1.4, 0.7), new T.MeshBasicMaterial({ map: v3dPanneau(Math.round(d / 100)), side: T.DoubleSide })); p.position.set(3.8, v3dAlt(d) + 1.6, z(d)); G.add(p);
-    const m = new T.Mesh(new T.BoxGeometry(0.08, 1.3, 0.08), new T.MeshLambertMaterial({ color: "#777" })); m.position.set(3.8, v3dAlt(d) + 0.65, z(d)); G.add(m); }
-  // 🚦 consignes du parcours
-  ((V3D.mes && V3D.mes.route && rtProfilVu && rtProfilVu.cons) || []).forEach(([d, t]) => { if (d < de || d > a) return; const u = String(t).toUpperCase(), carre = u.startsWith("SPRINT");
-    const p = new T.Mesh(carre ? new T.PlaneGeometry(2.2, 2.2) : new T.CircleGeometry(1.2, 40), new T.MeshBasicMaterial({ map: v3dConsigneTex(t), transparent: !carre, side: T.DoubleSide }));
-    p.position.set(3.4, v3dAlt(d) + 2.8, z(d)); G.add(p); const m = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 2.8, 8), new T.MeshLambertMaterial({ color: "#8a8a8a" })); m.position.set(3.4, v3dAlt(d) + 1.4, z(d)); G.add(m); });
-  // arbres (un emplacement tous les 7 m de chaque côté, une fois sur deux) : ce sont eux qui défilent sur les côtés
-  const arbres = []; for (let s = Math.floor(de / 7); s * 7 < a; s++) [-1, 1].forEach(c => { const h = v3dHasard(s * 2 + (c > 0 ? 1 : 0)); if (h < 0.5) return; const x = c * (5.5 + v3dHasard(s * 3 + c) * 45), d = s * 7 + v3dHasard(s * 5 + c) * 6; arbres.push([x, d, 0.7 + v3dHasard(s * 7 + c) * 0.9]); });
-  const tronc = new T.InstancedMesh(new T.CylinderGeometry(0.15, 0.2, 1.6, 6), new T.MeshLambertMaterial({ color: "#7a5532" }), arbres.length), cime = new T.InstancedMesh(new T.ConeGeometry(1.4, 4, 7), new T.MeshLambertMaterial({ color: "#3f7d3a" }), arbres.length), q = new T.Quaternion(), v = new T.Vector3();
-  arbres.forEach(([x, d, k], i) => { const y = v3dAlt(d) + colline(x, d) - 0.08; m4.compose(v.set(x, y + 0.8 * k, z(d)), q, new T.Vector3(k, k, k)); tronc.setMatrixAt(i, m4); m4.compose(v.set(x, y + (1.6 + 2) * k, z(d)), q, new T.Vector3(k, k, k)); cime.setMatrixAt(i, m4); }); G.add(tronc, cime); }
+/* essai 51 : le dessin passe par le moteur commun route3d.js (le même que l'Atelier 3D) : virages, relief grossi, sensation de vitesse, tête, balade libre */
+const V3D_DEP = { sens: 2, relief: 4, tete: 30, camH: 1.15, champ: 70, arbres: 50, brouillard: 300, piquets: 20 };   // réglages choisis par Frédéric dans l'atelier (03/12)
+function v3dRegl() { let r = Object.assign({}, V3D_DEP); try { Object.assign(r, JSON.parse(Pont.lire("vue3d-regl.json") || "{}")); } catch (e) {} return r; }
+function v3dTaille() { if (!V3D.sc) return; Route3D.taille(V3D.sc, window.innerWidth, window.innerHeight); }
+function v3dInit() { V3D.sc = Route3D.creer($("#v3dC"), THREE); Route3D.regler(V3D.sc, v3dRegl()); V3D.profCle = null; }
+/* le profil dessiné : la balade (chemin sur la carte), sinon le parcours en cours, sinon une route plate */
+function v3dProfil() { const S3 = V3D.sc; if (!S3) return; let cle, f;
+  if (BAL.on) { cle = "bal:" + BAL.version; f = () => { S3.extras = Balade.extras; S3.sol = Balade.sol; const p = BAL.prof; Route3D.profil(S3, BAL.alts, p.pas, null, p.trace); }; }
+  else if (V3D.mes && V3D.mes.route && rtProfilVu && rtProfilVu.alts) { cle = "rt:" + rtProfilVu.nom + ":" + rtProfilVu.alts.length; f = () => { S3.extras = S3.sol = null; Route3D.profil(S3, rtProfilVu.alts, rtProfilVu.pas || 10, rtProfilVu.cons || null, null); }; }
+  else { cle = "plat"; f = () => { S3.extras = S3.sol = null; Route3D.profil(S3, null); }; }
+  if (cle !== V3D.profCle) { V3D.profCle = cle; f(); } }
+/* ===== 🗺️ essai 51 : balade sur la carte, au home-trainer =====
+   La carte (carte.json) et la course calée (course.json) viennent de l'Atelier 3D : importées une fois (📂), elles restent dans le téléphone.
+   À chaque mesure : la position avance avec la vitesse de Mon VTT, la pente de la rue part au KICKR (pont baladePente),
+   ◀ ▶ des manettes choisissent à gauche / à droite à l'intersection qui arrive (compteurs g / d de l'état du service). */
+const BAL = { on: false, pos: 0, t: 0, version: 0, alts: null, prof: null, course: null, pente: 0, g: 0, d: 0, dit: null, der: 0, lance: 0 };
+let CARTE = null;
+function baladeCarte() { if (CARTE) return true; const t = Pont.lire("carte.json"); if (!t) return false; try { CARTE = JSON.parse(t); Balade.charger(CARTE); return true; } catch (e) { CARTE = null; return false; } }
+function baladeProfil(p) { BAL.prof = p; BAL.alts = N.parcoursLisser(p.alts, p.pas, rtLis()); BAL.version++; }
+function baladeLancer(course) { if (!S.enr || !$("#hW")) { toast("Lance d'abord une séance home-trainer.", 2500); return; }
+  if (!baladeCarte()) { info("🗺️ Pas encore de carte", "<p>Importe d'abord le fichier <b>carte.json</b> (et <b>course.json</b> pour ta course) avec 📂 Importer, dans ⚙️ Réglages.</p>"); return; }
+  let p; if (course) { let c = null; try { c = JSON.parse(Pont.lire("course.json") || "null"); } catch (e) {} if (!c) { toast("Pas de course importée (course.json).", 2500); return; } p = Balade.guider(c); BAL.course = c; }
+  else { const d = CARTE.depart || [0, 0, 0, 1]; p = Balade.demarrer(d[0], d[1], d[2], d[3]); BAL.course = null; }
+  try { if (window.AndroidApp && AndroidApp.routeArreter) AndroidApp.routeArreter(); } catch (e) {}
+  baladeProfil(p); BAL.on = true; BAL.pos = 0; BAL.t = 0; BAL.der = BAL.lance = Date.now(); BAL.dit = null; const b = (S.ht && S.ht.balade) || {}; BAL.g = b.g || 0; BAL.d = b.d || 0;
+  try { AndroidApp.baladeActiver(true); } catch (e) {} htRegler(4, 0);
+  fermerFenetre(); Pont.parler(course ? "Ta course. Bonne route !" : "Balade libre. Bonne route !"); v3dOuvrir(); }
+function baladeStop() { if (!BAL.on) return; BAL.on = false; try { AndroidApp.baladeActiver(false); } catch (e) {} V3D.profCle = null; baladeChoix(); toast("🗺️ Balade arrêtée.", 1500); }
+function baladeFant() { const F = BAL.course && BAL.course.fant; if (!F || !F.d || !F.d.length) return null; const x = BAL.t / F.pas, i = Math.floor(x); return i >= F.d.length - 1 ? F.d[F.d.length - 1] : F.d[i] + (F.d[i + 1] - F.d[i]) * (x - i); }
+function baladePenteIci() { const a = BAL.alts, i = Math.max(1, Math.min(a.length - 2, Math.round(BAL.pos / 10))); return Math.round((a[i + 1] - a[i - 1]) / 20 * 100 * rtDif() / 100 * 10) / 10; }
+/* appelée à chaque mesure du home-trainer (environ 1 fois par seconde) */
+function baladeTic(k) { if (!BAL.on) return;
+  if (!S.enr || (!k.balade && Date.now() - BAL.lance > 5000)) { baladeStop(); return; }   // séance finie ou service sans balade
+  const now = Date.now(), dt = Math.min(5, Math.max(0, (now - BAL.der) / 1000)); BAL.der = now;
+  const v = Number(k.vit) > 0 ? Number(k.vit) : 0; BAL.pos += v / 3.6 * dt; if (v > 0) BAL.t += dt;
+  if (Balade.avancer(BAL.pos)) baladeProfil(Balade.profil());
+  const fin = (BAL.alts.length - 1) * 10; if (BAL.course && BAL.pos >= fin) { BAL.pos = fin; Pont.parler("Arrivée !"); baladeStop(); return; }
+  BAL.pente = baladePenteIci(); try { AndroidApp.baladePente(BAL.pente); } catch (e) {}
+  const b = k.balade || {}; if ((b.g || 0) > BAL.g) { BAL.g = b.g; baladeCote(1); } if ((b.d || 0) > BAL.d) { BAL.d = b.d; baladeCote(-1); } }
+/* manettes : sens 1 = le plus à gauche, -1 = le plus à droite */
+function baladeCote(sens) { const P = Balade.prochaine(BAL.pos, 300); if (!P || P.dans < 12) { Pont.parler(P ? "Trop tard" : "Pas d'intersection"); return; } const J = P.j;
+  let k = -1, best = -9; J.opt.forEach((o, i) => { const v = o.angle * sens; if (v > best) { best = v; k = i; } }); if (k < 0) return;
+  if (Balade.choisir(J, k)) baladeProfil(Balade.profil());
+  const o = J.opt[k]; Pont.parler(Balade.sens(o).replace(/^[^ ]+ /, "") + (o.nom ? ", " + o.nom : "")); const G = $("#bG"); if (G) G.dataset.cle = ""; baladeChoix(); }
+/* bords de l'écran 3D : flèche du prochain virage (course) ou choix de l'intersection (balade libre) */
+function baladeChoix() { const G = $("#bG"), D = $("#bD"); if (!G || !D) return; const cacher = () => { G.style.display = D.style.display = "none"; G.dataset.cle = ""; };
+  if (!BAL.on) { cacher(); return; }
+  const V2 = Balade.virage(BAL.pos, 150);
+  if (V2) { const g = V2.v.angle > 0, demi = Math.abs(V2.v.angle) > 2.4;
+    if (BAL.dit !== V2.v && V2.dans < 110) { BAL.dit = V2.v; Pont.parler("Dans " + (Math.round(V2.dans / 10) * 10) + " mètres, " + (demi ? "épingle " : "") + (g ? "à gauche" : "à droite")); }
+    const A = g ? G : D, B2 = g ? D : G; A.innerHTML = '<div class="fl">' + (demi ? (g ? "↰" : "↱") : g ? "◀" : "▶") + " " + N.kmTxt(V2.dans) + (Math.abs(V2.v.angle) < 1 ? "<small>légèrement</small>" : "") + "</div>"; A.style.display = "flex"; B2.style.display = "none"; G.dataset.cle = ""; return; }
+  const P = Balade.prochaine(BAL.pos, 220); if (!P) { cacher(); return; } const J = P.j;
+  if (BAL.dit !== J && P.dans < 140) { BAL.dit = J; Pont.parler("Intersection dans " + (Math.round(P.dans / 10) * 10) + " mètres : " + J.opt.map(o => Balade.sens(o).replace(/^[^ ]+ /, "")).join(", ")); }
+  const cle = J.i + ":" + J.choix; if (G.dataset.cle !== cle) { G.dataset.cle = cle;   // on ne refait les boutons que si le choix change (sinon ils ne sont pas cliquables)
+    const bt = (o, i) => '<button data-do="baladeClic" data-o="' + i + '" class="' + (i === J.choix ? "on" : "") + '">' + esc(Balade.sens(o)) + (o.nom ? "<small>" + esc(o.nom) + "</small>" : "") + "</button>";
+    const gs = [], ds = []; J.opt.forEach((o, i) => (o.angle > 0.2 ? gs : o.angle < -0.2 ? ds : (gs.length <= ds.length ? gs : ds)).push(bt(o, i)));
+    G.innerHTML = '<div class="fl bDans"></div>' + gs.join(""); D.innerHTML = '<div class="fl" style="font-size:14px">◀ ▶ manettes</div>' + ds.join(""); }
+  const dn = G.querySelector(".bDans"); if (dn) dn.textContent = "✛ " + N.kmTxt(P.dans); G.style.display = D.style.display = "flex"; }
+function baladeHtml() { const carte = !!(CARTE || Pont.lire("carte.json")), course = !!Pont.lire("course.json");
+  return '<div class="t" style="margin-top:14px">🗺️ Balade sur la carte</div>' + (carte ? '<div class="ligne"><button class="main" data-do="baladeLibre">🗺️ Balade libre</button>' + (course ? '<button class="main" data-do="baladeCourse">👻 Ma course</button>' : "") + (BAL.on ? '<button class="sec" data-do="baladeArret">⏹ Arrêter</button>' : "") + "</div>" +
+    '<p class="aide">Pendant une séance home-trainer (Mon VTT) : la pente de la rue est envoyée au KICKR ; ◀ ▶ des manettes (ou les boutons sur l\'écran 3D) choisissent à gauche / à droite à l\'intersection.</p>'
+    : '<p class="aide">Importe <b>carte.json</b> (et <b>course.json</b> pour ta course) avec 📂 Importer, dans ⚙️ Réglages.</p>'); }
 /* chaque seconde : les mesures (position, vitesse, fantôme) et les chiffres affichés */
-function v3dMaj(k, rt) { if (!V3D.on || (V3D.virt && k.mult == null)) return; const pos = rt ? rt.pos : (k.dist || 0), vit = Number(k.vit) > 0 ? Number(k.vit) : 0, F = rt && rt.fant;
-  const route = !!(rt && rtProfilVu && rtProfilVu.alts && rtProfilVu.nom === rt.nom); if (V3D.mes && V3D.mes.route !== route) V3D.base = -1e9;
+function v3dMaj(k, rt) { if (!V3D.on || (V3D.virt && k.mult == null)) return; if (BAL.on) rt = null; const pos = BAL.on ? BAL.pos : rt ? rt.pos : (k.dist || 0), vit = Number(k.vit) > 0 ? Number(k.vit) : 0, F = rt && rt.fant;
+  const route = BAL.on || !!(rt && rtProfilVu && rtProfilVu.alts && rtProfilVu.nom === rt.nom); if (V3D.mes && V3D.mes.route !== route) V3D.base = -1e9;
   const nv = !V3D.mes || V3D.mes.pos !== pos || V3D.mes.route !== route, maint = performance.now();
   if (nv && V3D.mes && V3D.diag) { const dtp = (maint - V3D.mes.t) / 1000; if (dtp > 0) V3D.diag.majs.push(Math.round(dtp * 100) / 100); }
-  V3D.mes = { pos, vit: vit * (k.mult || 1), t: nv ? maint : V3D.mes.t, route, fpos: F && !F.fini ? F.pos : null, pause: !!(rt && rt.pause) };
-  const met = (id, v) => { const el = $(id); if (el && el.innerHTML !== v) el.innerHTML = v; }, kv = k.vtt, pe = rt && !rt.fini ? rt.pente : kv ? kv.pente : null;
+  V3D.mes = { pos, vit: vit * (k.mult || 1), t: nv ? maint : V3D.mes.t, route, fpos: BAL.on ? baladeFant() : F && !F.fini ? F.pos : null, pause: !!(rt && rt.pause) };
+  const met = (id, v) => { const el = $(id); if (el && el.innerHTML !== v) el.innerHTML = v; }, kv = k.vtt, pe = BAL.on ? BAL.pente : rt && !rt.fini ? rt.pente : kv ? kv.pente : null;
   const bloc = (v, u) => '<div><b>' + v + '</b><small>' + u + '</small></div>';
   met("#v3dHaut", bloc(k.w >= 0 ? k.w : "–", "watts") + bloc(k.cad >= 0 ? k.cad : "–", "tr/min") + '<div class="fc">' + bloc(k.fc != null ? k.fc : (S.h10 && S.h10.fc || "–"), "❤️ cardio").slice(5) +
     '<div><b style="color:' + (pe == null ? "#222" : rtCouleur(pe)) + '">' + (pe == null ? "–" : String(pe).replace(".", ",") + " %") + '</b><small>pente' + (rt && rt.dif !== 100 ? " (difficulté " + rt.dif + " %)" : "") + '</small></div>' + bloc(vit ? String(vit).replace(".", ",") : "–", "km/h" + (k.mult > 1 ? " · ×" + k.mult : "")));
@@ -505,18 +518,14 @@ function v3dMaj(k, rt) { if (!V3D.on || (V3D.virt && k.mult == null)) return; co
   const su = rt && !rt.fini && rtProfilVu && rtProfilVu.alts ? rtSuite(rtProfilVu.alts, rtProfilVu.pas || 10, rt.pos, rt.dif) : null;
   if (su) bas += ' · <b style="color:' + rtCouleur(su.pente) + '">' + (su.c < 0 ? "▼" : su.c === 0 ? "▬" : "▲") + " " + String(su.pente).replace(".", ",") + " % dans " + N.kmTxt(su.dans) + "</b>";
   if (rt && rt.cons && !rt.fini) bas += ' · <b style="color:#d0021b">🚦 ' + esc(rt.cons.texte) + " dans " + N.kmTxt(rt.cons.dans) + "</b>";
+  if (BAL.on) { const f = baladeFant(); bas = "🗺️ " + esc(Balade.nomIci(BAL.pos) || "") + " · " + (BAL.course ? "reste " + N.kmTxt(Math.max(0, (BAL.alts.length - 1) * 10 - BAL.pos)) : N.kmTxt(BAL.pos)) + (f != null ? " · 👻 " + (BAL.pos >= f ? "+" : "−") + N.kmTxt(Math.abs(BAL.pos - f)) : ""); baladeChoix(); }
   met("#v3dBas", bas); }
-function v3dBoucle(now) { if (!V3D.on || !V3D.sc) return; requestAnimationFrame(v3dBoucle); const S3 = V3D.sc, m = V3D.mes, dtv = Math.max(0, (now - V3D.dernier) / 1000), dt = Math.min(0.2, dtv); V3D.dernier = now; v3dDiagImage(now, dtv); if (!m) return;
-  // position lissée : on avance à la vitesse mesurée, et on rattrape doucement la position donnée par le service
+function v3dBoucle(now) { if (!V3D.on || !V3D.sc) return; requestAnimationFrame(v3dBoucle); const m = V3D.mes, dtv = Math.max(0, (now - V3D.dernier) / 1000), dt = Math.min(0.2, dtv); V3D.dernier = now; v3dDiagImage(now, dtv); if (!m) return;
   // essai 50 : la position du service n'arrive qu'une fois par seconde ; on l'extrapole depuis l'heure où elle a CHANGÉ
-  // (avant : l'heure de chaque lecture, toutes les 0,5 s → la cible reculait et l'image avançait / s'arrêtait)
   const cible = m.pause ? m.pos : m.pos + m.vit / 3.6 * Math.min(1.5, (now - m.t) / 1000), ec = cible - V3D.aff;
   if (V3D.aff < 0 || Math.abs(ec) > 50) V3D.aff = cible; else V3D.aff += (m.pause ? 0 : m.vit / 3.6 * dt) + ec * Math.min(1, dt * 0.8);
   if (V3D.diag) V3D.diag.ec = Math.max(V3D.diag.ec, Math.abs(ec));
-  const p = V3D.aff; if (p - V3D.base > 300 || p < V3D.base) { const t0 = performance.now(); v3dConstruire(p); if (V3D.diag) V3D.diag.recons.push(Math.round(performance.now() - t0)); } const z = (d) => -(d - V3D.base);
-  S3.cam.position.set(-0.9, v3dAlt(p) + 1.55, z(p)); S3.cam.lookAt(-0.7, v3dAlt(p + 30) + 1.25, z(p + 30));
-  if (m.fpos != null && m.route) { const fp = m.fpos + (m.pause ? 0 : 0); S3.fant.visible = true; S3.fant.position.set(0.9, v3dAlt(fp) + 0.8, z(fp)); } else S3.fant.visible = false;
-  S3.rendu.render(S3.scene, S3.cam); }
+  v3dProfil(); const ms = Route3D.image(V3D.sc, Math.max(0, V3D.aff), m.fpos != null && m.route ? m.fpos : null); if (ms && V3D.diag) V3D.diag.recons.push(Math.round(ms)); }
 /* texte du parcours pour le service ou le vélo virtuel : nom / pas / difficulté / altitudes lissées / fantôme (3 lignes, vides sans) / consignes */
 function rtTexte(p) { const a = N.parcoursLisser(p.alts, p.pas, rtLis()), L = [p.nom.replace(/[\n]/g, " "), p.pas, rtDif(), a.join(",")];
   if (p.fant && Array.isArray(p.fant.d)) L.push(p.fant.pas, p.fant.d.join(","), (p.fant.fc || []).join(",")); else L.push("", "", "");
@@ -528,7 +537,7 @@ function v3dVirtTic() { if (!V3D.virt) { clearInterval(V3D.tVirt); return; } let
 function rtListeHtml() { const l = rtListe().slice().sort((a, b) => b.id - a.id);
   return '<div class="t">🗺️ Parcours</div><p class="aide">Charge le fichier d\'une vraie sortie (GPX, ou .fit de ta montre COROS : son altitude barométrique est la plus précise). En Mon VTT, tu avances sur le parcours avec ta vitesse (vitesse × cadence) et le home-trainer te donne la pente de l\'endroit. La voix annonce les côtes et chaque kilomètre. 🚲 = vélo virtuel : il roule tout seul sur le parcours (vue 3D, sans séance, rien d\'enregistré).</p>' +
     (l.length ? '<table class="milieu"><thead><tr><th>Parcours</th><th>Km</th><th>D+</th><th></th></tr></thead><tbody>' + l.map(p => '<tr><td style="white-space:normal">' + esc(p.nom) + (p.fant ? ' <small>👻 ' + N.chrono(p.fant.duree) + '</small>' : '') + '</td><td class="n">' + String((p.total / 1000).toFixed(1)).replace(".", ",") + '</td><td class="n">' + p.dplus + ' m</td><td class="n"><button data-do="rtLancer" data-id="' + p.id + '">▶</button> <button class="sec" data-do="rtVirtuel" data-id="' + p.id + '" title="Vélo virtuel">🚲</button> <button class="sec" data-do="rtSuppr" data-id="' + p.id + '">🗑</button></td></tr>').join("") + '</tbody></table>' : '<p class="gris">Aucun parcours pour l\'instant.</p>') +
-    '<div class="ligne"><button class="main" data-do="rtCharger">📂 Charger un fichier GPX ou FIT</button></div>' +
+    '<div class="ligne"><button class="main" data-do="rtCharger">📂 Charger un fichier GPX ou FIT</button></div>' + baladeHtml() +
     '<table class="milieu"><tbody><tr><td style="white-space:normal">Difficulté (%)<div class="gris" style="font-size:13px">100 = pentes réelles ; 50 = une pente de 10 % se sent comme 5 %</div></td><td class="n"><input id="rtDif" type="number" inputmode="numeric" value="' + rtDif() + '" style="width:70px;font-size:18px;text-align:center"></td></tr>' +
     '<tr><td style="white-space:normal">Lissage des pentes (m)<div class="gris" style="font-size:13px">Gomme les petites erreurs d\'altitude du fichier. 50 conseillé, 0 = aucun.</div></td><td class="n"><input id="rtLis" type="number" inputmode="numeric" value="' + rtLis() + '" style="width:70px;font-size:18px;text-align:center"></td></tr></tbody></table>' +
     '<div class="ligne"><button class="sec" data-do="rtRegl">✔ Enregistrer les réglages</button><button class="sec" data-do="fermer">Fermer</button></div>'; }
@@ -885,7 +894,11 @@ function etatAppli() { lireEtat(); const tt = N.totaux(BASE), txt = JSON.stringi
 
 /* ===== 📥 Import / fusion + descriptif ===== */
 let DESC = null;
-function traiterFichier(objet, nom) { const copie = JSON.parse(JSON.stringify(BASE)); let d;
+function traiterFichier(objet, nom) {
+  // essai 51 : carte et course de l'Atelier 3D → rangées à part (pas dans la base)
+  if (objet && Array.isArray(objet.aretes) && Array.isArray(objet.noeuds)) { if (!Pont.ecrire("carte.json", JSON.stringify(objet))) { info("Carte non enregistrée", "<p>Le téléphone a refusé l'écriture.</p>"); return; } CARTE = null; info("🗺️ Carte enregistrée", "<p>" + objet.aretes.length + " routes. Pendant une séance home-trainer : 🗺️ Parcours → Balade libre.</p>"); return; }
+  if (objet && Array.isArray(objet.pts) && objet.fant) { if (!Pont.ecrire("course.json", JSON.stringify(objet))) { info("Course non enregistrée", "<p>Le téléphone a refusé l'écriture.</p>"); return; } info("👻 Course enregistrée", "<p>" + esc(objet.nom || "Ta course") + " (" + N.kmTxt(objet.total || 0) + "). Pendant une séance home-trainer : 🗺️ Parcours → Ma course.</p>"); return; }
+  const copie = JSON.parse(JSON.stringify(BASE)); let d;
   try { d = N.importer(copie, objet, { nom, version: Pont.version() }); } catch (e) { info("Fichier refusé", "<p>" + esc(e && e.message || e) + "</p><p class='aide' style='margin-top:8px'>Rien n'a été changé dans l'appli.</p>"); return; }
   BASE = copie; if (!sauver()) { info("⚠️ Import non enregistré", "<p>Le téléphone a refusé l'écriture. Tes données d'avant sont intactes.</p>"); return; }
   DESC = d; aller("descriptif"); }
@@ -999,7 +1012,7 @@ function majHt() { const e = S.enr, k = S.ht || {}, met = (id, v) => { const el 
   met("#hPe", k.mode === 4 && kv ? String(kv.pente).replace(".", ",") + " %" : k.mode === 2 ? String(Number(k.val).toFixed(1)).replace(".", ",") + " %" : "–");
   const rt = k.route, rl = $("#hRtL"); if (rl) rl.classList.toggle("cache", !rt);
   if (rt) { met("#hRtR", N.kmTxt(Math.max(0, rt.total - rt.pos))); met("#hRtD", Math.max(0, rt.dplusT - rt.dplus) + " m"); }
-  rtMaj(rt, met); v3dMaj(k, rt); met("#sFcm", e.fcMoy ? e.fcMoy + " / " + e.fcMax : "–"); met("#sLien", esc(S.h10 && S.h10.texte || ""));
+  baladeTic(k); rtMaj(rt, met); v3dMaj(k, rt); met("#sFcm", e.fcMoy ? e.fcMoy + " / " + e.fcMax : "–"); met("#sLien", esc(S.h10 && S.h10.texte || ""));
   met("#hEtat", esc((k.nom ? k.nom + " : " : "") + (k.texte || "recherche du home-trainer…")) + (k.message ? "<br><b>⚠️ " + esc(k.message) + "</b>" : "")); const et = $("#hEtat"); if (et) et.classList.toggle("al", !k.ok);
   const mode = k.mode || 0, d = HT_MODES[mode]; HT_MODES.forEach(m => { const b = $("#hM" + m[0]); if (b) b.setAttribute("aria-pressed", String(m[0] === mode)); });
   met("#hConsT", mode === 0 ? "Mode libre : le home-trainer ne force rien" : mode === 1 ? "ERG : watts à tenir" : mode === 2 ? "Pente de la route" : mode === 3 ? "Résistance (0 à 100 %)" : "Mon VTT : − plus facile · + plus dur");
@@ -1373,6 +1386,8 @@ function remettreSeance(t, id) { if (N.restaurer(BASE, t, id)) { sauver(); toast
 /* ===== Tous les appuis passent par ici (un appui simple, jamais d'appui long) ===== */
 const ACTIONS = {
   v3dOuvrir, v3dFermer,
+  baladeLibre: () => baladeLancer(false), baladeCourse: () => baladeLancer(true), baladeArret: () => { baladeStop(); fermerFenetre(); },
+  baladeClic: (b) => { const P = Balade.prochaine(BAL.pos, 400); if (!P || P.dans < 12) { toast("Trop tard pour cette intersection.", 1500); return; } const k = Number(b.dataset.o); if (Balade.choisir(P.j, k)) baladeProfil(Balade.profil()); $("#bG").dataset.cle = ""; baladeChoix(); },
   notes: () => aller("notes"),
   teleDuree: (b) => { try { AndroidApp.teleHeuresRegler(Number(b.dataset.v)); } catch (e) {} dessiner(); toast("🎮 Réglé. Rallume la télécommande pour l'appliquer si elle est déjà allumée.", 3000); },
   contactChoisir: () => { try { AndroidApp.contactChoisir(); } catch (e) { toast("Seulement dans l'APK."); } },

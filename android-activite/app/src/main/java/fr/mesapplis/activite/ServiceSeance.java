@@ -107,6 +107,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     private long routeSauveMs = 0;
     private volatile long planDebut = 0;
     private volatile double penteRoute = 0;
+    // 🗺️ essai 51 : balade libre (la page fait avancer le chemin sur la carte et envoie la pente de la rue ; ◀ ▶ des manettes = choix aux intersections)
+    volatile boolean balade = false; volatile int baladeG = 0, baladeD = 0;
     private volatile int vttCible = 0, vttEnvoye = -1;
     private long vttEnvoyeT = 0;
     private long annonceRang = -1;
@@ -942,6 +944,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                   .append(",\"dist\":").append(Math.round(v.distance())).append(",\"mode\":").append(v.mode()).append(",\"val\":").append(String.format(Locale.ROOT, "%.1f", v.consigne()));
                 if (v.mode() == Ftms.VTT && vtt != null) sb.append(",\"vtt\":").append(vtt.etatJson(penteRoute, vttCible));
                 ParcoursHt rt = route; if (rt != null) sb.append(",\"route\":").append(rt.etatJson()).append(",\"routeId\":").append(routeDebut);
+                if (balade) sb.append(",\"balade\":{\"g\":").append(baladeG).append(",\"d\":").append(baladeD).append('}');
                 PlanSeance ps = plan; if (ps != null) sb.append(",\"plan\":").append(ps.etatJson()).append(",\"planId\":").append(planDebut);
                 TestFtp tf = ftp; if (tf != null) sb.append(",\"ftp\":").append(tf.etatJson()).append(",\"ftpId\":").append(ftpDebut);
                 sb.append('}');
@@ -1168,6 +1171,11 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         kickr.regler(Ftms.ERG, envoi);
     }
 
+    /** 🗺️ Balade libre : pente de la rue sous les roues (seulement s'il n'y a pas de parcours). */
+    boolean baladePente(double p) { h.post(() -> { if (route != null || !balade) return; double q = Math.max(-10, Math.min(20, Math.round(p * 10) / 10.0)); if (Math.abs(q - penteRoute) < 0.05) return; penteRoute = q;
+        Velo v = velo; if (v != null && v.mode() == Ftms.VTT) vttEnvoyer(true); }); return true; }
+    void baladeActiver(boolean oui) { balade = oui; if (!oui) h.post(() -> { if (route == null) { penteRoute = 0; Velo v = velo; if (v != null && v.mode() == Ftms.VTT) vttEnvoyer(true); } }); }
+
     /** Changement de vitesse (manette ou écran) : « dur », « facile », « platPlus », « platMoins », « pentePlus », « penteMoins ». */
     boolean vttChanger(String quoi) {
         if (velo == null) return false;
@@ -1179,6 +1187,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         Velo v = velo;
         if (v == null) return;
         boolean etaitVtt = v.mode() == Ftms.VTT;
+        if (balade && ("platPlus".equals(quoi) || "platMoins".equals(quoi))) { if ("platPlus".equals(quoi)) baladeD++; else baladeG++; vibrer(new long[]{0, 50}); return; }   // balade : ◀ ▶ = choix d'intersection
         if (vtt == null) vtt = vttLire();
         Braquets b = vtt;
         int vAvant = b.vitesseNo(); double pAvant = penteRoute, cad = kickr.frais() ? kickr.mesure().cadence : -1; int wAvant = b.watts(cad, penteRoute);
@@ -1270,7 +1279,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         fantome = null;
         try { manettes.arreter(); } catch (Exception ignored) {}
         new File(dossier, FANTOME).delete();
-        route = null; routeOublier();
+        route = null; routeOublier(); balade = false;
         enr = null;
         e.fermerJournal(true);
         gps = null;

@@ -85,6 +85,7 @@ final class LecteurHub {
         }
 
         if (FORMAT_APPLI.equals(format)) { copier(source, sortie); return; }
+        if (format != null && format.startsWith("atelier3d")) { copier(source, sortie); return; }   // essai 51 : carte / course de l'Atelier 3D
         if (!FORMAT_HUB.equals(format)) throw new IOException(REFUS);
         if (stockages.isEmpty()) throw new IOException("Je ne trouve pas le Journal d'activité dans cette sauvegarde du Hub.");
 

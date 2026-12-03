@@ -713,6 +713,9 @@ public class MainActivity extends Activity {
                 else if ("stop".equals(c)) { virtuel = null; hVirtuel.removeCallbacks(tourVirtuel); try { if (voix != null) voix.stop(); } catch (Exception ignored) {} } });
         }
         @JavascriptInterface public boolean routeDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeDemarrer(texte); }
+        /** Essai 51 : 🗺️ balade libre (pente de la rue, et ◀ ▶ des manettes pour les intersections). */
+        @JavascriptInterface public boolean baladePente(double p) { ServiceSeance s = ServiceSeance.actif; return s != null && s.baladePente(p); }
+        @JavascriptInterface public void baladeActiver(boolean oui) { ServiceSeance s = ServiceSeance.actif; if (s != null) s.baladeActiver(oui); }
         @JavascriptInterface public boolean routePause() { ServiceSeance s = ServiceSeance.actif; return s != null && s.routePause(); }
         @JavascriptInterface public boolean routeArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeArreter(); }
         /** Essai 41 : 🧩 séance préparée (texte : nom puis une ligne par bloc, voir PlanSeance). */
