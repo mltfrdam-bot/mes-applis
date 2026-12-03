@@ -724,6 +724,8 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean planArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.planArreter(); }
         @JavascriptInterface public boolean ftpDemarrer(String reglages) { ServiceSeance s = ServiceSeance.actif; return s != null && s.ftpDemarrer(reglages); }
         @JavascriptInterface public boolean ftpArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.ftpArreter(); }
+        @JavascriptInterface public void panneauxRegler(String m) { ServiceSeance s = ServiceSeance.actif; if (s != null) s.panneauxRegler(m); else getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("panneaux", m).apply(); }
+        @JavascriptInterface public void panneauReponse(boolean passer) { ServiceSeance s = ServiceSeance.actif; if (s != null) s.panneauReponse(passer); }
         @JavascriptInterface public boolean vttChanger(String quoi) { ServiceSeance s = ServiceSeance.actif; return s != null && s.vttChanger(quoi); }
 
         /** 1.13 : coupe ou remet la voix (renvoie true si la voix parle). */

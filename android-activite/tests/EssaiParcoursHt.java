@@ -53,6 +53,10 @@ public class EssaiParcoursHt {
         StringBuilder dits = new StringBuilder(); for (int s = 1; s <= 70; s++) { cm += 1000; cq.avancer(cm, 36); String x = cq.prendreADire(); if (x != null && !x.startsWith("Kilom")) dits.append(x).append(" | "); }
         sb.append(",\"nbCons\":").append(cq.consignes.size()).append(",\"consDits\":\"").append(dits.toString().replace("\"", "'")).append("\",\"consEtat\":\"").append(cq.etatSauve()).append('"')
           .append(",\"phV\":\"").append(ParcoursHt.phrase("v 5")).append('"');
+        // 🚦 essai 53 : le panneau passé (une seule fois) et la vitesse qu'il demande
+        ParcoursHt pa = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n\n\n\n100|V6;200|SPRINT 15 V8"); long pm = 0; pa.avancer(pm, 36); StringBuilder at = new StringBuilder();
+        for (int s = 1; s <= 30; s++) { pm += 1000; pa.avancer(pm, 36); ParcoursHt.Consigne ca = pa.prendreAtteinte(); if (ca != null) at.append(Math.round(pa.position())).append(':').append(ca.vitesse()).append(' '); }
+        sb.append(",\"panneaux\":\"").append(at.toString().trim()).append('"');
         // 🚲 essai 48 : vélo virtuel — plat 17,5 km/h, −10 % ≈ 40 km/h, ×4 = 4 s simulées par seconde, panneaux dits
         ParcoursHt vq = ParcoursHt.lire("Essai\n10\n100\n" + alt + "\n\n\n\n150|V8"); VeloVirtuel vv = new VeloVirtuel(vq); String vd = ""; for (int s = 0; s < 30; s++) { String x = vv.seconde(); if (x != null) vd += x + " | "; }
         double vPlat = vv.vit, p30 = vq.position(); vv.mult = 4; vv.seconde(); double p34 = vq.position();

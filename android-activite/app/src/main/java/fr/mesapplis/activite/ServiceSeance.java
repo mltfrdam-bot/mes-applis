@@ -944,6 +944,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                   .append(",\"dist\":").append(Math.round(v.distance())).append(",\"mode\":").append(v.mode()).append(",\"val\":").append(String.format(Locale.ROOT, "%.1f", v.consigne()));
                 if (v.mode() == Ftms.VTT && vtt != null) sb.append(",\"vtt\":").append(vtt.etatJson(penteRoute, vttCible));
                 ParcoursHt rt = route; if (rt != null) sb.append(",\"route\":").append(rt.etatJson()).append(",\"routeId\":").append(routeDebut);
+                int rp = rappelMontrer(); if (rp > 0) sb.append(",\"rappel\":").append(rp);
                 if (balade) sb.append(",\"balade\":{\"g\":").append(baladeG).append(",\"d\":").append(baladeD).append('}');
                 PlanSeance ps = plan; if (ps != null) sb.append(",\"plan\":").append(ps.etatJson()).append(",\"planId\":").append(planDebut);
                 TestFtp tf = ftp; if (tf != null) sb.append(",\"ftp\":").append(tf.etatJson()).append(",\"ftpId\":").append(ftpDebut);
@@ -1072,6 +1073,34 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         if (maintenant - routeSauveMs >= 3000 || r.fini) { routeSauveMs = maintenant; routeSauver(); }
         String p = r.prendreADire();
         if (p != null) { parler(p); if (p.startsWith("Dans") || p.startsWith("Côte") || p.startsWith("Arrivée")) journal(p.length() > 70 ? p.substring(0, 70) : p, vttCible, vttCible); }
+        panneauSeconde(r.prendreAtteinte(), maintenant);
+    }
+
+    // ---------- 🚦 essai 53 : vitesse demandée par un panneau (auto / rappel / rien) ----------
+    volatile int rappelV = 0; private long rappelMs = 0; private boolean rappelDit = false;
+    private String panneauxMode() { return getSharedPreferences("reglages", MODE_PRIVATE).getString("panneaux", "auto"); }
+    void panneauxRegler(String m) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("panneaux", "rappel".equals(m) || "rien".equals(m) ? m : "auto").apply(); }
+    private void panneauSeconde(ParcoursHt.Consigne c, long maintenant) {
+        Braquets b = vtt;
+        if (c != null && b != null) { int n = c.vitesse(); String m = panneauxMode();
+            if (n > 0 && n != b.vitesseNo()) { if ("auto".equals(m)) vttAllerIci(n, "Panneau"); else if ("rappel".equals(m)) { rappelV = n; rappelMs = maintenant + 10000; rappelDit = false; } } }
+        if (rappelV > 0) { if (b == null || b.vitesseNo() == rappelV) { rappelV = 0; return; }
+            if (maintenant >= rappelMs && !rappelDit) { rappelDit = true; parler("Le panneau demande la vitesse " + rappelV + ". Tu es en vitesse " + b.vitesseNo() + "."); vibrer(new long[]{0, 150, 100, 150}); } }
+    }
+    /** Réponse au rappel : passer dans la vitesse du panneau, ou rester comme on est. */
+    void panneauReponse(boolean passer) { h.post(() -> { int n = rappelV; rappelV = 0; if (passer && n > 0) vttAllerIci(n, "Panneau"); }); }
+    /** Rappel à montrer sur l'écran (vitesse demandée), 0 sinon. */
+    int rappelMontrer() { return rappelV > 0 && System.currentTimeMillis() >= rappelMs ? rappelV : 0; }
+    /** Va directement à la vitesse n (fil principal). */
+    private void vttAllerIci(int n, String pourquoi) {
+        Velo v = velo; Braquets b = vtt; if (v == null || b == null || v.mode() != Ftms.VTT) return;
+        int vAvant = b.vitesseNo(); double cad = kickr.frais() ? kickr.mesure().cadence : -1; int wAvant = b.watts(cad, penteRoute);
+        for (int k = 0; k < 40 && b.vitesseNo() < n; k++) if (!b.plusDur()) break;
+        for (int k = 0; k < 40 && b.vitesseNo() > n; k++) if (!b.plusFacile()) break;
+        if (b.vitesseNo() == vAvant) return;
+        vibrer(new long[]{0, 50}); v.regler(Ftms.VTT, b.code());
+        journal(pourquoi + " : vitesse " + vAvant + " → " + b.vitesseNo() + " · " + b.plateau() + "×" + b.pignon(), wAvant, b.watts(cad, penteRoute));
+        vttEnvoyer(true); majNotification(true); parler(b.phrase());
     }
 
     // ---------- 🧩 Séance préparée (essai 41) ----------

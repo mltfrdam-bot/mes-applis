@@ -22,6 +22,9 @@
   .bcote button, .bcote .fl { background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 12px; padding: 6px 10px; font-weight: 800; font-size: 17px; text-align: left; color: #222; }
   .bcote button.on { border-color: #b5461c; color: #b5461c; } .bcote .fl { font-size: 20px; color: #b5461c; border-color: #b5461c; } .bcote small { display: block; font-size: 12px; font-weight: 600; color: #444; }
   #v3dCop { position: absolute; bottom: 52px; right: 6px; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; padding: 6px 10px; font-size: 18px; }
+  #v3dVit { position: absolute; right: 6px; bottom: 100px; display: none; flex-direction: column; align-items: center; gap: 4px; } #v3dVit button { width: 64px; height: 56px; font-size: 26px; font-weight: 900; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 12px; } #v3dVit b { font-size: 22px; background: rgba(255,255,255,.92); border-radius: 8px; padding: 2px 8px; }
+  #pRappel { position: fixed; left: 8px; right: 8px; top: 30%; z-index: 80; background: #fff6d6; border: 3px solid #b5461c; border-radius: 16px; padding: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.25); text-align: center; font-size: 19px; font-weight: 800; }
+  #pRappel .ligne button { min-height: 60px; font-size: 18px; }
   #v3dRet { position: absolute; top: 6px; right: 6px; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; font-weight: 800; padding: 10px 12px; font-size: 15px; }
   /* barre du haut */
   #haut { flex: 0 0 auto; min-height: 60px; padding: 6px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; background: #fff; border-bottom: 1px solid #d9dce1; }
@@ -419,7 +422,7 @@ function v3dCharger(fin) { if (window.THREE) { fin(); return; } if (V3D.charge) 
   s.onload = () => { V3D.charge = false; fin(); }; s.onerror = () => { V3D.charge = false; toast("Vue 3D impossible : le fichier three.min.js manque dans l'appli.", 4000); v3dFermer(); }; document.head.appendChild(s); }
 function v3dOuvrir() { let d = $("#v3d");
   if (!d) { d = document.createElement("div"); d.id = "v3d";
-    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><div id="bG" class="bcote"></div><div id="bD" class="bcote"></div><button id="v3dCop" data-do="v3dCopier">📋</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
+    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><div id="v3dVit"><button data-do="vttBouton" data-q="dur" aria-label="Vitesse plus dure">▲</button><b id="v3dV">–</b><button data-do="vttBouton" data-q="facile" aria-label="Vitesse plus facile">▼</button></div><div id="bG" class="bcote"></div><div id="bD" class="bcote"></div><button id="v3dCop" data-do="v3dCopier">📋</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
     document.body.appendChild(d); let x0 = null, y0 = 0;
     d.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
     d.addEventListener("touchend", (e) => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (dx > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) v3dFermer(); }, { passive: true });
@@ -503,6 +506,12 @@ function baladeHtml() { const carte = !!(CARTE || Pont.lire("carte.json")), cour
   return '<div class="t" style="margin-top:14px">🗺️ Balade sur la carte</div>' + (carte ? '<div class="ligne"><button class="main" data-do="baladeLibre">🗺️ Balade libre</button>' + (course ? '<button class="main" data-do="baladeCourse">👻 Ma course</button>' : "") + (BAL.on ? '<button class="sec" data-do="baladeArret">⏹ Arrêter</button>' : "") + "</div>" +
     '<p class="aide">Pendant une séance home-trainer (Mon VTT) : la pente de la rue est envoyée au KICKR ; ◀ ▶ des manettes (ou les boutons sur l\'écran 3D) choisissent à gauche / à droite à l\'intersection.</p>'
     : '<p class="aide">Importe <b>carte.json</b> (et <b>course.json</b> pour ta course) avec 📂 Importer, dans ⚙️ Réglages.</p>'); }
+/* 🚦 essai 53 : rappel quand on n'est pas dans la vitesse demandée par le panneau (option « Rappel ») */
+function rappelMaj(k) { let d = $("#pRappel"); const n = k && k.rappel && S.enr ? k.rappel : 0;
+  if (!n) { if (d) d.remove(); return; } const cle = n + ":" + (k.vtt ? k.vtt.rang : "");
+  if (!d) { d = document.createElement("div"); d.id = "pRappel"; document.body.appendChild(d); }
+  if (d.dataset.cle !== cle) { d.dataset.cle = cle; d.innerHTML = '🚦 Le panneau demande la <b>vitesse ' + n + '</b><br><span style="font-size:15px;font-weight:600">Tu es en vitesse ' + (k.vtt ? k.vtt.rang : "?") + '</span><div class="ligne" style="margin-top:10px"><button class="main" data-do="panneauOui">Passer en V' + n + '</button><button class="sec" data-do="panneauNon">Je reste comme je suis</button></div>'; } }
+function panneauxMode() { const m = BASE.reglages["parcours-panneaux"]; return m === "rappel" || m === "rien" ? m : "auto"; }
 /* chaque seconde : les mesures (position, vitesse, fantôme) et les chiffres affichés */
 function v3dMaj(k, rt) { if (!V3D.on || (V3D.virt && k.mult == null)) return; if (BAL.on) rt = null; const pos = BAL.on ? BAL.pos : rt ? rt.pos : (k.dist || 0), vit = Number(k.vit) > 0 ? Number(k.vit) : 0, F = rt && rt.fant;
   const route = BAL.on || !!(rt && rtProfilVu && rtProfilVu.alts && rtProfilVu.nom === rt.nom); if (V3D.mes && V3D.mes.route !== route) V3D.base = -1e9;
@@ -519,6 +528,7 @@ function v3dMaj(k, rt) { if (!V3D.on || (V3D.virt && k.mult == null)) return; if
   if (su) bas += ' · <b style="color:' + rtCouleur(su.pente) + '">' + (su.c < 0 ? "▼" : su.c === 0 ? "▬" : "▲") + " " + String(su.pente).replace(".", ",") + " % dans " + N.kmTxt(su.dans) + "</b>";
   if (rt && rt.cons && !rt.fini) bas += ' · <b style="color:#d0021b">🚦 ' + esc(rt.cons.texte) + " dans " + N.kmTxt(rt.cons.dans) + "</b>";
   if (BAL.on) { const f = baladeFant(); bas = "🗺️ " + esc(Balade.nomIci(BAL.pos) || "") + " · " + (BAL.course ? "reste " + N.kmTxt(Math.max(0, (BAL.alts.length - 1) * 10 - BAL.pos)) : N.kmTxt(BAL.pos)) + (f != null ? " · 👻 " + (BAL.pos >= f ? "+" : "−") + N.kmTxt(Math.abs(BAL.pos - f)) : ""); baladeChoix(); }
+  const vb = $("#v3dVit"), vtt = k.mode === 4 && k.vtt; if (vb) { vb.style.display = vtt ? "flex" : "none"; if (vtt) { const t = "V" + (k.vtt.rang || "–"); if ($("#v3dV").textContent !== t) $("#v3dV").textContent = t; } }
   met("#v3dBas", bas); }
 function v3dBoucle(now) { if (!V3D.on || !V3D.sc) return; requestAnimationFrame(v3dBoucle); const m = V3D.mes, dtv = Math.max(0, (now - V3D.dernier) / 1000), dt = Math.min(0.2, dtv); V3D.dernier = now; v3dDiagImage(now, dtv); if (!m) return;
   // essai 50 : la position du service n'arrive qu'une fois par seconde ; on l'extrapole depuis l'heure où elle a CHANGÉ
@@ -540,6 +550,7 @@ function rtListeHtml() { const l = rtListe().slice().sort((a, b) => b.id - a.id)
     '<div class="ligne"><button class="main" data-do="rtCharger">📂 Charger un fichier GPX ou FIT</button></div>' + baladeHtml() +
     '<table class="milieu"><tbody><tr><td style="white-space:normal">Difficulté (%)<div class="gris" style="font-size:13px">100 = pentes réelles ; 50 = une pente de 10 % se sent comme 5 %</div></td><td class="n"><input id="rtDif" type="number" inputmode="numeric" value="' + rtDif() + '" style="width:70px;font-size:18px;text-align:center"></td></tr>' +
     '<tr><td style="white-space:normal">Lissage des pentes (m)<div class="gris" style="font-size:13px">Gomme les petites erreurs d\'altitude du fichier. 50 conseillé, 0 = aucun.</div></td><td class="n"><input id="rtLis" type="number" inputmode="numeric" value="' + rtLis() + '" style="width:70px;font-size:18px;text-align:center"></td></tr></tbody></table>' +
+    '<table class="milieu"><tbody><tr><td style="white-space:normal">🚦 Vitesses des panneaux<div class="gris" style="font-size:13px">Auto : l\'appli passe la vitesse du panneau (tes manettes gardent le dernier mot). Rappel : la voix te prévient si, 10 s après, tu n\'y es pas.</div></td><td><div class="chips">' + [["auto", "Auto"], ["rappel", "Rappel"], ["rien", "Rien"]].map(x => '<button class="chip" data-do="panneauxChoix" data-m="' + x[0] + '" aria-pressed="' + (panneauxMode() === x[0]) + '">' + x[1] + '</button>').join("") + '</div></td></tr></tbody></table>' +
     '<div class="ligne"><button class="sec" data-do="rtRegl">✔ Enregistrer les réglages</button><button class="sec" data-do="fermer">Fermer</button></div>'; }
 function rtReglLire() { const d = Number($("#rtDif") && $("#rtDif").value), l = Number($("#rtLis") && $("#rtLis").value);
   if (d >= 10 && d <= 150) BASE.reglages["parcours-dif"] = String(Math.round(d)); if (l >= 0 && l <= 500) BASE.reglages["parcours-lissage"] = String(Math.round(l)); sauver(); }
@@ -1012,7 +1023,7 @@ function majHt() { const e = S.enr, k = S.ht || {}, met = (id, v) => { const el 
   met("#hPe", k.mode === 4 && kv ? String(kv.pente).replace(".", ",") + " %" : k.mode === 2 ? String(Number(k.val).toFixed(1)).replace(".", ",") + " %" : "–");
   const rt = k.route, rl = $("#hRtL"); if (rl) rl.classList.toggle("cache", !rt);
   if (rt) { met("#hRtR", N.kmTxt(Math.max(0, rt.total - rt.pos))); met("#hRtD", Math.max(0, rt.dplusT - rt.dplus) + " m"); }
-  baladeTic(k); rtMaj(rt, met); v3dMaj(k, rt); met("#sFcm", e.fcMoy ? e.fcMoy + " / " + e.fcMax : "–"); met("#sLien", esc(S.h10 && S.h10.texte || ""));
+  baladeTic(k); rappelMaj(k); rtMaj(rt, met); v3dMaj(k, rt); met("#sFcm", e.fcMoy ? e.fcMoy + " / " + e.fcMax : "–"); met("#sLien", esc(S.h10 && S.h10.texte || ""));
   met("#hEtat", esc((k.nom ? k.nom + " : " : "") + (k.texte || "recherche du home-trainer…")) + (k.message ? "<br><b>⚠️ " + esc(k.message) + "</b>" : "")); const et = $("#hEtat"); if (et) et.classList.toggle("al", !k.ok);
   const mode = k.mode || 0, d = HT_MODES[mode]; HT_MODES.forEach(m => { const b = $("#hM" + m[0]); if (b) b.setAttribute("aria-pressed", String(m[0] === mode)); });
   met("#hConsT", mode === 0 ? "Mode libre : le home-trainer ne force rien" : mode === 1 ? "ERG : watts à tenir" : mode === 2 ? "Pente de la route" : mode === 3 ? "Résistance (0 à 100 %)" : "Mon VTT : − plus facile · + plus dur");
@@ -1430,6 +1441,9 @@ function remettreSeance(t, id) { if (N.restaurer(BASE, t, id)) { sauver(); toast
 /* ===== Tous les appuis passent par ici (un appui simple, jamais d'appui long) ===== */
 const ACTIONS = {
   v3dOuvrir, v3dFermer,
+  panneauxChoix: (b) => { BASE.reglages["parcours-panneaux"] = b.dataset.m; sauver(); try { AndroidApp.panneauxRegler(b.dataset.m); } catch (e) {} b.parentNode.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", String(x === b))); toast(b.textContent === "Auto" ? "🚦 Vitesses passées automatiquement." : b.textContent === "Rappel" ? "🚦 Rappel si tu n'es pas dans la bonne vitesse." : "🚦 Panneaux annoncés seulement.", 2000); },
+  panneauOui: () => { try { AndroidApp.panneauReponse(true); } catch (e) {} const d = $("#pRappel"); if (d) d.remove(); },
+  panneauNon: () => { try { AndroidApp.panneauReponse(false); } catch (e) {} const d = $("#pRappel"); if (d) d.remove(); },
   baladeLibre: () => baladeLancer(false), baladeCourse: () => baladeLancer(true), baladeArret: () => { baladeStop(); fermerFenetre(); },
   baladeClic: (b) => { const P = Balade.prochaine(BAL.pos, 400); if (!P || P.dans < 12) { toast("Trop tard pour cette intersection.", 1500); return; } const k = Number(b.dataset.o); if (Balade.choisir(P.j, k)) baladeProfil(Balade.profil()); $("#bG").dataset.cle = ""; baladeChoix(); },
   notes: () => aller("notes"),
@@ -1484,7 +1498,7 @@ const ACTIONS = {
   rtCharger: () => { rtReglLire(); try { AndroidApp.choisirParcours(); } catch (e) { toast("Le choix de fichier ne marche que dans l'appli.", 2000); } },
   rtRegl: () => { rtReglLire(); toast("✔ Réglages des parcours enregistrés", 1500); fenetre(rtListeHtml()); },
   rtSuppr: (b) => { if (Date.now() - plSupprT > 3000) { plSupprT = Date.now(); toast("Appuie encore sur 🗑 pour confirmer.", 3000); return; } const p = rtListe().find(x => x.id === Number(b.dataset.id)); if (p) rtEcrire(Object.assign({}, p, { supprime: true, alts: [] })); fenetre(rtListeHtml()); },
-  rtLancer: (b) => { rtReglLire(); const p = rtListe().find(x => x.id === Number(b.dataset.id)); if (!p) return;
+  rtLancer: (b) => { rtReglLire(); try { AndroidApp.panneauxRegler(panneauxMode()); } catch (e) {} const p = rtListe().find(x => x.id === Number(b.dataset.id)); if (!p) return;
     if (!S.ht) { toast("Démarre d'abord une séance Home-trainer, puis lance le parcours.", 3000); return; }
     const { a, txt } = rtTexte(p); let ok = false; vttPousser();
     try { ok = !!(window.AndroidApp && AndroidApp.routeDemarrer(txt)); } catch (e) {}

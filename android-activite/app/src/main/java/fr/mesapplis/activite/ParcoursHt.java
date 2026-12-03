@@ -16,7 +16,12 @@ import java.util.Locale;
 final class ParcoursHt {
     static final class Cote { double debut, fin, pente; boolean annoncee, sommet; }
     /** 🚦 essai 47 : consigne posée sur la route (point nommé du GPX : « V8 », « SPRINT 15 V8 »…), annoncée 50 m avant. */
-    static final class Consigne { double d; String texte; boolean dite; }
+    static final class Consigne { double d; String texte; boolean dite, atteinte;
+        /** 🚦 essai 53 : la vitesse demandée par le panneau (« V8 », « SPRINT 15 V8 » → 8), 0 s'il n'en demande pas. */
+        int vitesse() { java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?i)\\bV ?(\\d{1,2})\\b").matcher(texte); int v = 0; while (m.find()) v = Integer.parseInt(m.group(1)); return v; } }
+    private Consigne atteinte = null;
+    /** Le dernier panneau que la roue vient de passer (une seule fois), ou null. */
+    Consigne prendreAtteinte() { Consigne c = atteinte; atteinte = null; return c; }
     final List<Consigne> consignes = new ArrayList<>();
 
     final String nom;
@@ -173,6 +178,7 @@ final class ParcoursHt {
             if (!c.sommet && pos >= c.fin) { c.sommet = true; if (c.annoncee) dire("Sommet !"); }
         }
         for (Consigne c : consignes) if (!c.dite && pos >= c.d - 50) { c.dite = true; if (pos < c.d + 30) dire(phrase(c.texte)); }
+        for (Consigne c : consignes) if (!c.atteinte && pos >= c.d) { c.atteinte = true; if (pos < c.d + 30) atteinte = c; }
         int k = (int) (pos / 1000);
         if (k > dernierKm) { dernierKm = k; dire("Kilomètre " + k + ". Reste " + km(total - pos) + " et " + Math.round(Math.max(0, dplusTotal - dplusFait())) + " mètres de dénivelé." + (fantD != null ? " " + ecartPhrase() : "")); }
     }
@@ -195,6 +201,7 @@ final class ParcoursHt {
             for (int i = 0; i < cotes.size(); i++) { cotes.get(i).annoncee = i < x[7].length() && x[7].charAt(i) == '1'; cotes.get(i).sommet = i < x[8].length() && x[8].charAt(i) == '1'; }
             if (x.length > 9) for (int i = 0; i < consignes.size(); i++) consignes.get(i).dite = i < x[9].length() && x[9].charAt(i) == '1';
             else for (Consigne c : consignes) c.dite = c.d < pos;
+            for (Consigne c : consignes) c.atteinte = c.d <= pos;
             repris = true;
         } catch (Exception ignored) {}
     }

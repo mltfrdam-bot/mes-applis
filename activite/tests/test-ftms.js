@@ -78,6 +78,7 @@ test("Parcours 💾 reprise après appli fermée : même position, même fantôm
 test("Parcours 🚦 consignes : lues, annoncées 50 m avant, gardées pour la reprise", () => {
   assert.strictEqual(rt.nbCons, 2, "la consigne au-delà de l'arrivée est ignorée");
   assert.strictEqual(rt.consDits, "Passe en vitesse 8. | Sprint de 15 secondes, en vitesse 8 ! | ", rt.consDits);
+  assert.strictEqual(rt.panneaux, "100:6 200:8", "essai 53 : chaque panneau passé une fois, avec sa vitesse");
   assert.ok(rt.consEtat.endsWith(";11"), rt.consEtat); assert.strictEqual(rt.phV, "Passe en vitesse 5."); });
 test("🚲 Vélo virtuel : 17,5 km/h à plat, 15 à 5 %, 40 à −10 %, ×4, départ et panneau annoncés", () => {
   assert.strictEqual(rt.vPlat, 17.5); assert.strictEqual(rt.vMont, 15); assert.strictEqual(rt.vDesc, 40); assert.ok(rt.vAv4 > 15 && rt.vAv4 < 25, rt.vAv4);
