@@ -32,7 +32,7 @@ R3.taille = function (m, w, h) { m.rendu.setSize(w, h, false); m.cam.aspect = w 
 R3.profil = function (m, alts, pas, cons, trace) { m.prof = alts && alts.length > 1 ? { alts, pas: pas || 10, cons: cons || null, xs: trace && trace.xs, ys: trace && trace.ys, demiTours: [] } : null; m.base = -1e9;
   const P = m.prof; if (P && P.xs) { const n = Math.min(P.xs.length, P.alts.length), k = Math.max(1, Math.round(15 / P.pas));
     for (let i = k; i < n - k; i++) { const a1 = Math.atan2(P.ys[i] - P.ys[i - k], P.xs[i] - P.xs[i - k]), a2 = Math.atan2(P.ys[i + k] - P.ys[i], P.xs[i + k] - P.xs[i]); let d = Math.abs(a2 - a1); if (d > Math.PI) d = 2 * Math.PI - d;
-      if (d > 2.1 && (!P.demiTours.length || i * P.pas - P.demiTours[P.demiTours.length - 1] > 100)) P.demiTours.push(i * P.pas); } } };
+      if (d > (trace.seuil || 2.1) && (!P.demiTours.length || i * P.pas - P.demiTours[P.demiTours.length - 1] > 100)) P.demiTours.push(i * P.pas); } } };
 /* point du tracé (m, est / nord) à la distance d ; route droite vers le nord sans trace */
 function plan(m, d) { const P = m.prof; if (!P || !P.xs) return [0, d]; const n = Math.min(P.xs.length, P.alts.length), x = Math.max(0, Math.min(n - 1, d / P.pas)), i = Math.floor(x), t = x - i,
     a = Math.max(0, i - 1), b = i, c = Math.min(n - 1, i + 1), e = Math.min(n - 1, i + 2), cr = (p0, p1, p2, p3) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);

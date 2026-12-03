@@ -12,6 +12,12 @@ let C = null, ADJ = null, CH = null, JS = [];   // carte, voisins, chemin, inter
 B.charger = function (carte) { C = carte; ADJ = C.noeuds.map(() => []);
   C.aretes.forEach((e, i) => { e.i = i; ADJ[e.a].push(i); ADJ[e.b].push(i);
     let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; for (let k = 0; k < e.p.length; k += 2) { x0 = Math.min(x0, e.p[k]); x1 = Math.max(x1, e.p[k]); y0 = Math.min(y0, e.p[k + 1]); y1 = Math.max(y1, e.p[k + 1]); } e.bb = [x0, y0, x1, y1]; });
+  // composantes connexes (sans la 4 voies) : on ne part que du grand réseau (une allée isolée faisait des allers-retours sans fin)
+  const comp = new Int32Array(C.noeuds.length).fill(-1); let nc = 0, tailles = [];
+  for (let s = 0; s < C.noeuds.length; s++) { if (comp[s] >= 0) continue; let pile = [s], t = 0; comp[s] = nc;
+    while (pile.length) { const n = pile.pop(); t++; ADJ[n].forEach(i => { const e = C.aretes[i]; if (INTERDITES[e.t]) return; const o = autre(e, n); if (comp[o] < 0) { comp[o] = nc; pile.push(o); } }); }
+    tailles.push(t); nc++; }
+  const grand = tailles.indexOf(Math.max(...tailles)); B.reseau = (n) => comp[n] === grand;
   C.batiments.forEach(b => { let sx = 0, sy = 0; const n = b[0].length / 2; for (let k = 0; k < b[0].length; k += 2) { sx += b[0][k]; sy += b[0][k + 1]; } b.c = [sx / n, sy / n]; }); };
 /* polyligne d'un tronçon dans le sens de marche (depuis le nœud « de ») : [[x, y, z], …] avec z tous les ~10 m interpolé */
 function poly(e, de) { const n = e.p.length / 2, P = []; let L = 0; for (let k = 0; k < n; k++) { if (k) L += Math.hypot(e.p[2 * k] - e.p[2 * k - 2], e.p[2 * k + 1] - e.p[2 * k - 1]); P.push([e.p[2 * k], e.p[2 * k + 1], L]); }
@@ -20,12 +26,20 @@ function poly(e, de) { const n = e.p.length / 2, P = []; let L = 0; for (let k =
 const autre = (e, n) => e.a === n ? e.b : e.a;
 /* cap (radians) au départ d'une polyligne, mesuré sur ~12 m */
 function cap(P, fin) { const Q = fin ? P.slice().reverse() : P; let k = 1, l = 0; while (k < Q.length - 1 && l < 12) { l += Math.hypot(Q[k][0] - Q[k - 1][0], Q[k][1] - Q[k - 1][1]); if (l < 12) k++; } const a = Math.atan2(Q[k][1] - Q[0][1], Q[k][0] - Q[0][0]); return fin ? a + Math.PI : a; }
+/* le tronçon i, pris vers le nœud « loin », mène-t-il dans un petit coin fermé (impasse, lotissement sans sortie) ?
+   On explore depuis « loin » sans repasser par i : moins de 40 nœuds atteignables = coin fermé. */
+const COIN = {};
+function petitCoin(i, loin) { const k = i + ":" + loin; if (k in COIN) return COIN[k]; const vu = new Set([loin]), pile = [loin];
+  while (pile.length && vu.size < 40) { const n = pile.pop(); for (const j of ADJ[n]) { if (j === i || INTERDITES[C.aretes[j].t]) continue; const o = autre(C.aretes[j], n); if (!vu.has(o)) { vu.add(o); pile.push(o); } } }
+  return (COIN[k] = vu.size < 40); }
 function options(noeud, viaArete, capArrivee) { const L = [];
   ADJ[noeud].forEach(i => { const e = C.aretes[i]; if (i === viaArete && e.a !== e.b) return; if (INTERDITES[e.t]) return; const P = poly(e, noeud); let t = cap(P) - capArrivee; while (t > Math.PI) t -= 2 * Math.PI; while (t < -Math.PI) t += 2 * Math.PI; L.push({ arete: i, angle: t, nom: e.n, type: e.t }); });
   if (!L.length) { const e = C.aretes[viaArete]; if (e) L.push({ arete: viaArete, angle: Math.PI, nom: e.n, type: e.t, demi: 1 }); }   // cul-de-sac : demi-tour
-  return L.sort((p, q) => Math.abs(p.angle) - Math.abs(q.angle)); }
+  // choix par défaut : le plus droit, mais en évitant les culs-de-sac et les rues déjà prises (sinon on tourne en rond entre deux impasses)
+  const note = (o) => { const e = C.aretes[o.arete], impasse = petitCoin(o.arete, autre(e, noeud)); return Math.abs(o.angle) + (impasse ? 6 : 0) + ((CH && CH.vu && CH.vu[o.arete]) || 0) * 4; };
+  return L.sort((p, q) => note(p) - note(q)); }
 /* ajoute un tronçon au chemin, un point tous les 10 m, sans casser l'espacement */
-function ajouter(i, de) { const e = C.aretes[i], P = poly(e, de); let s = CH.reste;   // reste : distance déjà faite depuis le dernier point du chemin
+function ajouter(i, de) { const e = C.aretes[i], P = poly(e, de); CH.vu[i] = (CH.vu[i] || 0) + 1; let s = CH.reste;   // reste : distance déjà faite depuis le dernier point du chemin
   for (let k = 1; k < P.length; k++) { const a = P[k - 1], b = P[k], l = Math.hypot(b[0] - a[0], b[1] - a[1]); let u = PAS - s;
     while (u <= l) { const f = l ? u / l : 0; CH.x.push(a[0] + (b[0] - a[0]) * f); CH.y.push(a[1] + (b[1] - a[1]) * f); CH.z.push(a[2] + (b[2] - a[2]) * f); CH.a.push(i); u += PAS; }
     s = l - (u - PAS); if (s < 0) s = 0; s = (s % PAS); }
@@ -34,10 +48,10 @@ function prolonger() { let garde = 0; while ((CH.x.length - 1) * PAS - CH.pos < 
     const opt = options(CH.noeud, CH.via, CH.capFin), J = { i: CH.x.length - 1, reste: CH.reste, noeud: CH.noeud, via: CH.via, capFin: CH.capFin, opt, choix: 0 };
     if (opt.length > 1 || opt[0].demi) JS.push(J); const o = opt[0]; ajouter(o.arete, CH.noeud); } }
 /* départ : le nœud le plus proche du point (x, y), sur le tronçon qui part le plus vers (vx, vy) */
-B.demarrer = function (x, y, vx, vy) { let best = -1, bd = 1e18; C.noeuds.forEach((n, i) => { if (!ADJ[i].some(k => !INTERDITES[C.aretes[k].t])) return; const d = (n[0] - x) ** 2 + (n[1] - y) ** 2; if (d < bd) { bd = d; best = i; } });
-  CH = { x: [C.noeuds[best][0]], y: [C.noeuds[best][1]], z: [C.noeuds[best][2]], a: [-1], reste: 0, pos: 0, noeud: best, via: -1, capFin: Math.atan2(vy || 1, vx || 0) }; JS = [];
+B.demarrer = function (x, y, vx, vy) { let best = -1, bd = 1e18; C.noeuds.forEach((n, i) => { if (!B.reseau(i) || !ADJ[i].some(k => !INTERDITES[C.aretes[k].t])) return; const d = (n[0] - x) ** 2 + (n[1] - y) ** 2; if (d < bd) { bd = d; best = i; } });
+  CH = { x: [C.noeuds[best][0]], y: [C.noeuds[best][1]], z: [C.noeuds[best][2]], a: [-1], reste: 0, pos: 0, noeud: best, via: -1, capFin: Math.atan2(vy || 1, vx || 0), vu: {} }; JS = [];
   const opt = options(best, -1, CH.capFin); ajouter(opt[0].arete, best); prolonger(); B.version = (B.version || 0) + 1; return B.profil(); };
-B.profil = function () { return { nom: "Balade libre", pas: PAS, alts: CH.z.slice(), cons: null, trace: { xs: CH.x.slice(), ys: CH.y.slice() }, balade: 1 }; };
+B.profil = function () { return { nom: "Balade libre", pas: PAS, alts: CH.z.slice(), cons: null, trace: { xs: CH.x.slice(), ys: CH.y.slice(), seuil: 2.9 }, balade: 1 }; };   // seuil : seuls les vrais demi-tours (impasse) coupent la route dessinée
 /* à chaque image : position (m) ; renvoie true si le chemin a changé (il faut redonner le profil au moteur) */
 B.avancer = function (pos) { CH.pos = pos; const n0 = CH.x.length; if ((CH.x.length - 1) * PAS - pos < AVANCE - 300) { prolonger(); }
   while (JS.length && JS[0].i * PAS < pos - 200) JS.shift(); return CH.x.length !== n0; };
@@ -115,5 +129,6 @@ B.carte = function (cx, W, H, pos) { if (!CH) return; const k = Math.max(0, Math
     for (let q = 0; q < e.p.length; q += 2) q ? cx.lineTo(X(e.p[q]), Y(e.p[q + 1])) : cx.moveTo(X(e.p[q]), Y(e.p[q + 1])); cx.stroke(); });
   cx.strokeStyle = "#2e6fd8"; cx.lineWidth = 3; cx.beginPath(); for (let i = k; i < Math.min(CH.x.length, k + 60); i++) i === k ? cx.moveTo(X(CH.x[i]), Y(CH.y[i])) : cx.lineTo(X(CH.x[i]), Y(CH.y[i])); cx.stroke();
   cx.fillStyle = "#c0392b"; cx.beginPath(); cx.arc(W / 2, H / 2, 6, 0, 7); cx.fill(); cx.strokeStyle = "#fff"; cx.lineWidth = 2; cx.stroke(); };
+B._dbg = () => ({ a: [...new Set(CH.a)].slice(0, 8).map(i => { const e = C.aretes[i]; return e ? [i, e.t, e.a, e.b, Math.round(e.L), ADJ[e.a].length, ADJ[e.b].length, e.n] : i; }), js: JS.slice(0, 4).map(j => [j.i, j.noeud, j.opt.map(o => [o.arete, Math.round(o.angle * 57), o.demi || 0])]) });
 g.Balade = B;
 })(window);
