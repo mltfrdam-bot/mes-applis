@@ -35,6 +35,9 @@ button:focus-visible{outline:3px solid #b5461c}
 input[type=range]{width:100%;height:32px}
 .ligne{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 #prof{position:fixed;left:6px;bottom:52px;width:min(260px,32vw);height:54px;border-radius:10px;pointer-events:none}
+#choix{position:fixed;left:50%;transform:translateX(-50%);top:132px;padding:8px;display:none;text-align:center;max-width:96%}
+#choix b{display:block;font-size:15px;margin-bottom:6px}#choix button{margin:3px;font-size:17px}
+#osm{position:fixed;right:8px;bottom:186px;font-size:10px;color:#333;background:rgba(255,255,255,.7);padding:0 4px;border-radius:4px;display:none}
 #carte{position:fixed;right:6px;bottom:52px;width:170px;height:130px;border-radius:10px;display:none;pointer-events:none}
 #msg{position:fixed;left:50%;top:40%;transform:translateX(-50%);padding:10px 16px;font-weight:700;display:none;max-width:90%;text-align:center}
 </style>
@@ -46,11 +49,12 @@ input[type=range]{width:100%;height:32px}
 <button id="btnR" class="pan" aria-label="Réglages">⚙️</button><button id="btnP" class="pan" aria-label="Relevé des réglages">📸</button>
 <div id="reg" class="pan"></div>
 <div id="msg" class="pan"></div>
-<canvas id="carte" width="170" height="130"></canvas><canvas id="prof" width="340" height="70"></canvas>
+<canvas id="carte" width="170" height="130"></canvas><div id="choix" class="pan"></div><div id="osm">© OpenStreetMap · Copernicus</div><canvas id="prof" width="340" height="70"></canvas>
 <input id="fic" type="file" accept=".gpx,.fit,application/gpx+xml,application/octet-stream" hidden>
 <script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 <script src="parcours.js"></script>
 <script src="route3d.js"></script>
+<script src="balade.js"></script>
 <script>
 {
 /* ===== Atelier 3D : banc d'essai du moteur de route (route3d.js), avec un vélo virtuel en JavaScript =====
@@ -70,10 +74,25 @@ const V = { pos: 0, t: 0, vit: 15, impose: null, mult: 1, pause: false, dits: {}
 /* 👻 fantôme du fichier (ta vraie sortie) : distance au temps t (s) depuis le départ */
 function fantPos() { const F = PB && PB.fant; if (!F || !RG.fant) return null; const x = V.t / F.pas, i = Math.floor(x); if (i >= F.d.length - 1) return F.d[F.d.length - 1]; return F.d[i] + (F.d[i + 1] - F.d[i]) * (x - i); }
 const M = R3.creer($("#c"), THREE);
-function appliquerProfil() { if (!PB) return; R3.profil(M, N.parcoursLisser(PB.alts, PB.pas, RG.lissage), PB.pas, PB.cons, PB.trace); carteFond(); }
-function chargerParcours(p) { PB = p; V.pos = 0; V.t = 0; V.vit = 15; V.dits = {}; appliquerProfil(); construireReglages(); msg("🗺️ " + p.nom + " : " + km((p.alts.length - 1) * p.pas) + (p.trace ? " · 🌀 virages" : " · route droite") + (p.cons && p.cons.length ? " · 🚦 " + p.cons.length + " panneaux" : "") + (p.fant ? " · 👻 fantôme" : ""), 2500); }
-const FICHIERS = [["sainte-suzanne.json", "Sainte-Suzanne"], ["parcours-doux.json", "Test doux"]];
-function ouvrir(f) { fetch(f).then(r => r.json()).then(chargerParcours).catch(() => msg("Le parcours n'a pas pu être chargé.", 2500)); }
+function appliquerProfil() { if (!PB) return; R3.profil(M, N.parcoursLisser(PB.alts, PB.pas, RG.lissage), PB.pas, PB.cons, PB.trace); carteFond(); if (PB.balade) CA.style.display = "block"; }
+function chargerParcours(p) { PB = p; M.extras = p.balade ? Balade.extras : null; M.sol = p.balade ? Balade.sol : null; $("#osm").style.display = p.balade ? "block" : "none"; dejaDit = null; V.pos = 0; V.t = 0; V.vit = 15; V.dits = {}; appliquerProfil(); construireReglages(); msg("🗺️ " + p.nom + " : " + km((p.alts.length - 1) * p.pas) + (p.trace ? " · 🌀 virages" : " · route droite") + (p.cons && p.cons.length ? " · 🚦 " + p.cons.length + " panneaux" : "") + (p.fant ? " · 👻 fantôme" : ""), 2500); }
+const FICHIERS = [["carte.json", "🗺️ Balade libre"], ["sainte-suzanne.json", "Sainte-Suzanne"], ["parcours-doux.json", "Test doux"]];
+let CARTE = null;
+function ouvrir(f) { if (f === "carte.json") { balade(); return; } fetch(f).then(r => r.json()).then(chargerParcours).catch(() => msg("Le parcours n'a pas pu être chargé.", 2500)); }
+/* 🗺️ balade libre sur la carte de Sainte-Suzanne */
+function balade() { const go = () => { const d = CARTE.depart || [0, 0, 0, 1]; chargerParcours(Balade.demarrer(d[0], d[1], d[2], d[3])); };
+  if (CARTE) { go(); return; } $("#bas").textContent = "Chargement de la carte (3 Mo)…";
+  fetch("carte.json").then(r => r.json()).then(c => { CARTE = c; Balade.charger(c); go(); }).catch(() => msg("La carte n'a pas pu être chargée.", 3000)); }
+let dejaDit = null;
+function choixMaj() { const el = $("#choix"); if (!PB || !PB.balade) { el.style.display = "none"; return; } const P = Balade.prochaine(V.pos, 220);
+  if (!P) { el.style.display = "none"; return; } const J = P.j;
+  if (dejaDit !== J && P.dans < 140) { dejaDit = J; parler("Intersection dans " + (Math.round(P.dans / 10) * 10) + " mètres : " + J.opt.map(o => Balade.sens(o).replace(/^[^ ]+ /, "")).join(", ") + "."); }
+  const cle = J.i + ":" + J.choix; if (el.dataset.cle !== cle) { el.dataset.cle = cle; el._J = J;
+    el.innerHTML = '<b>Intersection dans <span id="chD"></span></b>' + J.opt.map((o, k) => '<button data-o="' + k + '" class="' + (k === J.choix ? "on" : "") + '">' + esc(Balade.sens(o)) + (o.nom ? "<br><small>" + esc(o.nom) + "</small>" : "") + "</button>").join(""); }
+  $("#chD").textContent = km(P.dans); el.style.display = "block"; }
+$("#choix").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; const J = $("#choix")._J, P = Balade.prochaine(V.pos, 400);
+  if (!J || !P || P.j !== J || P.dans < 12) { msg("Trop tard pour cette intersection.", 1500); return; }
+  if (Balade.choisir(J, Number(b.dataset.o))) { PB = Balade.profil(); appliquerProfil(); choixMaj(); } });
 ouvrir(FICHIERS[0][0]);
 /* 🗺️ petite carte du tracé (coin en bas à droite) */
 const CA = $("#carte"), cx = CA.getContext("2d"); let CF = null;
@@ -88,7 +107,7 @@ function profilDessin(p, fp) { if (!PB) return; const a = N.parcoursLisser(PB.al
   for (let i = 1; i < n; i++) { const pe = (a[i] - a[i - 1]) / PB.pas * 100; px.strokeStyle = R3.couleurPente(pe); px.lineWidth = 3; px.beginPath(); px.moveTo(X(i - 1), Y(a[i - 1])); px.lineTo(X(i), Y(a[i])); px.stroke(); }
   const pt = (d, c) => { const i = at(d), j = Math.floor(i), v = a[j] + ((a[Math.min(n - 1, j + 1)] || a[j]) - a[j]) * (i - j); px.fillStyle = c; px.beginPath(); px.arc(X(i), Y(v), 5, 0, 7); px.fill(); px.strokeStyle = "#fff"; px.lineWidth = 2; px.stroke(); };
   if (fp != null) pt(fp, "#2e6fd8"); pt(p, "#c0392b"); px.fillStyle = "#333"; px.font = "bold 11px sans-serif"; px.fillText(Math.round(ma - mi) + " m de dénivelé", 10, 13); }
-function carte(p, fp) { profilDessin(p, fp); if (!CF) return; const { xs } = PB.trace, n = xs.length, W = CA.width, H = CA.height, at = (d) => CF.f(Math.max(0, Math.min(n - 1, Math.round(d / PB.pas))));
+function carte(p, fp) { if (PB && PB.balade) { PR.style.display = "none"; Balade.carte(cx, CA.width, CA.height, p); return; } PR.style.display = "block"; profilDessin(p, fp); if (!CF) return; const { xs } = PB.trace, n = xs.length, W = CA.width, H = CA.height, at = (d) => CF.f(Math.max(0, Math.min(n - 1, Math.round(d / PB.pas))));
   cx.clearRect(0, 0, W, H); cx.fillStyle = "rgba(255,255,255,.85)"; cx.fillRect(0, 0, W, H); cx.lineWidth = 3; cx.strokeStyle = "#5b5f66"; cx.beginPath(); for (let i = 0; i < n; i++) { const [a, b] = CF.f(i); i ? cx.lineTo(a, b) : cx.moveTo(a, b); } cx.stroke();
   const pt = (d, c) => { const [a, b] = at(d); cx.fillStyle = c; cx.beginPath(); cx.arc(a, b, 6, 0, 7); cx.fill(); cx.strokeStyle = "#fff"; cx.lineWidth = 2; cx.stroke(); };
   if (fp != null) pt(fp, "#2e6fd8"); pt(p, "#c0392b"); }
@@ -135,13 +154,15 @@ let avant = performance.now();
 function taille() { R3.taille(M, innerWidth, innerHeight); } addEventListener("resize", taille); taille();
 R3.regler(M, RG);
 function boucle(now) { requestAnimationFrame(boucle); const dtv = Math.max(0, (now - avant) / 1000), dt = Math.min(0.1, dtv); avant = now; compter(now, dtv); if (!PB) return;
-  avancer(dt); noter(now); const fp = fantPos(), ms = R3.image(M, V.pos, fp); if (ms) D.recons.push(Math.round(ms));
-  if (!boucle.n || now - boucle.n > 250) { boucle.n = now; hud(); carte(V.pos, fp); } }
+  avancer(dt); noter(now); if (PB.balade && Balade.avancer(V.pos)) { PB = Balade.profil(); appliquerProfil(); }
+  const fp = fantPos(), ms = R3.image(M, V.pos, fp); if (ms) D.recons.push(Math.round(ms));
+  if (!boucle.n || now - boucle.n > 250) { boucle.n = now; hud(); carte(V.pos, fp); choixMaj(); } }
 requestAnimationFrame(boucle);
 function hud() { const p = R3.pente(M, V.pos), bloc = (v, u, c) => '<div class="pan"><b' + (c ? ' style="color:' + c + '"' : "") + ">" + v + "</b><small>" + u + "</small></div>";
   $("#haut").innerHTML = bloc(nb(V.vit, 1), "km/h" + (V.impose != null ? " · imposée" : "") + (V.mult > 1 ? " · ×" + V.mult : "")) + bloc(nb(p, 1) + " %", "pente", R3.couleurPente(p)) + bloc(km(V.pos), "parcourus") + bloc("×" + nb(RG.sens, 1), "sensation");
   const pro = (PB.cons || []).find(([d]) => d >= V.pos - 5), fp = fantPos();
   if (fp != null) { const e = V.pos - fp; $("#haut").innerHTML += bloc((e >= 0 ? "+" : "−") + km(Math.abs(e)), "👻 écart", e >= 0 ? "#3a9d4a" : "#c0392b"); }
+  if (PB.balade) { $("#bas").innerHTML = "🗺️ " + esc(Balade.nomIci(V.pos)) + " · " + km(V.pos) + " parcourus"; return; }
   $("#bas").innerHTML = (V.pos >= total() ? "Arrivée 🏁" : V.pause ? "⏸ En pause" : "Reste " + km(total() - V.pos)) + (pro ? ' · <b style="color:#d0021b">🚦 ' + esc(pro[1]) + " dans " + km(Math.max(0, pro[0] - V.pos)) + "</b>" : ""); }
 
 // réglages
@@ -161,7 +182,7 @@ function construireReglages() { const t = total();
     '<div class="l"><div class="t">Temps</div><div class="ctl"><button data-t="pause">' + (V.pause ? "▶" : "⏸") + '</button>' + [1, 2, 4].map(x => '<button data-t="' + x + '" class="' + (V.mult === x ? "on" : "") + '">×' + x + "</button>").join("") + '</div></div>' +
     '<div class="l"><div class="t">Parcours</div><div class="ctl">' + FICHIERS.map(([f, n]) => '<button data-f="' + f + '" class="' + (PB && PB.nom.startsWith(n) ? "on" : "") + '">' + n + "</button>").join("") + '</div></div>' +
     (PB && PB.fant ? '<div class="l"><div class="t">👻 Fantôme<small>ta vraie sortie, à sa vitesse</small></div><div class="ctl"><button data-x="fant" class="' + (RG.fant ? "on" : "") + '">' + (RG.fant ? "Oui" : "Non") + "</button></div></div>" : "") +
-    '<div class="l" style="grid-template-columns:1fr"><div class="t">Aller à <b id="vA">' + km(V.pos) + '</b></div><input id="aller" type="range" min="0" max="' + Math.round(t) + '" step="10" value="' + Math.round(V.pos) + '"></div>' +
+    (PB && PB.balade ? "" : '<div class="l" style="grid-template-columns:1fr"><div class="t">Aller à <b id="vA">' + km(V.pos) + '</b></div><input id="aller" type="range" min="0" max="' + Math.round(t) + '" step="10" value="' + Math.round(V.pos) + '"></div>') +
     '<h2 style="margin-top:14px">🎨 Image</h2>' +
     LIGNES.map(([k, nom, aide, pas, d, u]) => '<div class="l"><div class="t">' + nom + "<small>" + aide + '</small></div><div class="ctl"><button data-r="' + k + '" data-s="-' + pas + '">−</button><span class="v">' + (u === "×" ? "×" + nb(RG[k], d) : nb(RG[k], d) + u) + '</span><button data-r="' + k + '" data-s="' + pas + '">+</button></div></div>').join("") +
     '<div class="l"><div class="t">Voix des panneaux</div><div class="ctl"><button data-x="voix" class="' + (RG.voix ? "on" : "") + '">' + (RG.voix ? "Oui" : "Non") + '</button></div></div>' +

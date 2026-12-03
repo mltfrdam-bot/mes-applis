@@ -65,9 +65,10 @@ R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe)
     for (let r = 0; r < nl - 1; r++) for (let i = 0; i < xs.length - 1; i++) { const p = r * xs.length + i, q = p + xs.length; idx.push(p, q, p + 1, p + 1, q, q + 1); }
     const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals();
     return new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide })); };
-  const colline = (x, d) => Math.abs(x) < 20 ? 0 : (Math.abs(x) - 20) / 60 * (4 + 5 * Math.sin(d / 170 + (x > 0 ? 1.3 : 4.1)) + 3 * Math.sin(d / 61));
+  const colline = (x, d) => m.sol || Math.abs(x) < 20 ? 0 : (Math.abs(x) - 20) / 60 * (4 + 5 * Math.sin(d / 170 + (x > 0 ? 1.3 : 4.1)) + 3 * Math.sin(d / 61));
   const larg = m.prof && m.prof.xs ? [-45, -25, -12, -6, -2.6, 2.6, 6, 12, 25, 45] : [-90, -45, -20, -8, -2.6, 2.6, 8, 20, 45, 90];
-  G.add(ruban(larg, (x, d) => y(d) - 0.08 + colline(x, d), ["#6f9a4c", "#78a552", "#7fae58", "#86b55c", "#8cbc60", "#8cbc60", "#86b55c", "#7fae58", "#78a552", "#6f9a4c"]));
+  if (m.sol) try { m.sol(m, G, T, { de, a, y }); } catch (e) { console.error(e); }   // sol fourni (balade libre : suit le relief des routes, sans plis aux virages)
+  else G.add(ruban(larg, (x, d) => y(d) - 0.08 + colline(x, d), ["#6f9a4c", "#78a552", "#7fae58", "#86b55c", "#8cbc60", "#8cbc60", "#86b55c", "#7fae58", "#78a552", "#6f9a4c"]));
   if (dt != null && dt < a + 1) { const c = W(dt, 0), aire = new T.Mesh(new T.CircleGeometry(6, 32), new T.MeshLambertMaterial({ color: "#5b5f66" })); aire.rotation.x = -Math.PI / 2; aire.position.set(c[0], y(dt) + 0.005, c[1]); G.add(aire); }
   G.add(ruban([-2.6, -2.2], (x, d) => y(d) - 0.03, ["#b8a27a"])); G.add(ruban([2.2, 2.6], (x, d) => y(d) - 0.03, ["#b8a27a"]));
   G.add(ruban([-2.2, 2.2], (x, d) => y(d), ["#5b5f66"]));
@@ -86,7 +87,10 @@ R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe)
     const w = W(d, 3.4); p.position.set(w[0], y(d) + 2.8, w[1]); face(p, d); G.add(p); const mt = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 2.8, 8), new T.MeshLambertMaterial({ color: "#8a8a8a" })); mt.position.set(w[0], y(d) + 1.4, w[1]); G.add(mt); });
   const arbres = [], prob = m.regl.arbres / 100; for (let s = Math.floor(de / 7); s * 7 < a; s++) [-1, 1].forEach(c => { if (hasard(s * 2 + (c > 0 ? 1 : 0)) >= prob) return; const x = c * (5.5 + hasard(s * 3 + c) * (m.prof && m.prof.xs ? 30 : 45)), d = s * 7 + hasard(s * 5 + c) * 6; arbres.push([x, d, 0.7 + hasard(s * 7 + c) * 0.9]); });
   const tronc = new T.InstancedMesh(new T.CylinderGeometry(0.15, 0.2, 1.6, 6), new T.MeshLambertMaterial({ color: "#7a5532" }), arbres.length), cime = new T.InstancedMesh(new T.ConeGeometry(1.4, 4, 7), new T.MeshLambertMaterial({ color: "#3f7d3a" }), arbres.length), q = new T.Quaternion(), v = new T.Vector3();
+  if (m.extras) try { m.extras(m, G, T, { de, a, y }); } catch (e) { console.error(e); }   // décor venu d'ailleurs (balade libre : bâtiments, intersections, stops…)
   arbres.forEach(([x, d, k], i) => { const yy = y(d) + colline(x, d) - 0.08, w = W(d, x); m4.compose(v.set(w[0], yy + 0.8 * k, w[1]), q, new T.Vector3(k, k, k)); tronc.setMatrixAt(i, m4); m4.compose(v.set(w[0], yy + 3.6 * k, w[1]), q, new T.Vector3(k, k, k)); cime.setMatrixAt(i, m4); }); G.add(tronc, cime); };
+/* point du plan (x est, y nord, z altitude, en m) → monde ; « avecSens » : position étirée par la sensation (les tailles, elles, ne le sont pas) */
+R3.versMonde = function (m, x, yN, z) { const E = m.regl.sens, o = m.orig || [0, 0]; return [(x - o[0]) * E, (z - m.ref) * E * m.regl.relief, -(yN - o[1]) * E]; };
 /* direction de la route (vecteur unitaire x, z du monde) à la distance d */
 R3.direction = function (m, d) { const h = 4, a = plan(m, d - h), b = plan(m, d + h), dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1; return [dx / l, -dy / l]; };
 /* point du monde (x, z) à la distance d, décalé de « off » m à droite de la route */
