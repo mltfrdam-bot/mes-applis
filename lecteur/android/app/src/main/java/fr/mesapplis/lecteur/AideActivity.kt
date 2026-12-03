@@ -131,9 +131,27 @@ class AideActivity : Activity() {
         titre("📦 Pack de playlist (clé USB)")
         texte(
             "Pour donner une playlist à quelqu'un sans le reste de ta musique :\n" +
-                "• Ouvre la playlist, touche « 📦 Pack clé USB », branche la clé et choisis-la. Un dossier au nom de la playlist y est créé, avec les chansons, les paroles et l'ordre.\n" +
-                "• Chez l'autre personne (avec le Lecteur) : onglet Playlists → « 📥 Importer un pack », puis choisir le dossier du pack sur la clé. Les chansons vont dans Music, la playlist est recréée.\n" +
-                "• Sans le Lecteur : les chansons du dossier se lisent avec n'importe quel lecteur, un autoradio ou un PC."
+                "• Ouvre la playlist, touche « 📦 Pack clé USB », choisis :\n" +
+                "   📁 Dossier : se lit aussi sur un autoradio, une télé ou un PC ;\n" +
+                "   🗜 Fichier zip : un seul fichier, plus rapide et plus fiable à copier (coupé en parties de moins de 4 Go si besoin).\n" +
+                "• Branche la clé, touche « Choisir la clé ». La copie continue en arrière-plan, même écran éteint (notification). Chaque fichier est vérifié.\n" +
+                "• Clé débranchée ou pleine : touche « 🔁 Reprendre » (fenêtre ou notification). Ce qui est déjà copié et vérifié n'est pas recopié.\n" +
+                "• Chez l'autre personne (avec le Lecteur) : onglet Playlists → « 📥 Importer un pack » → 📁 Dossier ou 🗜 Fichier zip. Les chansons vont dans Music, la playlist est recréée.\n" +
+                "• Sans le Lecteur : les chansons se lisent avec n'importe quel lecteur (un zip s'ouvre avec « Mes fichiers » → Extraire)."
+        )
+
+        titre("📁 Playlist par dossier")
+        texte(
+            "• Dans un dossier (onglet Dossiers) : « 📃 Tout ajouter à une playlist ».\n" +
+                "• Dans une playlist, « ➕ Ajouter des titres » puis « 📁 Ajouter des dossiers entiers » : coche les dossiers, touche « Ajouter »."
+        )
+
+        titre("▶ À la suite, sans playlist")
+        texte(
+            "• Sous la pochette de l'écran de lecture : ★ Favoris, 🔥 Plus écoutées, 🆕 Récentes. Un appui sur une petite pochette la met à la suite.\n" +
+                "• Les titres choisis se rangent dans l'ordre où tu les as touchés (même avec ⋮ → « ▶ Lire ensuite »). « Annuler » en bas si tu t'es trompé.\n" +
+                "• Toucher l'onglet déjà choisi cache ou montre les petites pochettes.\n" +
+                "• Ça te plaît ? File d'attente → « 💾 Enregistrer en playlist »."
         )
 
         titre("🗑 Supprimer des titres")

@@ -7,7 +7,11 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.View
+import android.widget.CheckBox
+import android.widget.LinearLayout
 import android.widget.PopupMenu
+import android.widget.RadioButton
+import android.widget.RadioGroup
 import android.widget.TextView
 import android.widget.Toast
 import androidx.media3.common.Player
@@ -88,6 +92,11 @@ class ListeActivity : Activity() {
         btnValider.setOnClickListener { validerChoix() }
         findViewById<View>(R.id.btnMenuListe).setOnClickListener { menuPlaylist(it) }
         findViewById<View>(R.id.btnPack).setOnClickListener { proposerPack() }
+        findViewById<View>(R.id.btnVersPlaylist).setOnClickListener {
+            val l = source.filter { it.id >= 0 }
+            if (l.isNotEmpty()) Actions.choisirPlaylist(this, l, nomPropose = titre.text.toString())
+        }
+        findViewById<View>(R.id.btnDossiers).setOnClickListener { choisirDossiers() }
         findViewById<View>(R.id.btnChoisir).setOnClickListener {
             if (adaptateur.pistes.isEmpty()) return@setOnClickListener
             SelectionActivity.ouvrir(this, if (type == "playlist") "Playlist" else "Dossier", adaptateur.pistes.toList(), if (type == "playlist") cle else null)
@@ -101,9 +110,14 @@ class ListeActivity : Activity() {
                 findViewById<View>(R.id.btnChoisir).visibility = View.VISIBLE
                 findViewById<View>(R.id.btnMenuListe).visibility = View.VISIBLE
             }
-            "dossier" -> findViewById<View>(R.id.btnChoisir).visibility = View.VISIBLE
+            "dossier" -> {
+                findViewById<View>(R.id.btnChoisir).visibility = View.VISIBLE
+                findViewById<View>(R.id.btnVersPlaylist).visibility = View.VISIBLE
+            }
             "choix" -> {
-                findViewById<View>(R.id.zoneActions).visibility = View.GONE
+                findViewById<View>(R.id.btnToutLire).visibility = View.GONE
+                findViewById<View>(R.id.btnAleatoire).visibility = View.GONE
+                findViewById<View>(R.id.btnDossiers).visibility = View.VISIBLE
                 btnValider.visibility = View.VISIBLE
                 adaptateur.mode = Mode.CHOIX
                 majValider()
@@ -113,6 +127,8 @@ class ListeActivity : Activity() {
                 recherche.champ.visibility = View.GONE
                 (recherche.champ.parent as? View)?.visibility = View.GONE
                 adaptateur.mode = Mode.EDITION
+                btnValider.visibility = View.VISIBLE
+                btnValider.text = "💾 Enregistrer en playlist"
             }
         }
     }
@@ -126,6 +142,12 @@ class ListeActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (type != "file") charger()
+        Copie.suivre(this)
+    }
+
+    override fun onPause() {
+        Copie.cacher()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -151,9 +173,7 @@ class ListeActivity : Activity() {
         val base = Base.de(this)
         when (type) {
             "dossier" -> {
-                val l = Bibliotheque.derniere.filter { it.dossier == cle }
-                val numerotes = l.count { it.nom.firstOrNull()?.isDigit() == true } > l.size / 2
-                source = if (numerotes) l.sortedBy { it.nom.lowercase() } else l.sortedWith(compareBy<Piste> { it.ajoute }.thenBy { it.nom })
+                source = trierDossier(Bibliotheque.derniere.filter { it.dossier == cle })
                 titre.text = cle.trimEnd('/').substringAfterLast('/')
                 sousTitre.text = resume(source) + " · " + cle.trimEnd('/')
             }
@@ -214,45 +234,89 @@ class ListeActivity : Activity() {
     // ----- 📦 Pack pour clé USB -----
 
     private fun proposerPack() {
-        val p = Base.de(this).playlist(cle) ?: return
+        val base = Base.de(this)
+        val p = base.playlist(cle) ?: return
         val presentes = source.filter { it.id >= 0 }
         if (presentes.isEmpty()) { Toast.makeText(this, "Aucune chanson de cette playlist n'est sur le téléphone", Toast.LENGTH_SHORT).show(); return }
+        if (CopieService.enCours) { Copie.suivre(this); return }
         val taille = presentes.sumOf { it.taille }
+        val mo = { o: Long -> String.format("%.0f", o / 1048576.0) }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val rDossier = RadioButton(this).apply { id = View.generateViewId(); text = "📁 Dossier — se lit aussi sur un autoradio, une télé, un PC" }
+        val rZip = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "🗜 Un seul fichier zip — plus rapide et plus fiable à copier" + (if (taille > Pack.PARTIE_MAX) " (coupé en parties de moins de 4 Go)" else "")
+        }
+        val groupe = RadioGroup(this).apply { addView(rDossier); addView(rZip) }
+        groupe.check(if (base.lire("pack_zip") == "1") rZip.id else rDossier.id)
+        val avecLecteur = CheckBox(this).apply {
+            text = "Ajouter le Lecteur (${mo(java.io.File(applicationInfo.sourceDir).length())} Mo) et un mode d'emploi, pour l'installer sur un autre téléphone"
+            isChecked = base.lire("pack_lecteur") == "1"
+        }
+        val vue = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(TextView(context).apply { text = "${presentes.size} chanson(s) avec leurs paroles, environ ${mo(taille)} Mo."; textSize = 14f })
+            addView(groupe)
+            addView(avecLecteur)
+            addView(TextView(context).apply {
+                textSize = 12f
+                setTextColor(getColor(R.color.gris))
+                setPadding(0, pad / 2, 0, 0)
+                text = "Branche la clé USB, touche « Choisir la clé », ouvre-la et touche « Utiliser ce dossier ». La copie continue en arrière-plan ; chaque fichier est vérifié ; ce qui est déjà sur la clé n'est pas recopié."
+            })
+        }
         AlertDialog.Builder(this)
             .setTitle("📦 Pack « ${p.nom} »")
-            .setMessage(
-                "${presentes.size} chanson(s) avec leurs paroles, environ ${String.format("%.0f", taille / 1048576.0)} Mo.\n\n" +
-                    "« Playlist + Lecteur » ajoute aussi l'appli à jour (environ ${String.format("%.0f", java.io.File(applicationInfo.sourceDir).length() / 1048576.0)} Mo) et un mode d'emploi, pour l'installer sur un autre téléphone.\n\n" +
-                    "Branche la clé USB, choisis le type de pack, puis la clé, et touche « Utiliser ce dossier ». " +
-                    "Un dossier « ${Pack.nomSain(p.nom)} » y sera créé (les chansons déjà dessus ne sont pas recopiées)."
-            )
-            .setPositiveButton("Playlist + Lecteur") { _, _ -> choisirCle(true) }
-            .setNeutralButton("Playlist seule") { _, _ -> choisirCle(false) }
+            .setView(android.widget.ScrollView(this).apply { addView(vue) })
+            .setPositiveButton("Choisir la clé") { _, _ ->
+                packZip = groupe.checkedRadioButtonId == rZip.id
+                packAvecLecteur = avecLecteur.isChecked
+                base.ecrire("pack_zip", if (packZip) "1" else "0")
+                base.ecrire("pack_lecteur", if (packAvecLecteur) "1" else "0")
+                try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PACK) }
+                catch (e: Exception) { Toast.makeText(this, "Sélecteur de dossier introuvable", Toast.LENGTH_SHORT).show() }
+            }
             .setNegativeButton("Annuler", null)
             .show()
     }
 
     private var packAvecLecteur = false
-
-    private fun choisirCle(avecLecteur: Boolean) {
-        packAvecLecteur = avecLecteur
-        try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PACK) }
-        catch (e: Exception) { Toast.makeText(this, "Sélecteur de dossier introuvable", Toast.LENGTH_SHORT).show() }
-    }
+    private var packZip = false
 
     @Deprecated("Activity")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         val arbre = data?.data
         if (requestCode != PACK || resultCode != RESULT_OK || arbre == null) return
-        val p = Base.de(this).playlist(cle) ?: return
-        val pistes = source
-        val (fenetre, avance) = Pack.attente(this, "📦 Copie sur la clé…")
-        val ctx = applicationContext
-        Thread {
-            val r = Pack.exporter(ctx, p.nom, pistes, arbre, avance, packAvecLecteur)
-            principal.post { fenetre.dismiss(); Pack.montrerRapport(this, "Pack « ${p.nom} »", r) }
-        }.start()
+        if (!CopieService.lancer(this, DemandeCopie("export", cle, arbre.toString(), packZip, packAvecLecteur)))
+            Toast.makeText(this, "Une copie est déjà en cours", Toast.LENGTH_SHORT).show()
+        Copie.suivre(this)
+    }
+
+    // ----- 📁 Dossiers entiers -----
+
+    private fun choisirDossiers() {
+        val base = Base.de(this)
+        val deja = base.elements(cle).map { it.empreinte }.toHashSet()
+        val dossiers = GroupesAdaptateur.dossiers(Bibliotheque.derniere)
+        if (dossiers.isEmpty()) return
+        val coches = BooleanArray(dossiers.size)
+        AlertDialog.Builder(this)
+            .setTitle("📁 Coche les dossiers à ajouter")
+            .setMultiChoiceItems(dossiers.map { "${it.titre}  (${it.detail.substringBefore(" ·")})" }.toTypedArray(), coches) { _, i, c -> coches[i] = c }
+            .setPositiveButton("Ajouter") { _, _ ->
+                val choisis = dossiers.filterIndexed { i, _ -> coches[i] }.map { it.cle }
+                if (choisis.isEmpty()) return@setPositiveButton
+                val l = choisis.flatMap { d -> trierDossier(Bibliotheque.derniere.filter { it.dossier == d }) }
+                    .filter { it.empreinte == null || it.empreinte !in deja }
+                l.forEach { Actions.empreinte(this, it) }
+                val n = base.ajouter(cle, l)
+                Toast.makeText(this, "✅ $n titre${if (n > 1) "s" else ""} ajouté${if (n > 1) "s" else ""} (${choisis.size} dossier${if (choisis.size > 1) "s" else ""})", Toast.LENGTH_SHORT).show()
+                finish()
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 
     private fun menuPlaylist(ancre: View) {
@@ -288,6 +352,7 @@ class ListeActivity : Activity() {
     }
 
     private fun validerChoix() {
+        if (type == "file") { enregistrerFile(); return }
         if (adaptateur.choisis.isEmpty()) return
         val parId = source.associateBy { it.id }
         val choisies = adaptateur.choisis.mapNotNull { parId[it] }
@@ -295,6 +360,15 @@ class ListeActivity : Activity() {
         val n = Base.de(this).ajouter(cle, choisies)
         Toast.makeText(this, "✅ $n titre${if (n > 1) "s" else ""} ajouté${if (n > 1) "s" else ""}", Toast.LENGTH_SHORT).show()
         finish()
+    }
+
+    /** 💾 La file d'attente devient une playlist (nouvelle ou existante). */
+    private fun enregistrerFile() {
+        val parUri = (Bibliotheque.derniere + Bibliotheque.videos).associateBy { it.uri.toString() }
+        val l = source.map { parUri[it.uri.toString()] ?: it }.distinctBy { it.uri.toString() }
+        if (l.isEmpty()) return
+        val nom = "Ma sélection du " + java.text.SimpleDateFormat("dd/MM", java.util.Locale.FRANCE).format(java.util.Date())
+        Actions.choisirPlaylist(this, l, nomPropose = nom)
     }
 
     // ----- Clics -----
@@ -383,5 +457,11 @@ class ListeActivity : Activity() {
 
     companion object {
         const val PACK = 41
+
+        /** Ordre d'un dossier : par numéro si les fichiers sont numérotés, sinon par date d'ajout. */
+        fun trierDossier(l: List<Piste>): List<Piste> {
+            val numerotes = l.count { it.nom.firstOrNull()?.isDigit() == true } > l.size / 2
+            return if (numerotes) l.sortedBy { it.nom.lowercase() } else l.sortedWith(compareBy<Piste> { it.ajoute }.thenBy { it.nom })
+        }
     }
 }

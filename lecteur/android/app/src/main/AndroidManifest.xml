@@ -11,6 +11,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Copie des packs (clé USB) en arrière-plan, écran éteint -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <!-- Sortir l'appli de l'optimisation de batterie Samsung en un appui -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Internet : uniquement pour télécharger une fois le pack de traduction 🌐 (choix A du 21/11/2026) -->
@@ -92,6 +94,12 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- 📦 Copie des packs en arrière-plan (notification avec la progression) -->
+        <service
+            android:name=".CopieService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <!-- Bouton Lecture du casque ou de l'autoradio : reprend la musique même si l'appli était fermée -->
         <receiver

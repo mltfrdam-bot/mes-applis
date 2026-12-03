@@ -33,6 +33,8 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.palette.graphics.Palette
 import com.google.common.util.concurrent.ListenableFuture
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import java.util.concurrent.Executors
 
 /** Écran « Lecture en cours » : grande pochette, couleurs reprises de la pochette, paroles en karaoké. */
@@ -91,12 +93,13 @@ class LectureActivity : Activity() {
         btnFavori = findViewById(R.id.btnFavori)
         icoMinuterie = findViewById(R.id.icoMinuterie)
         texteMinuterie = findViewById(R.id.texteMinuterie)
-        btnFavori.setOnClickListener { pisteEnCours()?.let { p -> Actions.basculerFavori(this, p); majFavori(p.favori) } }
+        btnFavori.setOnClickListener { pisteEnCours()?.let { p -> Actions.basculerFavori(this, p); majFavori(p.favori); if (ongletSug == 0) chargerSuggestions() } }
         findViewById<View>(R.id.btnPlaylist).setOnClickListener { pisteEnCours()?.let { p -> Actions.choisirPlaylist(this, listOf(p)) } }
         findViewById<View>(R.id.btnFile).setOnClickListener {
             startActivity(Intent(this, ListeActivity::class.java).putExtra("type", "file"))
         }
         findViewById<View>(R.id.btnMinuterie).setOnClickListener { choisirMinuterie() }
+        preparerSuggestions()
 
         val rayon = 18 * resources.displayMetrics.density
         pochette.outlineProvider = object : ViewOutlineProvider() {
@@ -188,6 +191,7 @@ class LectureActivity : Activity() {
         dernierGeste = System.currentTimeMillis()
         principal.postDelayed(veille, 15_000)
         LectureService.enchaineur?.let { findViewById<TextView>(R.id.btnEnchainement).text = it.nom() }
+        chargerSuggestions()
         val ctx = applicationContext
         travail.execute { Traduction.init(ctx); principal.post { majTout() } }
     }
@@ -415,9 +419,14 @@ class LectureActivity : Activity() {
         }
     }
 
+    private var pochetteGrande = true
+
     private fun taillePochette(grande: Boolean) {
+        pochetteGrande = grande
         val m = resources.displayMetrics
-        val cote = if (grande) minOf(m.widthPixels * 0.82f, m.heightPixels * 0.42f) else minOf(m.widthPixels * 0.5f, m.heightPixels * 0.24f)
+        val bande = !sugCachee
+        val cote = if (grande) minOf(m.widthPixels * 0.82f, m.heightPixels * (if (bande) 0.32f else 0.42f))
+            else minOf(m.widthPixels * 0.5f, m.heightPixels * (if (bande) 0.18f else 0.24f))
         val lp = pochette.layoutParams
         if (lp.width != cote.toInt()) {
             lp.width = cote.toInt()
@@ -467,6 +476,75 @@ class LectureActivity : Activity() {
     }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    // ----- Petites pochettes : ★ Favoris · 🔥 Plus écoutées · 🆕 Récentes -----
+
+    private var ongletSug = 0
+    private var sugCachee = false
+    private lateinit var adSug: SuggestionsAdaptateur
+    private lateinit var ongletsSug: List<TextView>
+
+    private fun preparerSuggestions() {
+        val base = Base.de(this)
+        ongletSug = base.lire("sug_onglet")?.toIntOrNull()?.coerceIn(0, 2) ?: 0
+        sugCachee = base.lire("sug_cachee") == "1"
+        adSug = SuggestionsAdaptateur { p ->
+            if (Actions.ajouterFile(this, ctrl, p, ensuite = true) > 0) adSug.notifyDataSetChanged()
+        }
+        findViewById<RecyclerView>(R.id.listeSuggestions).apply {
+            layoutManager = LinearLayoutManager(this@LectureActivity, LinearLayoutManager.HORIZONTAL, false)
+            adapter = adSug
+        }
+        ongletsSug = listOf(R.id.sugFavoris, R.id.sugEcoutes, R.id.sugRecentes).map { findViewById(it) }
+        ongletsSug.forEachIndexed { i, v ->
+            v.setOnClickListener {
+                // Toucher l'onglet déjà choisi : cache ou montre les pochettes
+                if (i == ongletSug) sugCachee = !sugCachee else { ongletSug = i; sugCachee = false }
+                base.ecrire("sug_onglet", ongletSug.toString())
+                base.ecrire("sug_cachee", if (sugCachee) "1" else "0")
+                chargerSuggestions()
+                findViewById<RecyclerView>(R.id.listeSuggestions).scrollToPosition(0)
+            }
+        }
+    }
+
+    private fun chargerSuggestions() {
+        if (!::adSug.isInitialized) return
+        ongletsSug.forEachIndexed { i, v ->
+            val actif = i == ongletSug
+            v.setTextColor(ContextCompat.getColor(this, if (actif && !sugCachee) R.color.accent else R.color.gris))
+            v.typeface = if (actif) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        }
+        findViewById<View>(R.id.zoneSuggestions).visibility = if (sugCachee) View.GONE else View.VISIBLE
+        taillePochette(pochetteGrande)
+        if (sugCachee) return
+        val l = Bibliotheque.derniere
+        if (l.isEmpty()) {
+            if (!MainActivity.aLesDroits(this)) return
+            // L'appli a été rouverte directement sur cet écran : on relit la bibliothèque
+            val ctx = applicationContext
+            travail.execute {
+                val t = Bibliotheque.charger(ctx)
+                Base.de(ctx).completer(ctx, t, calculer = false)
+                if (Bibliotheque.derniere.isEmpty()) Bibliotheque.derniere = t
+                principal.post { if (t.isNotEmpty()) chargerSuggestions() }
+            }
+            return
+        }
+        adSug.pistes = when (ongletSug) {
+            0 -> l.filter { it.favori }.sortedWith(compareByDescending<Piste> { it.ecoutes }.thenBy { it.titre.lowercase() })
+            1 -> l.filter { it.ecoutes > 0 }.sortedByDescending { it.ecoutes }.take(50)
+            else -> l.sortedByDescending { it.ajoute }.take(50)
+        }
+        adSug.notifyDataSetChanged()
+        val vide = findViewById<TextView>(R.id.videSuggestions)
+        vide.visibility = if (adSug.pistes.isEmpty()) View.VISIBLE else View.GONE
+        vide.text = when (ongletSug) {
+            0 -> "Aucun favori : touche l'étoile ☆ d'un titre pour l'ajouter ici."
+            1 -> "Pas encore d'écoutes comptées."
+            else -> "Aucun titre."
+        }
+    }
 
     companion object {
         const val DEMANDE_DOSSIER = 7

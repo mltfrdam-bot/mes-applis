@@ -193,28 +193,49 @@ object Actions {
         m.show()
     }
 
-    fun ajouterFile(ctx: Context, c: MediaController?, p: Piste, ensuite: Boolean) {
-        if (c == null || p.id < 0) return
+    /** Dernier titre mis « à la suite » : le suivant choisi se place juste après lui (l'ordre du choix est gardé). */
+    private var dernierEnsuite: String? = null
+
+    /**
+     * ▶ Lire ensuite : les titres choisis à la suite se rangent dans l'ordre du choix, après le titre en cours.
+     * Retourne la place dans la file (1 = juste après le titre en cours), ou 0.
+     */
+    fun ajouterFile(ctx: Context, c: MediaController?, p: Piste, ensuite: Boolean): Int {
+        if (c == null || p.id < 0) return 0
         val item = p.versMediaItem()
         if (c.mediaItemCount == 0) {
             c.setMediaItem(item); c.prepare(); c.play()
-        } else if (ensuite) {
-            c.addMediaItem(c.currentMediaItemIndex + 1, item)
-        } else {
-            c.addMediaItem(item)
+            dernierEnsuite = null
+            Toast.makeText(ctx, "▶ « ${p.titre} »", Toast.LENGTH_SHORT).show()
+            return 0
         }
-        Toast.makeText(ctx, if (ensuite) "▶ « ${p.titre} » sera joué ensuite" else "➕ Ajouté à la file d'attente", Toast.LENGTH_SHORT).show()
+        val actuel = c.currentMediaItemIndex
+        val index = if (ensuite) {
+            val apres = dernierEnsuite?.let { id -> (actuel + 1 until c.mediaItemCount).firstOrNull { c.getMediaItemAt(it).mediaId == id } }
+            (apres ?: actuel) + 1
+        } else c.mediaItemCount
+        c.addMediaItem(index, item)
+        if (ensuite) dernierEnsuite = item.mediaId
+        val place = index - actuel
+        val message = if (ensuite) "▶ « ${p.titre} » : ${if (place == 1) "juste après" else "${place}e dans la file"}" else "➕ Ajouté à la fin de la file"
+        if (ctx is Activity) Bandeau.montrer(ctx, message) {
+            try { if (index < c.mediaItemCount && c.getMediaItemAt(index).mediaId == item.mediaId) {
+                c.removeMediaItem(index)
+                if (dernierEnsuite == item.mediaId) dernierEnsuite = (index - 1).takeIf { it > c.currentMediaItemIndex }?.let { c.getMediaItemAt(it).mediaId }
+            } } catch (e: Exception) { }
+        } else Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
+        return place
     }
 
     /** Choisir une playlist (ou en créer une) pour y ajouter des titres. */
-    fun choisirPlaylist(act: Activity, pistes: List<Piste>, fini: () -> Unit = {}) {
+    fun choisirPlaylist(act: Activity, pistes: List<Piste>, fini: () -> Unit = {}, nomPropose: String = "") {
         val base = Base.de(act)
         val listes = base.playlists()
         val noms = arrayOf("➕ Nouvelle playlist…") + listes.map { "${it.nom}  (${it.nombre})" }
         AlertDialog.Builder(act)
             .setTitle("Ajouter à une playlist")
             .setItems(noms) { _, i ->
-                if (i == 0) nouvellePlaylist(act) { id -> ajouterA(act, id, pistes); fini() }
+                if (i == 0) nouvellePlaylist(act, nomPropose) { id -> ajouterA(act, id, pistes); fini() }
                 else { ajouterA(act, listes[i - 1].id, pistes); fini() }
             }
             .setNegativeButton("Annuler", null)
@@ -228,8 +249,8 @@ object Actions {
         Toast.makeText(ctx, if (n == 0) "Déjà dans « $nom »" else "✅ $n titre${if (n > 1) "s" else ""} ajouté${if (n > 1) "s" else ""} à « $nom »", Toast.LENGTH_SHORT).show()
     }
 
-    fun nouvellePlaylist(act: Activity, suite: (String) -> Unit) {
-        demanderTexte(act, "Nouvelle playlist", "", "Créer") { nom ->
+    fun nouvellePlaylist(act: Activity, nomPropose: String = "", suite: (String) -> Unit) {
+        demanderTexte(act, "Nouvelle playlist", nomPropose, "Créer") { nom ->
             suite(Base.de(act).creerPlaylist(nom))
         }
     }
@@ -278,4 +299,37 @@ object Actions {
         id = -1L - (el.empreinte.hashCode().toLong() and 0x7fffffffL), uri = Uri.EMPTY, titre = el.titre, artiste = el.artiste,
         album = "", duree = 0, ajoute = 0, volume = "", dossier = "", nom = "",
     ).also { it.empreinte = el.empreinte }
+}
+
+/** Petit message en bas de l'écran avec « Annuler » (3,5 s). */
+object Bandeau {
+    private var actuel: android.widget.PopupWindow? = null
+
+    fun montrer(act: Activity, texte: String, annuler: () -> Unit) {
+        actuel?.dismiss()
+        val d = act.resources.displayMetrics.density
+        val vue = android.widget.LinearLayout(act).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL
+            gravity = android.view.Gravity.CENTER_VERTICAL
+            setPadding((16 * d).toInt(), (6 * d).toInt(), (6 * d).toInt(), (6 * d).toInt())
+            background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 14 * d; setColor(0xF2323232.toInt()) }
+            elevation = 8 * d
+        }
+        vue.addView(TextView(act).apply {
+            text = texte; setTextColor(0xFFFFFFFF.toInt()); textSize = 14f; maxLines = 2
+            layoutParams = android.widget.LinearLayout.LayoutParams(0, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        val f = android.widget.PopupWindow(vue, (act.resources.displayMetrics.widthPixels - 24 * d).toInt(), android.view.ViewGroup.LayoutParams.WRAP_CONTENT)
+        vue.addView(TextView(act).apply {
+            text = "Annuler"; setTextColor(0xFF8AB4FF.toInt()); textSize = 14f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding((14 * d).toInt(), (10 * d).toInt(), (14 * d).toInt(), (10 * d).toInt())
+            setOnClickListener { f.dismiss(); annuler(); Toast.makeText(act, "Annulé", Toast.LENGTH_SHORT).show() }
+        })
+        actuel = f
+        try {
+            f.showAtLocation(act.window.decorView, android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL, 0, (90 * d).toInt())
+        } catch (e: Exception) { Toast.makeText(act, texte, Toast.LENGTH_SHORT).show(); return }
+        vue.postDelayed({ if (actuel === f) { try { f.dismiss() } catch (e: Exception) { }; actuel = null } }, 3500)
+    }
 }

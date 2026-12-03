@@ -157,6 +157,12 @@ class MainActivity : Activity() {
         if (Bibliotheque.aRecharger || SelectionActivity.modifie) { Bibliotheque.aRecharger = false; SelectionActivity.modifie = false; charger() }
         // Retour des réglages Android après avoir autorisé les vidéos
         if (videos.isEmpty() && videosOk(this) && Base.de(this).lire("video_demande") == "1") charger()
+        Copie.suivre(this) { finCopie(it) }
+    }
+
+    override fun onPause() {
+        Copie.cacher()
+        super.onPause()
     }
 
     override fun onStop() {
@@ -274,7 +280,7 @@ class MainActivity : Activity() {
                 val parEmp = Bibliotheque.parEmpreinte()
                 val g = ArrayList<Groupe>()
                 if (recherche.texte.isEmpty()) g += Groupe("+", "➕ Nouvelle playlist", "Créer une liste de titres", null, R.drawable.ic_ajout_playlist)
-                if (recherche.texte.isEmpty()) g += Groupe("importer", "📥 Importer un pack", "Depuis une clé USB : chansons, paroles et playlist", null, R.drawable.ic_dossier)
+                if (recherche.texte.isEmpty()) g += Groupe("importer", "📥 Importer un pack", "Depuis une clé USB (dossier ou zip) : chansons, paroles et playlist", null, R.drawable.ic_dossier)
                 for (p in actives) {
                     val premier = bd.elements(p.id).firstNotNullOfOrNull { parEmp[it.empreinte] }
                     g += Groupe(p.id, p.nom, "${p.nombre} titre${if (p.nombre > 1) "s" else ""}", premier)
@@ -371,41 +377,49 @@ class MainActivity : Activity() {
 
     // ----- 📥 Import d'un pack (clé USB) -----
 
-    private var packEnAttente: android.net.Uri? = null
-
     private fun choisirPack() {
+        if (CopieService.enCours) { Copie.suivre(this) { finCopie(it) }; return }
         AlertDialog.Builder(this)
             .setTitle("📥 Importer un pack")
-            .setMessage("Branche la clé USB, touche « Choisir le pack », ouvre la clé puis le dossier du pack (ex. « Céline Dion ») et touche « Utiliser ce dossier ».")
-            .setPositiveButton("Choisir le pack") { _, _ ->
+            .setMessage(
+                "Branche la clé USB.\n\n" +
+                    "• 📁 Dossier : ouvre la clé, puis le dossier du pack (ex. « Céline Dion ») et touche « Utiliser ce dossier ».\n" +
+                    "• 🗜 Fichier zip : ouvre la clé et touche le fichier .zip. S'il y a plusieurs parties, appui long sur la première puis touche les autres.\n\n" +
+                    "La copie continue en arrière-plan ; les chansons déjà présentes ne sont pas recopiées."
+            )
+            .setPositiveButton("🗜 Fichier zip") { _, _ ->
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream"))
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                try { startActivityForResult(i, IMPORT_ZIP) } catch (e: Exception) { }
+            }
+            .setNeutralButton("📁 Dossier") { _, _ ->
                 try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_PACK) } catch (e: Exception) { }
             }
             .setNegativeButton("Annuler", null)
             .show()
     }
 
-    private fun importerPack(arbre: android.net.Uri) {
-        val (fenetre, avance) = Pack.attente(this, "📥 Import du pack…")
-        val ctx = applicationContext
-        travail.execute {
-            if (Bibliotheque.derniere.isNotEmpty()) Base.de(ctx).completer(ctx, Bibliotheque.derniere, calculer = true)
-            val r = Pack.importer(ctx, arbre, avance)
-            principal.post {
-                fenetre.dismiss()
-                if (r.musiqueRefusee) {
-                    packEnAttente = arbre
-                    AlertDialog.Builder(this)
-                        .setTitle("Autoriser le dossier Musique")
-                        .setMessage("Pour ranger les chansons du pack, l'appli doit pouvoir écrire dans Musique (une seule fois). Dans la fenêtre qui s'ouvre, reste sur « Music », touche « Utiliser ce dossier », puis « Autoriser ».")
-                        .setPositiveButton("Continuer") { _, _ -> startActivityForResult(Acces.intentChoix(), DROIT_MUSIQUE) }
-                        .setNegativeButton("Annuler", null)
-                        .show()
-                    return@post
-                }
-                Pack.montrerRapport(this, "Import du pack", r)
-                rechargerBientot(1500)
-            }
+    private fun lancerCopie(d: DemandeCopie) {
+        if (!CopieService.lancer(this, d)) Toast.makeText(this, "Une copie est déjà en cours", Toast.LENGTH_SHORT).show()
+        Copie.suivre(this) { finCopie(it) }
+    }
+
+    /** Fin d'une copie : recharge la bibliothèque après un import, ou demande l'accès au dossier Musique. */
+    private fun finCopie(r: RapportPack) {
+        if (r.musiqueRefusee) {
+            AlertDialog.Builder(this)
+                .setTitle("Autoriser le dossier Musique")
+                .setMessage("Pour ranger les chansons du pack, l'appli doit pouvoir écrire dans Musique (une seule fois). Dans la fenêtre qui s'ouvre, reste sur « Music », touche « Utiliser ce dossier », puis « Autoriser ».")
+                .setPositiveButton("Continuer") { _, _ -> startActivityForResult(Acces.intentChoix(), DROIT_MUSIQUE) }
+                .setNegativeButton("Annuler", null)
+                .show()
+            return
         }
+        if (Bibliotheque.aRecharger) { Bibliotheque.aRecharger = false; rechargerBientot(1500) }
     }
 
     @Deprecated("Activity")
@@ -413,14 +427,18 @@ class MainActivity : Activity() {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
         when (requestCode) {
-            IMPORT_PACK -> data?.data?.let { importerPack(it) }
+            IMPORT_PACK -> data?.data?.let { lancerCopie(DemandeCopie("import", arbre = it.toString())) }
+            IMPORT_ZIP -> {
+                val l = ArrayList<String>()
+                data?.clipData?.let { c -> for (i in 0 until c.itemCount) l += c.getItemAt(i).uri.toString() }
+                if (l.isEmpty()) data?.data?.let { l += it.toString() }
+                if (l.isNotEmpty()) lancerCopie(DemandeCopie("import", zips = l))
+            }
             DROIT_MUSIQUE -> {
                 Acces.garder(this, data)
-                val p = packEnAttente
-                packEnAttente = null
                 if (Acces.arbreMusique(this) == null) {
                     Toast.makeText(this, "Choisis bien le dossier « Music » (sans entrer dans un sous-dossier).", Toast.LENGTH_LONG).show()
-                } else if (p != null) importerPack(p)
+                } else if (CopieService.reprendre(this)) Copie.suivre(this) { finCopie(it) }
             }
         }
     }
@@ -507,6 +525,7 @@ class MainActivity : Activity() {
     companion object {
         const val IMPORT_PACK = 51
         const val DROIT_MUSIQUE = 52
+        const val IMPORT_ZIP = 53
 
         fun droitsNecessaires(): Array<String> =
             if (Build.VERSION.SDK_INT >= 33) arrayOf(
