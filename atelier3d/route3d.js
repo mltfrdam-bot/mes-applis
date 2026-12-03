@@ -23,7 +23,8 @@ R3.creer = function (canvas, T) {
 };
 R3.regler = function (m, r) { const avant = JSON.stringify(m.regl); Object.assign(m.regl, r || {});
   for (const k in R3.LIMITES) { const [a, b] = R3.LIMITES[k]; m.regl[k] = Math.max(a, Math.min(b, Number(m.regl[k]) || R3.REGL[k])); }
-  m.cam.fov = m.regl.champ; m.cam.updateProjectionMatrix(); m.scene.fog.far = m.regl.brouillard; m.scene.fog.near = Math.min(80, m.regl.brouillard / 4); m.cam.far = m.regl.brouillard + 200; m.cam.updateProjectionMatrix();
+  m.cam.fov = m.regl.champ; m.cam.updateProjectionMatrix(); const vis = m.regl.brouillard * m.regl.sens;   // visibilité en mètres réels : la sensation étire aussi les distances sur les côtés
+  m.scene.fog.far = vis; m.scene.fog.near = Math.min(80, vis / 4); m.cam.far = vis + 200; m.cam.updateProjectionMatrix();
   if (JSON.stringify(m.regl) !== avant) m.base = -1e9; };
 R3.taille = function (m, w, h) { m.rendu.setSize(w, h, false); m.cam.aspect = w / Math.max(1, h); m.cam.updateProjectionMatrix(); };
 /* profil : altitudes (m) tous les « pas » m, consignes [[distance, texte]] (facultatif) ; null = route plate.
@@ -56,7 +57,7 @@ function panneauConsigne(m, t) { const cle = "c:" + t; if (m.panneaux[cle]) retu
 R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe) { m.scene.remove(m.groupe); m.groupe.traverse(o => { if (o.geometry) o.geometry.dispose(); if (o.material && !o.material.map) o.material.dispose(); }); }
   const G = new T.Group(); m.groupe = G; m.scene.add(G); m.base = d0; m.ref = R3.alt(m, d0); m.orig = plan(m, d0);
   const dt = ((m.prof && m.prof.demiTours) || []).find(x => x > d0 + 5), dtAv = ((m.prof && m.prof.demiTours) || []).filter(x => x <= d0 + 5).pop();
-  let de = Math.max(-200, d0 - 60 / E), a = d0 + (m.regl.brouillard + 150) / E; if (dt != null) a = Math.min(a, dt + 8); if (dtAv != null) de = Math.max(de, dtAv - 8);
+  let de = Math.max(-200, d0 - 60 / E), a = d0 + m.regl.brouillard + 150 / E; if (dt != null) a = Math.min(a, dt + 8); if (dtAv != null) de = Math.max(de, dtAv - 8);
   m.debut = de; m.fin = a; const pas = Math.max(1.5, 3 / E), y = (d) => (R3.alt(m, d) - m.ref) * E * m.regl.relief;
   // point de la route décalé de « off » m vers la droite (x, z du monde) ; la route suit le tracé, étiré de E
   const W = (d, off) => R3.monde(m, d, off);

@@ -48,7 +48,7 @@ function prolonger() { let garde = 0; while ((CH.x.length - 1) * PAS - CH.pos < 
     const opt = options(CH.noeud, CH.via, CH.capFin), J = { i: CH.x.length - 1, reste: CH.reste, noeud: CH.noeud, via: CH.via, capFin: CH.capFin, opt, choix: 0 };
     if (opt.length > 1 || opt[0].demi) JS.push(J); const o = opt[0]; ajouter(o.arete, CH.noeud); } }
 /* départ : le nœud le plus proche du point (x, y), sur le tronçon qui part le plus vers (vx, vy) */
-B.demarrer = function (x, y, vx, vy) { let best = -1, bd = 1e18; C.noeuds.forEach((n, i) => { if (!B.reseau(i) || !ADJ[i].some(k => !INTERDITES[C.aretes[k].t])) return; const d = (n[0] - x) ** 2 + (n[1] - y) ** 2; if (d < bd) { bd = d; best = i; } });
+B.demarrer = function (x, y, vx, vy) { B.carrefours = null; let best = -1, bd = 1e18; C.noeuds.forEach((n, i) => { if (!B.reseau(i) || !ADJ[i].some(k => !INTERDITES[C.aretes[k].t])) return; const d = (n[0] - x) ** 2 + (n[1] - y) ** 2; if (d < bd) { bd = d; best = i; } });
   CH = { x: [C.noeuds[best][0]], y: [C.noeuds[best][1]], z: [C.noeuds[best][2]], a: [-1], reste: 0, pos: 0, noeud: best, via: -1, capFin: Math.atan2(vy || 1, vx || 0), vu: {} }; JS = [];
   const opt = options(best, -1, CH.capFin); ajouter(opt[0].arete, best); prolonger(); B.version = (B.version || 0) + 1; return B.profil(); };
 B.profil = function () { return { nom: "Balade libre", pas: PAS, alts: CH.z.slice(), cons: null, trace: { xs: CH.x.slice(), ys: CH.y.slice(), seuil: 2.9 }, balade: 1 }; };   // seuil : seuls les vrais demi-tours (impasse) coupent la route dessinée
@@ -63,6 +63,9 @@ B.guider = function (course) { const P = course.pts, X = [], Y = [], Z = [], A =
     while (u <= l) { const f = l ? u / l : 0, i = f < 0.5 ? a[2] : b[2], sv = (a[2] === b[2] ? a[3] + (b[3] - a[3]) * f : (f < 0.5 ? a[3] : b[3])); X.push(a[0] + (b[0] - a[0]) * f); Y.push(a[1] + (b[1] - a[1]) * f); Z.push(zA(i, sv)); A.push(i); u += PAS; }
     reste = l - (u - PAS); }
   CH = { x: X, y: Y, z: Z, a: A, reste: 0, pos: 0, noeud: -1, via: -1, capFin: 0, vu: {}, guide: 1 }; JS = [];
+  // carrefours traversés : là où le tronçon change, le nœud commun ; les autres rues de ce nœud seront dessinées
+  B.carrefours = []; for (let i = 1; i < A.length; i++) { if (A[i] === A[i - 1]) continue; const e1 = C.aretes[A[i - 1]], e2 = C.aretes[A[i]]; if (!e1 || !e2) continue;
+    const n = [e1.a, e1.b].find(v => v === e2.a || v === e2.b); if (n != null) B.carrefours.push({ i, noeud: n, pris: [A[i - 1], A[i]] }); }
   // virages du parcours : changement de cap de plus de 35° sur ±15 m
   B.virages = []; const cp = (i) => Math.atan2(Y[Math.min(Y.length - 1, i + 1)] - Y[Math.max(0, i - 1)], X[Math.min(X.length - 1, i + 1)] - X[Math.max(0, i - 1)]);
   for (let i = 2; i < X.length - 2; i++) { let t = cp(i + 1) - cp(i - 2); while (t > Math.PI) t -= 2 * Math.PI; while (t < -Math.PI) t += 2 * Math.PI;
@@ -75,7 +78,7 @@ B.choisir = function (J, k) { if (k === J.choix || k >= J.opt.length) return fal
   CH.x.length = CH.y.length = CH.z.length = CH.a.length = J.i + 1; CH.reste = J.reste; CH.noeud = J.noeud; CH.via = J.via; CH.capFin = J.capFin; JS.length = ix + 1; J.choix = k;
   ajouter(J.opt[k].arete, J.noeud); prolonger(); B.version++; return true; };
 B.sens = (o) => o.demi ? "↩ demi-tour" : o.angle > 2.4 || o.angle < -2.4 ? (o.angle > 0 ? "↰ épingle à gauche" : "↱ épingle à droite") : o.angle > 0.5 ? "◀ à gauche" : o.angle < -0.5 ? "▶ à droite" : o.angle > 0.2 ? "◤ légèrement à gauche" : o.angle < -0.2 ? "◥ légèrement à droite" : "▲ tout droit";
-B.nomIci = (pos) => { const k = Math.max(0, Math.min(CH.a.length - 1, Math.round(pos / PAS))), e = C.aretes[CH.a[k]]; return e ? (e.n || ({ residential: "rue", service: "voie de service", track: "chemin", secondary: "route départementale", tertiary: "route", unclassified: "petite route" }[e.t] || e.t)) : ""; };
+B.nomIci = (pos) => { const k = Math.max(0, Math.min(CH.a.length - 1, Math.round(pos / PAS))), e = C.aretes[CH.a[k]]; return e ? (e.n || ({ residential: "rue", service: "voie de service", track: "chemin", secondary: "route départementale", tertiary: "route", unclassified: "petite route", living_street: "rue", primary: "route nationale", trunk: "4 voies", cycleway: "piste cyclable" }[e.t] || (/_link$/.test(e.t) ? "bretelle" : "route"))) : ""; };
 
 /* normales tournées vers le ciel (sinon un talus vu de l'autre côté paraît noir) */
 function haut(geo) { const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); n.needsUpdate = true; }
@@ -85,22 +88,44 @@ function hasard(n) { const x = Math.sin(n * 91.7 + 13.3) * 43758.5453; return x 
 B.extras = function (m, G, T, w) { if (!CH) return; const R3 = g.Route3D, lis = m.prof.alts, i0 = Math.max(0, Math.floor(w.de / PAS)), i1 = Math.min(CH.x.length - 1, Math.ceil(w.a / PAS));
   const zCh = (i) => lis[Math.max(0, Math.min(lis.length - 1, i))];
   const Gr = B.grille, zSol = (x, y) => { if (!Gr) return null; const fx = Math.max(0, Math.min(Gr.nx - 1.001, (x - Gr.x0) / Gr.c)), fy = Math.max(0, Math.min(Gr.ny - 1.001, (y - Gr.y0) / Gr.c)), i = Math.floor(fx), j = Math.floor(fy), u = fx - i, v = fy - j, Z = Gr.Z, n = Gr.nx;
-      return Z[j * n + i] * (1 - u) * (1 - v) + Z[j * n + i + 1] * u * (1 - v) + Z[(j + 1) * n + i] * (1 - u) * v + Z[(j + 1) * n + i + 1] * u * v; };
+      const z00 = Z[j * n + i], z10 = Z[j * n + i + 1], z01 = Z[(j + 1) * n + i], z11 = Z[(j + 1) * n + i + 1];   // même découpage en triangles que le sol dessiné
+      return u + v <= 1 ? z00 + u * (z10 - z00) + v * (z01 - z00) : z11 + (1 - u) * (z01 - z11) + (1 - v) * (z10 - z11); };
   // repère rapide : chemin dans la fenêtre (un point sur 2)
   const pc = []; for (let i = i0; i <= i1; i += 2) pc.push([CH.x[i], CH.y[i], i]);
   let bx0 = 1e9, by0 = 1e9, bx1 = -1e9, by1 = -1e9; pc.forEach(([x, y]) => { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); by0 = Math.min(by0, y); by1 = Math.max(by1, y); });
   const proche = (x, y, lim) => { let bd = lim * lim, bi = -1; for (const [px, py, i] of pc) { const d = (px - x) ** 2 + (py - y) ** 2; if (d < bd) { bd = d; bi = i; } } return bi < 0 ? null : [bi, Math.sqrt(bd)]; };
   // 1) départs des autres routes aux intersections (40 m), à l'altitude du chemin
-  const pos = [], idx = [], col = [], gris = new T.Color("#5b5f66");
+  const pos = [], idx = [], col = []; let gris = new T.Color("#5b5f66");
+  const largeur = (e) => e.t === "trunk" ? (e.voies || 4) * 3.5 : e.t === "primary" || e.t === "secondary" ? 7 : e.t === "tertiary" ? 6 : e.t === "track" || e.t === "service" ? 3.5 : 5;
   const ruban = (P, larg) => { for (let k = 0; k < P.length; k++) { const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1, nx = -dz / l * larg / 2, nz = dx / l * larg / 2, n = pos.length / 3;
       pos.push(P[k][0] + nx, P[k][1], P[k][2] + nz, P[k][0] - nx, P[k][1], P[k][2] - nz); col.push(gris.r, gris.g, gris.b, gris.r, gris.g, gris.b); if (k) idx.push(n - 2, n - 1, n, n - 1, n + 1, n); } };
-  JS.forEach(J => { if (J.i < i0 || J.i > i1) return; const z0 = zCh(J.i);
-    J.opt.forEach((o, k) => { if (k === J.choix || o.demi || Math.abs(o.angle) > 2.3) return;   // pas les épingles (elles repassent sous la route) const P = poly(C.aretes[o.arete], J.noeud), Q = []; let L = 0; const zd = P[0][2];
+  // départs des autres rues : [nœud, tronçon, index du chemin] — pas les épingles (elles repassent sous la route)
+  const departs = [];
+  JS.forEach(J => { if (J.i < i0 || J.i > i1) return; J.opt.forEach((o, k) => { if (k !== J.choix && !o.demi && Math.abs(o.angle) <= 2.3) departs.push([J.noeud, o.arete, J.i]); }); });
+  (B.carrefours || []).forEach(K => { if (K.i < i0 || K.i > i1) return; ADJ[K.noeud].forEach(a => { if (!K.pris.includes(a)) departs.push([K.noeud, a, K.i]); }); });
+  const surChemin = new Set(); for (let i = i0; i <= i1; i++) surChemin.add(CH.a[i]);
+  departs.forEach(([noeud, arete, ji]) => { const z0 = zCh(ji), P = poly(C.aretes[arete], noeud), Q = []; let L = 0; const zd = P[0][2];
       for (let q = 0; q < P.length && L <= 30; q++) { if (q) L += Math.hypot(P[q][0] - P[q - 1][0], P[q][1] - P[q - 1][1]); const zs = zSol(P[q][0], P[q][1]), k = Math.min(1, L / 15), zz = zs == null ? z0 + (P[q][2] - zd) : z0 * (1 - k) + zs * k, v = R3.versMonde(m, P[q][0], P[q][1], zz); Q.push([v[0], v[1] + 0.005 - k * 0.6, v[2]]); }   // le départ de rue colle au sol au bout de 15 m
-      if (Q.length > 1) ruban(Q, 4); });
-    // le tronçon d'où l'on vient, s'il n'est pas le chemin (cas rare) : rien
-  });
+      if (Q.length > 1) ruban(Q, largeur(C.aretes[arete])); });
+  // 1 bis) routes voisines à moins de 200 m (posées sur le sol), dont la 4 voies avec sa largeur et ses lignes ; rien à moins de 25 m du chemin
+  const lignes = [];
+  C.aretes.forEach(e => { if (surChemin.has(e.i) || e.bb[2] < bx0 - 200 || e.bb[0] > bx1 + 200 || e.bb[3] < by0 - 200 || e.bb[1] > by1 + 200) return;
+    const n = e.p.length / 2, pts = []; for (let k = 0; k < n - 1; k++) { const x1 = e.p[2 * k], y1 = e.p[2 * k + 1], x2 = e.p[2 * k + 2], y2 = e.p[2 * k + 3], l = Math.hypot(x2 - x1, y2 - y1), q = Math.max(1, Math.ceil(l / 6));
+      for (let r = 0; r < q; r++) pts.push([x1 + (x2 - x1) * r / q, y1 + (y2 - y1) * r / q]); } pts.push([e.p[2 * n - 2], e.p[2 * n - 1]]);
+    let Q = []; const fin = () => { if (Q.length > 1) { ruban(Q, largeur(e)); if (e.t === "trunk") lignes.push(Q); } Q = []; };
+    for (const [x, y] of pts) { const pr = proche(x, y, 200); if (!pr || pr[1] < 25) { fin(); continue; } const zs = zSol(x, y); if (zs == null) { fin(); continue; } const v = R3.versMonde(m, x, y, zs); Q.push([v[0], v[1] - 0.8 + 0.12, v[2]]); } fin(); });
   if (pos.length) { const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals(); haut(geo); G.add(new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))); }
+  // lignes blanches de la 4 voies (bords et terre-plein)
+  if (lignes.length) { pos.length = col.length = idx.length = 0; gris = new T.Color("#f2f2f2");
+    lignes.forEach(Q => [-6.5, 0, 6.5].forEach(o => { const R = Q.map((p, k) => { const a = Q[Math.max(0, k - 1)], b = Q[Math.min(Q.length - 1, k + 1)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1; return [p[0] - dz / l * o, p[1] + 0.03, p[2] + dx / l * o]; }); ruban(R, 0.2); }));
+    const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); G.add(new T.Mesh(geo, new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide })));
+    // ce qui se voit de loin : glissières des deux côtés et lampadaires sur le terre-plein (une route posée au sol ne se voit presque pas depuis la selle)
+    const gp = [], gi = []; const mur = (Q, o) => { let prev = -1; Q.forEach((p, k) => { const a = Q[Math.max(0, k - 1)], b = Q[Math.min(Q.length - 1, k + 1)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1, x = p[0] - dz / l * o, z = p[2] + dx / l * o, n = gp.length / 3;
+        gp.push(x, p[1] + 0.3, z, x, p[1] + 1.1, z); if (prev >= 0) gi.push(prev, prev + 1, n, prev + 1, n + 1, n); prev = n; }); };
+    const lamp = []; lignes.forEach(Q => { mur(Q, -7.3); mur(Q, 7.3); mur(Q, 0); for (let k = 0; k < Q.length; k += 8) lamp.push(Q[k]); });
+    const gg = new T.BufferGeometry(); gg.setAttribute("position", new T.Float32BufferAttribute(gp, 3)); gg.setIndex(gi); gg.computeVertexNormals(); G.add(new T.Mesh(gg, new T.MeshLambertMaterial({ color: "#c4c8cc", side: T.DoubleSide })));
+    const m4 = new T.Matrix4(), fut = new T.InstancedMesh(new T.CylinderGeometry(0.12, 0.18, 9, 6), new T.MeshLambertMaterial({ color: "#9aa0a6" }), lamp.length), tete = new T.InstancedMesh(new T.BoxGeometry(2.4, 0.25, 0.5), new T.MeshLambertMaterial({ color: "#6d7378" }), lamp.length);
+    lamp.forEach((p, k) => { m4.makeTranslation(p[0], p[1] + 4.5, p[2]); fut.setMatrixAt(k, m4); m4.makeTranslation(p[0], p[1] + 9, p[2]); tete.setMatrixAt(k, m4); }); G.add(fut, tete); }
   // 2) bâtiments à moins de 160 m du chemin (pas sur la route) : murs + toit plat, posés à l'altitude du chemin le plus proche
   const bp = [], bi = [], bc = [], murs = ["#f4f1ea", "#ffffff", "#efe6d2", "#e9eef2", "#f6e7c8", "#dfe7d9"].map(c => new T.Color(c)), toits = ["#b5533c", "#8d8f93", "#c96a4a", "#9aa3a8"].map(c => new T.Color(c));
   C.batiments.forEach((b, nb) => { const [cx, cy] = b.c; if (cx < bx0 - 160 || cx > bx1 + 160 || cy < by0 - 160 || cy > by1 + 160) return; const pr = proche(cx, cy, 160); if (!pr || pr[1] < 7) return;
