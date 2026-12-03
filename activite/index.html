@@ -1412,11 +1412,10 @@ const ACTIONS = {
     if (!ok) { toast("Le home-trainer n'est pas prêt.", 2000); return; } rtProfilVu = { nom: p.nom, pas: p.pas || 10, alts: a, cons: p.cons || null }; fermerFenetre(); toast("🗺️ " + p.nom + " : bonne route !", 2500); },
   /* 🚲 essai 48 : vélo virtuel sur ce parcours (sans séance, rien d'enregistré) */
   rtVirtuel: (b) => { rtReglLire(); const p = rtListe().find(x => x.id === Number(b.dataset.id)); if (!p) return;
-    if (S.enr) { toast("Termine d'abord ta séance en cours.", 2500); return; }
     const { a, txt } = rtTexte(p); let ok = false; try { ok = !!(window.AndroidApp && AndroidApp.virtuelDemarrer && AndroidApp.virtuelDemarrer(txt)); } catch (e) {}
     if (!ok) { toast("Le vélo virtuel ne marche que dans l'appli.", 2500); return; }
     rtProfilVu = { nom: p.nom, pas: p.pas || 10, alts: a, cons: p.cons || null }; fermerFenetre(); V3D.virt = true; V3D.mes = null; V3D.aff = -1; v3dOuvrir();
-    clearInterval(V3D.tVirt); V3D.tVirt = setInterval(v3dVirtTic, 500); v3dVirtTic(); },
+    clearInterval(V3D.tVirt); V3D.tVirt = setInterval(v3dVirtTic, 500); v3dVirtTic(); if (S.enr) toast("Une séance tourne aussi : le vélo virtuel ne la touche pas.", 3000); },
   v3dV: (b) => { try { AndroidApp.virtuelCommande(b.dataset.c); } catch (e) {} if (b.dataset.c === "stop") v3dFermer(); },
   rtPause: () => { try { if (!AndroidApp.routePause()) toast("Aucun parcours en cours.", 1500); } catch (e) {} },
   rtStop: () => { if (Date.now() - plSupprT > 3000) { plSupprT = Date.now(); toast("Appuie encore sur ⏹ pour arrêter le parcours.", 3000); return; } try { AndroidApp.routeArreter(); } catch (e) {} },
