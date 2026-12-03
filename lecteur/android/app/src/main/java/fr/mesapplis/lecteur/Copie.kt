@@ -40,7 +40,7 @@ class DemandeCopie(
 
     companion object {
         fun de(json: String?): DemandeCopie? = try {
-            val o = JSONObject(json ?: return null)
+            val o = JSONObject(json ?: "")
             val z = o.optJSONArray("zips") ?: JSONArray()
             DemandeCopie(
                 o.getString("type"), o.optString("playlist"), o.optString("arbre"), o.optBoolean("zip"), o.optBoolean("lecteur"),

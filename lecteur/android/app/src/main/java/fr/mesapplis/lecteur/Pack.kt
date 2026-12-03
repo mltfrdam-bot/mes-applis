@@ -348,7 +348,7 @@ object Pack {
     private class Entree(val fichier: String, val titre: String, val artiste: String, val e: String = "")
 
     private fun lireJson(txt: String?): Pair<String?, List<Entree>>? = try {
-        val o = JSONObject(txt ?: return null)
+        val o = JSONObject(txt ?: "")
         val t = o.optJSONArray("pistes") ?: JSONArray()
         o.optString("nom").ifEmpty { null } to (0 until t.length()).map { i ->
             t.getJSONObject(i).let { Entree(it.optString("fichier"), it.optString("titre"), it.optString("artiste"), it.optString("e")) }
