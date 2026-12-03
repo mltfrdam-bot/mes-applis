@@ -175,7 +175,7 @@ $("#reg").addEventListener("click", async (e) => { const b = e.target.closest("b
   else if (ds.x === "fant") { RG.fant = RG.fant ? 0 : 1; garder(); }
   else if (ds.f) ouvrir(ds.f);
   else if (ds.x === "fic") $("#fic").click();
-  else if (ds.x === "ecran") { try { await document.documentElement.requestFullscreen(); try { await screen.orientation.lock("landscape"); } catch (x) {} } catch (x) { msg("Plein écran refusé ici : tourne simplement le téléphone.", 2500); } }
+  else if (ds.x === "ecran") { try { await document.documentElement.requestFullscreen(); } catch (x) { msg("Plein écran refusé ici.", 2500); } }
   else if (ds.x === "copier") { try { await navigator.clipboard.writeText(rapport()); msg("📋 Copié : colle-le à Claude.", 2000); } catch (x) { msg("Copie refusée par le navigateur.", 2500); } }
   else if (ds.x === "depart") { RG = Object.assign({}, DEP); garder(); R3.regler(M, RG); appliquerProfil(); }
   construireReglages(); });
