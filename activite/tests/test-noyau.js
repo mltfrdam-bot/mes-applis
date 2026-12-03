@@ -409,4 +409,16 @@ test("Fiches adversaires et résultats passés (essai 15)", () => { const B = N.
   const t0 = 1e12; N.evtAjouter(B, { ts: t0, k: "match", moi: "Frédéric", moiCl: "30", adv: "Alexandre", advCl: "30/1" }); for (let i = 0; i < 6; i++) N.evtAjouter(B, { ts: t0 + 1 + i, k: "jeu", qui: 1 }); for (let i = 0; i < 6; i++) N.evtAjouter(B, { ts: t0 + 10 + i, k: "jeu", qui: 1 });
   assert.strictEqual(N.advTrouver(B, "alexandre ").cl, "30/1"); const r = N.advResultats(B, "Alexandre"); assert.strictEqual(r.length, 1); assert.strictEqual(r[0].score, "0-6 0-6"); assert.strictEqual(r[0].gagne, false);
   assert.strictEqual(N.ecartCl("30", "30/1"), -1); assert.strictEqual(N.ecartCl("30", "15/4"), 2); });
+test("Essai 52 : pompes inclinées (hauteur en cm), exercice en durée, idées du moment", () => { const B = N.baseVide();
+  N.exoAjouter(B, "Pompes inclinées"); const e = N.exoRegler(B, "Pompes inclinées", { chargeType: "cm" }); assert.deepStrictEqual([e.chargeType, e.charge], ["cm", 40]); assert.strictEqual(N.chargeVal(40, "cm"), "hauteur 40 cm");
+  N.exoAjouter(B, "Gainage"); N.exoRegler(B, "Gainage", { comptage: "duree", series: 2, obj: 60 });
+  const t0 = 1e12, st = N.repsNouveau(B, "pompes", ["Pompes inclinées"], t0); N.repsIdee(st, t0, "mains trop écartées");
+  for (let i = 0; i < 12; i++) N.repsAppui(st, t0 + 1000 + i * 1000, 0); N.repsFinSerie(st, t0 + 14000, 0); N.repsIdee(st, t0 + 20000, "facile");
+  N.repsSuivant(st, t0 + 30000, 0, B, "Squats"); N.repsIdee(st, t0 + 31000, "pas fait finalement");
+  N.repsSuivant(st, t0 + 32000, 0, B, "Gainage"); N.repsDebutSerie(st, t0 + 40000, 0); N.repsDeclarer(st, t0 + 85000, 0, 45);
+  const s = N.repsSeance(st, t0 + 90000); assert.strictEqual(s.notes.length, 2, "squats vide : pas de note");
+  const inc = s.notes[0].reps, g = s.notes[1].reps; assert.strictEqual(inc.exo, "Pompes inclinées"); assert.strictEqual(inc.chargeType, "cm"); assert.ok(/12 pompes/.test(inc.res) && /hauteur 40 cm/.test(inc.res), inc.res);
+  assert.deepStrictEqual(inc.idees.map(x => [x.s, x.txt]), [[0, "mains trop écartées"], [1, "facile"], [1, "(Squats) pas fait finalement"]]);
+  assert.strictEqual(g.total, 45); assert.ok(/45 secondes/.test(g.res), g.res);
+  const r = N.rapportReps(s, "t").tout; assert.ok(r.includes("📝 après la série 1") && r.includes("durée en secondes"), r); });
 console.log("\n" + n + " tests réussis.");
