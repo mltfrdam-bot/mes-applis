@@ -136,7 +136,7 @@ class AideActivity : Activity() {
                 "   🗜 Fichier zip : un seul fichier, plus rapide et plus fiable à copier (coupé en parties de moins de 4 Go si besoin).\n" +
                 "• Branche la clé, touche « Choisir la clé ». La copie continue en arrière-plan, même écran éteint (notification). Chaque fichier est vérifié.\n" +
                 "• Clé débranchée ou pleine : touche « 🔁 Reprendre » (fenêtre ou notification). Ce qui est déjà copié et vérifié n'est pas recopié.\n" +
-                "• Chez l'autre personne (avec le Lecteur) : onglet Playlists → « 📥 Importer un pack » → 📁 Dossier ou 🗜 Fichier zip. Les chansons vont dans Music, la playlist est recréée.\n" +
+                "• Chez l'autre personne (avec le Lecteur) : onglet Playlists → « 📥 Importer un pack » → 📲 Depuis WhatsApp, 🗜 Fichier zip ou 📁 Dossier. Pas besoin de dézipper : le zip est lu directement. Les chansons vont dans Music, la playlist est recréée.\n" +
                 "• Sans le Lecteur : les chansons se lisent avec n'importe quel lecteur (un zip s'ouvre avec « Mes fichiers » → Extraire)."
         )
 

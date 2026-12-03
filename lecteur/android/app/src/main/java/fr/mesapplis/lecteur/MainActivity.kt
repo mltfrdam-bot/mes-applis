@@ -379,28 +379,46 @@ class MainActivity : Activity() {
 
     private fun choisirPack() {
         if (CopieService.enCours) { Copie.suivre(this) { finCopie(it) }; return }
+        val choix = arrayOf(
+            "📲 Depuis WhatsApp\nLe zip reçu ou envoyé dans WhatsApp",
+            "🗜 Fichier zip\nSur la clé USB ou le téléphone",
+            "📁 Dossier\nLe dossier du pack sur la clé USB",
+        )
         AlertDialog.Builder(this)
             .setTitle("📥 Importer un pack")
-            .setMessage(
-                "Branche la clé USB.\n\n" +
-                    "• 📁 Dossier : ouvre la clé, puis le dossier du pack (ex. « Céline Dion ») et touche « Utiliser ce dossier ».\n" +
-                    "• 🗜 Fichier zip : ouvre la clé et touche le fichier .zip. S'il y a plusieurs parties, appui long sur la première puis touche les autres.\n\n" +
-                    "La copie continue en arrière-plan ; les chansons déjà présentes ne sont pas recopiées."
-            )
-            .setPositiveButton("🗜 Fichier zip") { _, _ ->
-                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                    addCategory(Intent.CATEGORY_OPENABLE)
-                    type = "*/*"
-                    putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream"))
-                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            .setItems(choix) { _, i ->
+                when (i) {
+                    0 -> choisirZip(dossierWhatsApp())
+                    1 -> choisirZip(null)
+                    else -> try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_PACK) } catch (e: Exception) { }
                 }
-                try { startActivityForResult(i, IMPORT_ZIP) } catch (e: Exception) { }
-            }
-            .setNeutralButton("📁 Dossier") { _, _ ->
-                try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_PACK) } catch (e: Exception) { }
             }
             .setNegativeButton("Annuler", null)
             .show()
+    }
+
+    /** Dossier où WhatsApp range les documents reçus (nouvel emplacement, sinon l'ancien). */
+    private fun dossierWhatsApp(): String {
+        val racine = Environment.getExternalStorageDirectory()
+        val nouveau = "Android/media/com.whatsapp/WhatsApp/Media/WhatsApp Documents"
+        val ancien = "WhatsApp/Media/WhatsApp Documents"
+        return if (!java.io.File(racine, nouveau).exists() && java.io.File(racine, ancien).exists()) ancien else nouveau
+    }
+
+    /** Choisir un ou plusieurs zip ; [dossier] : où le sélecteur s'ouvre (ex. documents WhatsApp). */
+    private fun choisirZip(dossier: String?) {
+        val i = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/zip", "application/x-zip-compressed", "application/x-zip", "application/octet-stream"))
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            if (dossier != null) putExtra(
+                android.provider.DocumentsContract.EXTRA_INITIAL_URI,
+                android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$dossier"),
+            )
+        }
+        if (dossier != null) Toast.makeText(this, "Touche le zip du pack (les envoyés sont dans « Sent »). Plusieurs parties : appui long sur la première, puis touche les autres.", Toast.LENGTH_LONG).show()
+        try { startActivityForResult(i, IMPORT_ZIP) } catch (e: Exception) { }
     }
 
     private fun lancerCopie(d: DemandeCopie) {
