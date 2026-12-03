@@ -63,6 +63,8 @@ B.choisir = function (J, k) { if (k === J.choix || k >= J.opt.length) return fal
 B.sens = (o) => o.demi ? "↩ demi-tour" : o.angle > 2.4 || o.angle < -2.4 ? (o.angle > 0 ? "↰ épingle à gauche" : "↱ épingle à droite") : o.angle > 0.5 ? "◀ à gauche" : o.angle < -0.5 ? "▶ à droite" : o.angle > 0.2 ? "◤ légèrement à gauche" : o.angle < -0.2 ? "◥ légèrement à droite" : "▲ tout droit";
 B.nomIci = (pos) => { const k = Math.max(0, Math.min(CH.a.length - 1, Math.round(pos / PAS))), e = C.aretes[CH.a[k]]; return e ? (e.n || ({ residential: "rue", service: "voie de service", track: "chemin", secondary: "route départementale", tertiary: "route", unclassified: "petite route" }[e.t] || e.t)) : ""; };
 
+/* normales tournées vers le ciel (sinon un talus vu de l'autre côté paraît noir) */
+function haut(geo) { const n = geo.attributes.normal; for (let i = 0; i < n.count; i++) if (n.getY(i) < 0) n.setXYZ(i, -n.getX(i), -n.getY(i), -n.getZ(i)); n.needsUpdate = true; }
 /* ---------- décor pour le moteur (appelé à chaque reconstruction) ---------- */
 function couleur(h, L) { return L[Math.floor(h * L.length) % L.length]; }
 function hasard(n) { const x = Math.sin(n * 91.7 + 13.3) * 43758.5453; return x - Math.floor(x); }
@@ -79,12 +81,12 @@ B.extras = function (m, G, T, w) { if (!CH) return; const R3 = g.Route3D, lis = 
   const ruban = (P, larg) => { for (let k = 0; k < P.length; k++) { const a = P[Math.max(0, k - 1)], b = P[Math.min(P.length - 1, k + 1)], dx = b[0] - a[0], dz = b[2] - a[2], l = Math.hypot(dx, dz) || 1, nx = -dz / l * larg / 2, nz = dx / l * larg / 2, n = pos.length / 3;
       pos.push(P[k][0] + nx, P[k][1], P[k][2] + nz, P[k][0] - nx, P[k][1], P[k][2] - nz); col.push(gris.r, gris.g, gris.b, gris.r, gris.g, gris.b); if (k) idx.push(n - 2, n - 1, n, n - 1, n + 1, n); } };
   JS.forEach(J => { if (J.i < i0 || J.i > i1) return; const z0 = zCh(J.i);
-    J.opt.forEach((o, k) => { if (k === J.choix || o.demi) return; const P = poly(C.aretes[o.arete], J.noeud), Q = []; let L = 0; const zd = P[0][2];
-      for (let q = 0; q < P.length && L <= 45; q++) { if (q) L += Math.hypot(P[q][0] - P[q - 1][0], P[q][1] - P[q - 1][1]); const zs = zSol(P[q][0], P[q][1]), k = Math.min(1, L / 15), zz = zs == null ? z0 + (P[q][2] - zd) : z0 * (1 - k) + zs * k, v = R3.versMonde(m, P[q][0], P[q][1], zz); Q.push([v[0], v[1] + 0.005 - k * 0.6, v[2]]); }   // le départ de rue colle au sol au bout de 15 m
+    J.opt.forEach((o, k) => { if (k === J.choix || o.demi || Math.abs(o.angle) > 2.3) return;   // pas les épingles (elles repassent sous la route) const P = poly(C.aretes[o.arete], J.noeud), Q = []; let L = 0; const zd = P[0][2];
+      for (let q = 0; q < P.length && L <= 30; q++) { if (q) L += Math.hypot(P[q][0] - P[q - 1][0], P[q][1] - P[q - 1][1]); const zs = zSol(P[q][0], P[q][1]), k = Math.min(1, L / 15), zz = zs == null ? z0 + (P[q][2] - zd) : z0 * (1 - k) + zs * k, v = R3.versMonde(m, P[q][0], P[q][1], zz); Q.push([v[0], v[1] + 0.005 - k * 0.6, v[2]]); }   // le départ de rue colle au sol au bout de 15 m
       if (Q.length > 1) ruban(Q, 4); });
     // le tronçon d'où l'on vient, s'il n'est pas le chemin (cas rare) : rien
   });
-  if (pos.length) { const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals(); G.add(new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))); }
+  if (pos.length) { const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(pos, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(col, 3)); geo.setIndex(idx); geo.computeVertexNormals(); haut(geo); G.add(new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))); }
   // 2) bâtiments à moins de 160 m du chemin (pas sur la route) : murs + toit plat, posés à l'altitude du chemin le plus proche
   const bp = [], bi = [], bc = [], murs = ["#f4f1ea", "#ffffff", "#efe6d2", "#e9eef2", "#f6e7c8", "#dfe7d9"].map(c => new T.Color(c)), toits = ["#b5533c", "#8d8f93", "#c96a4a", "#9aa3a8"].map(c => new T.Color(c));
   C.batiments.forEach((b, nb) => { const [cx, cy] = b.c; if (cx < bx0 - 160 || cx > bx1 + 160 || cy < by0 - 160 || cy > by1 + 160) return; const pr = proche(cx, cy, 160); if (!pr || pr[1] < 7) return;
@@ -105,12 +107,12 @@ B.extras = function (m, G, T, w) { if (!CH) return; const R3 = g.Route3D, lis = 
     if (k === "stop") { const l = new T.Mesh(new T.BoxGeometry(2.1, 0.02, 0.4), new T.MeshLambertMaterial({ color: "#fff" })), cl = R3.monde(m, d, 1.1); l.position.set(cl[0], y0 + 0.02, cl[1]); l.rotation.y = Math.atan2(t[0], t[1]); G.add(l); } });
   // 5) talus : raccord entre le bord de la route et le sol (plus bas ou plus haut), des deux côtés
   if (Gr) {
-    const tp = [], ti = [], tc = [], terre = new T.Color("#9c8b62"), herbe = new T.Color("#7fae58");
+    const tp = [], ti = [], tc = [], terre = new T.Color("#93a35f"), herbe = new T.Color("#80af59");
     [-1, 1].forEach(cote => { let prev = -1;
       for (let d = Math.max(0, w.de); d <= w.a; d += 4) { const P = R3.plan(m, d), t = R3.direction(m, d), nxp = -t[1] * cote, nyp = -t[0] * cote;   // normale vers l'extérieur, dans le plan (x est, y nord)
         const a = R3.monde(m, d, 2.6 * cote), yr = w.y(d) - 0.03, ext = 9, Q = [P[0] + nxp * ext, P[1] + nyp * ext], b = R3.monde(m, d, ext * cote), ys = R3.versMonde(m, 0, 0, zSol(Q[0], Q[1]))[1] - 0.8, n = tp.length / 3;
         tp.push(a[0], yr, a[1], b[0], ys, b[1]); tc.push(terre.r, terre.g, terre.b, herbe.r, herbe.g, herbe.b); if (prev >= 0) ti.push(prev, prev + 1, n, prev + 1, n + 1, n); prev = n; } });
-    if (tp.length) { const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(tp, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(tc, 3)); geo.setIndex(ti); geo.computeVertexNormals(); G.add(new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))); } }
+    if (tp.length) { const geo = new T.BufferGeometry(); geo.setAttribute("position", new T.Float32BufferAttribute(tp, 3)); geo.setAttribute("color", new T.Float32BufferAttribute(tc, 3)); geo.setIndex(ti); geo.computeVertexNormals(); haut(geo); G.add(new T.Mesh(geo, new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }))); } }
   // 4) ponts : garde-corps des deux côtés
   for (let i = i0; i < i1; i++) { const e = C.aretes[CH.a[i]]; if (!e || !e.pont) continue; [-2.5, 2.5].forEach(o => { const a = R3.monde(m, i * PAS, o), b = R3.monde(m, (i + 1) * PAS, o), ya = R3.versMonde(m, 0, 0, zCh(i))[1], yb = R3.versMonde(m, 0, 0, zCh(i + 1))[1], l = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const r = new T.Mesh(new T.BoxGeometry(0.12, 1, l), new T.MeshLambertMaterial({ color: "#c9ccd1" })); r.position.set((a[0] + b[0]) / 2, (ya + yb) / 2 + 0.5, (a[1] + b[1]) / 2); r.rotation.y = Math.atan2(b[0] - a[0], b[1] - a[1]); G.add(r); }); }
@@ -123,7 +125,8 @@ B.sol = function (m, G, T, w) { if (!CH) return; const R3 = g.Route3D, lis = m.p
   const pc = []; for (let i = i0; i <= i1; i += 2) pc.push([CH.x[i], CH.y[i], lis[Math.min(lis.length - 1, i)]]);
   let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9; pc.forEach(([x, y]) => { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); });
   const M = 260, c = 14, nx = Math.ceil((x1 - x0 + 2 * M) / c) + 1, ny = Math.ceil((y1 - y0 + 2 * M) / c) + 1, Z = new Float32Array(nx * ny);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = x0 - M + i * c, y = y0 - M + j * c; let bd = 1e18, z = 0; let zmin = 1e9; for (const p of pc) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < bd) { bd = d; z = p[2]; } if (d < 1600 && p[2] < zmin) zmin = p[2]; } Z[j * nx + i] = zmin < 1e9 ? zmin : z; }   // près des routes : jamais plus haut que la route la plus basse à moins de 40 m
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) { const x = x0 - M + i * c, y = y0 - M + j * c; let bd = 1e18, z = 0; let zmin = 1e9, sw = 0, sz = 0; for (const p of pc) { const d = (p[0] - x) ** 2 + (p[1] - y) ** 2; if (d < 1600 && p[2] < zmin) zmin = p[2]; if (d < 40000) { const w = 1 / (d + 400); sw += w; sz += w * p[2]; } if (d < bd) { bd = d; z = p[2]; } }
+    z = sw ? sz / sw : z; Z[j * nx + i] = Math.min(z, zmin); }   // moyenne douce des routes autour (pas de marche quand la route la plus proche change), jamais plus haut que la route la plus basse à < 40 m   // près des routes : jamais plus haut que la route la plus basse à moins de 40 m
   for (let pass = 0; pass < 2; pass++) { const Y = Z.slice(); for (let j = 1; j < ny - 1; j++) for (let i = 1; i < nx - 1; i++) { let s = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) s += Y[(j + b) * nx + i + a]; Z[j * nx + i] = Math.min(Y[j * nx + i], s / 9); } }
   B.grille = { x0: x0 - M, y0: y0 - M, c, nx, ny, Z };
   const pos = [], col = [], idx = [], vert = new T.Color("#86b55c"), fonce = new T.Color("#73a04e");
