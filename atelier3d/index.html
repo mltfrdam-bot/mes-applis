@@ -20,6 +20,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#a9d4f5;font:16px/1.4 
 #haut b{display:block;font-size:28px;line-height:1.1}#haut small{font-size:12px;color:#444}
 #bas{position:fixed;left:6px;right:6px;bottom:6px;padding:6px 10px;text-align:center;font-size:16px;pointer-events:none}
 #btnR{position:fixed;top:6px;right:6px;width:54px;height:54px;font-size:26px;border:2px solid #c9ced6}
+#btnP{position:fixed;top:66px;right:6px;width:54px;height:54px;font-size:24px;border:2px solid #c9ced6}
+#reg{top:126px!important}
 button{font:inherit;font-weight:700;border:2px solid #c9ced6;background:#fff;border-radius:10px;min-height:44px;min-width:44px;padding:4px 10px;color:#1d2329}
 button.on{border-color:#b5461c;color:#b5461c}
 button:focus-visible{outline:3px solid #b5461c}
@@ -35,16 +37,12 @@ input[type=range]{width:100%;height:32px}
 #prof{position:fixed;left:6px;bottom:52px;width:min(260px,32vw);height:54px;border-radius:10px;pointer-events:none}
 #carte{position:fixed;right:6px;bottom:52px;width:170px;height:130px;border-radius:10px;display:none;pointer-events:none}
 #msg{position:fixed;left:50%;top:40%;transform:translateX(-50%);padding:10px 16px;font-weight:700;display:none;max-width:90%;text-align:center}
-#tourne{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:20px;font-size:20px;font-weight:700;background:rgba(169,212,245,.6);pointer-events:none}
-@media (orientation:portrait) and (max-width:600px){#tourne{display:flex}}
-</style>
 </head>
 <body>
 <canvas id="c"></canvas>
 <div id="haut"></div>
 <div id="bas" class="pan">Chargement de la route…</div>
-<button id="btnR" class="pan" aria-label="Réglages">⚙️</button>
-<div id="tourne">↻ Tourne ton téléphone en paysage<br><small>(et appuie sur ⛶ dans les réglages pour le plein écran)</small></div>
+<button id="btnR" class="pan" aria-label="Réglages">⚙️</button><button id="btnP" class="pan" aria-label="Relevé des réglages">📸</button>
 <div id="reg" class="pan"></div>
 <div id="msg" class="pan"></div>
 <canvas id="carte" width="170" height="130"></canvas><canvas id="prof" width="340" height="70"></canvas>
@@ -121,12 +119,22 @@ function rapport() { const l = D.sec.slice(1), f = l.map(x => x[0]), gl = M.rend
     "Reconstructions du décor (ms) : " + (D.recons.slice(-20).join(", ") || "aucune"), "Seconde par seconde (images/s / pire image ms) : " + l.slice(-120).map(x => x.join("/")).join(" "));
   return r.join("\n"); }
 
+/* 📸 relevé instantané : réglages + ce qui s'est passé pendant les 5 dernières secondes, copié d'un appui */
+const H5 = [];
+function noter(now) { H5.push([now, V.vit, R3.pente(M, V.pos), V.pos]); while (H5.length && now - H5[0][0] > 5000) H5.shift(); }
+function releve() { const n = H5.length, moy = (k) => n ? H5.reduce((s, x) => s + x[k], 0) / n : 0, f5 = D.sec.slice(-5).map(x => x[0]);
+  return ["📸 RELEVÉ ATELIER 3D · " + new Date().toLocaleTimeString("fr-FR") + " · " + (PB ? PB.nom : "–"),
+    "Écran " + (innerWidth > innerHeight ? "PAYSAGE" : "PORTRAIT") + " " + innerWidth + "×" + innerHeight,
+    "Réglages : sensation ×" + nb(RG.sens, 1) + " · relief ×" + nb(RG.relief, 1) + " · hauteur de vue " + nb(RG.camH, 2) + " m · largeur de vue " + RG.champ + "° · arbres " + RG.arbres + " % · piquets " + RG.piquets + " m · visibilité " + RG.brouillard + " m · lissage " + RG.lissage + " m",
+    "5 dernières s : position " + km(n ? H5[0][3] : V.pos) + " → " + km(V.pos) + " · vitesse moy " + nb(moy(1), 1) + " km/h" + (V.impose != null ? " (imposée)" : "") + " · pente moy " + nb(moy(2), 1) + " % (de " + nb(n ? Math.min(...H5.map(x => x[2])) : 0, 1) + " à " + nb(n ? Math.max(...H5.map(x => x[2])) : 0, 1) + ") · images/s " + (f5.join(" ") || "?")].join("\n"); }
+$("#btnP").addEventListener("click", async () => { try { await navigator.clipboard.writeText(releve()); msg("📸 Relevé copié : colle-le à Claude.", 2000); } catch (x) { msg("Copie refusée par le navigateur.", 2500); } });
+
 // boucle
 let avant = performance.now();
 function taille() { R3.taille(M, innerWidth, innerHeight); } addEventListener("resize", taille); taille();
 R3.regler(M, RG);
 function boucle(now) { requestAnimationFrame(boucle); const dtv = Math.max(0, (now - avant) / 1000), dt = Math.min(0.1, dtv); avant = now; compter(now, dtv); if (!PB) return;
-  avancer(dt); const fp = fantPos(), ms = R3.image(M, V.pos, fp); if (ms) D.recons.push(Math.round(ms));
+  avancer(dt); noter(now); const fp = fantPos(), ms = R3.image(M, V.pos, fp); if (ms) D.recons.push(Math.round(ms));
   if (!boucle.n || now - boucle.n > 250) { boucle.n = now; hud(); carte(V.pos, fp); } }
 requestAnimationFrame(boucle);
 function hud() { const p = R3.pente(M, V.pos), bloc = (v, u, c) => '<div class="pan"><b' + (c ? ' style="color:' + c + '"' : "") + ">" + v + "</b><small>" + u + "</small></div>";

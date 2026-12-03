@@ -37,7 +37,10 @@ R3.profil = function (m, alts, pas, cons, trace) { m.prof = alts && alts.length 
 function plan(m, d) { const P = m.prof; if (!P || !P.xs) return [0, d]; const n = Math.min(P.xs.length, P.alts.length), x = Math.max(0, Math.min(n - 1, d / P.pas)), i = Math.floor(x), t = x - i,
     a = Math.max(0, i - 1), b = i, c = Math.min(n - 1, i + 1), e = Math.min(n - 1, i + 2), cr = (p0, p1, p2, p3) => 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t);
   return [cr(P.xs[a], P.xs[b], P.xs[c], P.xs[e]), cr(P.ys[a], P.ys[b], P.ys[c], P.ys[e])]; }   // courbe douce (Catmull-Rom) entre les points du tracé
-R3.alt = function (m, d) { const P = m.prof; if (!P) return 0; const a = P.alts, x = Math.max(0, Math.min(a.length - 1, d / P.pas)), i = Math.floor(x), j = Math.min(a.length - 1, i + 1); return a[i] + (a[j] - a[i]) * (x - i); };
+/* altitude au point d : courbe douce (Catmull-Rom) entre les points tous les « pas » m → pas de cassure aux changements de pente */
+R3.alt = function (m, d) { const P = m.prof; if (!P) return 0; const a = P.alts, n = a.length, x = Math.max(0, Math.min(n - 1, d / P.pas)), i = Math.floor(x), t = x - i,
+    p0 = a[Math.max(0, i - 1)], p1 = a[i], p2 = a[Math.min(n - 1, i + 1)], p3 = a[Math.min(n - 1, i + 2)];
+  return 0.5 * (2 * p1 + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (-p0 + 3 * p1 - 3 * p2 + p3) * t * t * t); };
 R3.pente = function (m, d) { const P = m.prof; if (!P) return 0; return (R3.alt(m, d + P.pas) - R3.alt(m, d - P.pas)) / (2 * P.pas) * 100; };
 function panneauKm(m, km) { const cle = "k" + km; if (m.panneaux[cle]) return m.panneaux[cle]; const c = document.createElement("canvas"); c.width = 128; c.height = 64; const x = c.getContext("2d");
   x.fillStyle = "#fff"; x.fillRect(0, 0, 128, 64); x.strokeStyle = "#b5461c"; x.lineWidth = 6; x.strokeRect(3, 3, 122, 58); x.fillStyle = "#222"; x.font = "bold 34px sans-serif"; x.textAlign = "center"; x.textBaseline = "middle";
