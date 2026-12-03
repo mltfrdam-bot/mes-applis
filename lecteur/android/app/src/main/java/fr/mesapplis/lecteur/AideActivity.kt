@@ -143,7 +143,7 @@ class AideActivity : Activity() {
         titre("📁 Playlist par dossier")
         texte(
             "• Dans un dossier (onglet Dossiers) : « 📃 Tout ajouter à une playlist ».\n" +
-                "• Dans une playlist, « ➕ Ajouter des titres » puis « 📁 Ajouter des dossiers entiers » : coche les dossiers, touche « Ajouter »."
+                "• Dans une playlist, « ➕ Ajouter des titres » : 🎵 Musique ou 🎬 Vidéos, ou « 📁 Ajouter des dossiers entiers » (coche les dossiers, touche « Ajouter »)."
         )
 
         titre("▶ À la suite, sans playlist")

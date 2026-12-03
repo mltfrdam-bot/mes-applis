@@ -51,6 +51,8 @@ class MainActivity : Activity() {
     private var triInverse = false
     private var analyse = ""
     private var nbDoublons = 0
+    /** Packs dézippés à la main trouvés dans les dossiers (playlist à créer en un appui). */
+    private var packsTrouves: List<PackTrouve> = emptyList()
 
     private val principal = Handler(Looper.getMainLooper())
     private val travail = Executors.newSingleThreadExecutor()
@@ -133,6 +135,7 @@ class MainActivity : Activity() {
         btnTraduction = findViewById(R.id.btnTraduction)
         btnTraduction.setOnClickListener { basculerTraduction() }
         bandeau.setOnClickListener {
+            if (reglagesManquants(this) == 0 && packsTrouves.isNotEmpty()) { proposerPackTrouve(); return@setOnClickListener }
             val cible = if (reglagesManquants(this) == 0 && nbDoublons > 0) DoublonsActivity::class.java else AideActivity::class.java
             startActivity(Intent(this, cible))
         }
@@ -225,6 +228,9 @@ class MainActivity : Activity() {
             // Doublons : proposés automatiquement dans le bandeau
             val d = Doublons.chercher(ctx, l).size
             principal.post { nbDoublons = d; majBandeau() }
+            // Pack dézippé à la main (ex. reçu par WhatsApp) : proposer de créer sa playlist
+            val packs = Pack.chercherPacks(ctx, l + v)
+            principal.post { packsTrouves = packs; majBandeau() }
             Sauvegarde.autoSiBesoin(ctx)
         }
     }
@@ -421,6 +427,27 @@ class MainActivity : Activity() {
         try { startActivityForResult(i, IMPORT_ZIP) } catch (e: Exception) { }
     }
 
+    /** 📦 Pack dézippé trouvé : créer sa playlist en un appui. */
+    private fun proposerPackTrouve() {
+        val p = packsTrouves.firstOrNull() ?: return
+        AlertDialog.Builder(this)
+            .setTitle("📦 Pack « ${p.nom} »")
+            .setMessage("${p.elements.size} titre(s) dans « ${p.dossier.trimEnd('/')} ».\n\nCréer la playlist « ${p.nom} » dans l'ordre du pack ? Aucun fichier n'est copié ni déplacé.")
+            .setPositiveButton("Créer la playlist") { _, _ ->
+                val r = Pack.creerPlaylist(this, p)
+                packsTrouves = packsTrouves.drop(1)
+                majBandeau(); afficher()
+                Pack.montrerRapport(this, "Pack « ${p.nom} »", r)
+            }
+            .setNeutralButton("Ne plus proposer") { _, _ ->
+                Pack.oublier(this, p)
+                packsTrouves = packsTrouves.drop(1)
+                majBandeau()
+            }
+            .setNegativeButton("Plus tard", null)
+            .show()
+    }
+
     private fun lancerCopie(d: DemandeCopie) {
         if (!CopieService.lancer(this, d)) Toast.makeText(this, "Une copie est déjà en cours", Toast.LENGTH_SHORT).show()
         Copie.suivre(this) { finCopie(it) }
@@ -428,6 +455,15 @@ class MainActivity : Activity() {
 
     /** Fin d'une copie : recharge la bibliothèque après un import, ou demande l'accès au dossier Musique. */
     private fun finCopie(r: RapportPack) {
+        if (r.filmsRefuse) {
+            AlertDialog.Builder(this)
+                .setTitle("Autoriser le dossier Movies")
+                .setMessage("Ce pack contient des vidéos : elles vont dans Movies. L'appli doit pouvoir y écrire (une seule fois). Dans la fenêtre qui s'ouvre, reste sur « Movies », touche « Utiliser ce dossier », puis « Autoriser ».")
+                .setPositiveButton("Continuer") { _, _ -> startActivityForResult(Acces.intentChoix("Movies"), DROIT_FILMS) }
+                .setNegativeButton("Annuler", null)
+                .show()
+            return
+        }
         if (r.musiqueRefusee) {
             AlertDialog.Builder(this)
                 .setTitle("Autoriser le dossier Musique")
@@ -451,6 +487,12 @@ class MainActivity : Activity() {
                 data?.clipData?.let { c -> for (i in 0 until c.itemCount) l += c.getItemAt(i).uri.toString() }
                 if (l.isEmpty()) data?.data?.let { l += it.toString() }
                 if (l.isNotEmpty()) lancerCopie(DemandeCopie("import", zips = l))
+            }
+            DROIT_FILMS -> {
+                Acces.garder(this, data)
+                if (Acces.arbreEcriture(this, "Movies") == null) {
+                    Toast.makeText(this, "Choisis bien le dossier « Movies » (sans entrer dans un sous-dossier).", Toast.LENGTH_LONG).show()
+                } else if (CopieService.reprendre(this)) Copie.suivre(this) { finCopie(it) }
             }
             DROIT_MUSIQUE -> {
                 Acces.garder(this, data)
@@ -529,7 +571,12 @@ class MainActivity : Activity() {
 
     private fun majBandeau() {
         val n = reglagesManquants(this)
-        if (n == 0 && nbDoublons > 0) {
+        if (n == 0 && packsTrouves.isNotEmpty()) {
+            bandeau.visibility = View.VISIBLE
+            val p = packsTrouves.first()
+            bandeau.text = if (packsTrouves.size == 1) "📦 Nouveau pack « ${p.nom} » (${p.elements.size} titres) : touche ici pour créer sa playlist."
+                else "📦 ${packsTrouves.size} nouveaux packs trouvés : touche ici pour créer leurs playlists."
+        } else if (n == 0 && nbDoublons > 0) {
             bandeau.visibility = View.VISIBLE
             bandeau.text = "🔁 $nbDoublons morceau${if (nbDoublons > 1) "x" else ""} en double : touche ici pour choisir quoi supprimer."
         } else if (n == 0) {
@@ -544,6 +591,7 @@ class MainActivity : Activity() {
         const val IMPORT_PACK = 51
         const val DROIT_MUSIQUE = 52
         const val IMPORT_ZIP = 53
+        const val DROIT_FILMS = 54
 
         fun droitsNecessaires(): Array<String> =
             if (Build.VERSION.SDK_INT >= 33) arrayOf(

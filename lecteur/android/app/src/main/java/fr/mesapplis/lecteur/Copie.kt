@@ -165,7 +165,7 @@ class CopieService : Service() {
             enCours = false
             travailleur = null
             principal.removeCallbacks(majNotif)
-            if (!r.musiqueRefusee) notificationFin(r)
+            if (!r.dossierRefuse) notificationFin(r)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
@@ -267,7 +267,7 @@ object Copie {
         if (act.isFinishing) return
         CopieService.rapport = null
         (act.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).cancel(72)
-        if (!r.musiqueRefusee) Pack.montrerRapport(act, CopieService.rapportTitre, r) {
+        if (!r.dossierRefuse) Pack.montrerRapport(act, CopieService.rapportTitre, r) {
             if (CopieService.reprendre(act)) suivre(act, fini)
         }
         fini(r)

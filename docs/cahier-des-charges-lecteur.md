@@ -238,6 +238,14 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - **💾 Enregistrer en playlist** : bouton en bas de la file d'attente (nouvelle playlist « Ma sélection du jj/mm » ou playlist existante).
 - **Petites pochettes sous la lecture en cours** : ★ Favoris · 🔥 Plus écoutées · 🆕 Récentes ; un appui = à la suite ; toucher l'onglet déjà choisi cache ou montre la bande.
 
+### 13.11 Vidéos dans les packs, pack dézippé repéré tout seul — *validé le 03/12/2026, livré le 03/12/2026 (version 2.3)*
+
+- **Ajouter des titres** : boutons 🎵 Musique / 🎬 Vidéos (les cochés restent cochés en passant de l'un à l'autre) ; « 📁 Ajouter des dossiers entiers » propose aussi les dossiers de vidéos.
+- **Import** : la musique va dans `Music/<nom>/`, les vidéos dans `Movies/<nom>/` avec leurs sous-titres. Le pack marque ses vidéos (`"video": true` dans `pack-lecteur.json`) ; sans cette marque, seuls les .mkv sont rangés comme vidéos. Movies doit être autorisé en écriture : demandé une fois, puis l'import reprend tout seul.
+- **Fenêtre du pack** : nombre de titres dont vidéos, taille totale (Mo ou Go), avertissement au-dessus de 2 Go (limite d'un fichier sur WhatsApp).
+- **Pack dézippé à la main** (ex. reçu par WhatsApp et dézippé dans Musique) : au chargement, le Lecteur cherche `pack-lecteur.json` dans les dossiers de la bibliothèque (dossier Musique autorisé). Bandeau « 📦 Nouveau pack « X » : touche ici pour créer sa playlist » → « Créer la playlist » (dans l'ordre du pack, rien n'est copié), « Plus tard » ou « Ne plus proposer ». Un même pack n'est proposé qu'une fois.
+- Reporté (pas encore validé) : « Ouvrir avec Lecteur » directement depuis WhatsApp.
+
 ### 13.3 Voix traduite pour les podcasts (plus tard, à confirmer)
 
 - Idée : écouter un podcast anglais en français. L'appli écrit ce qui est dit, le traduit, puis le lit avec une voix française d'Android, la voix d'origine baissée en fond.

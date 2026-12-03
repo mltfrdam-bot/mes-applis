@@ -47,18 +47,20 @@ object Acces {
         ctx.contentResolver.openInputStream(uri)?.use { it.readBytes() }
     } catch (e: Exception) { null }
 
-    /** Dossier Musique autorisé en écriture (pour ranger les chansons d'un pack importé), ou null. */
-    fun arbreMusique(ctx: Context): Uri? = ctx.contentResolver.persistedUriPermissions.filter { it.isWritePermission }.map { it.uri }.firstOrNull {
+    /** Dossier [dossier] (« Music », « Movies ») autorisé en écriture (pour ranger un pack importé), ou null. */
+    fun arbreEcriture(ctx: Context, dossier: String): Uri? = ctx.contentResolver.persistedUriPermissions.filter { it.isWritePermission }.map { it.uri }.firstOrNull {
         val id = try { DocumentsContract.getTreeDocumentId(it) } catch (e: Exception) { "" }
-        id == "primary:Music" || id == "primary:"
+        id == "primary:$dossier" || id == "primary:"
     }
 
-    /** Ouvre le sélecteur Android directement sur le dossier Musique. */
-    fun intentChoix(): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+    fun arbreMusique(ctx: Context): Uri? = arbreEcriture(ctx, "Music")
+
+    /** Ouvre le sélecteur Android directement sur le dossier Musique (ou [dossier]). */
+    fun intentChoix(dossier: String = "Music"): Intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         putExtra(
             DocumentsContract.EXTRA_INITIAL_URI,
-            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:Music")
+            DocumentsContract.buildDocumentUri("com.android.externalstorage.documents", "primary:$dossier")
         )
     }
 

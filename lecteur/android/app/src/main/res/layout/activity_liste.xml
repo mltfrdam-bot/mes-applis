@@ -64,6 +64,8 @@
             android:paddingTop="2dp"
             android:paddingEnd="12dp"
             android:paddingBottom="10dp">
+            <TextView android:id="@+id/btnChoixMusique" style="@style/BoutonAction" android:text="🎵 Musique" android:visibility="gone" />
+            <TextView android:id="@+id/btnChoixVideos" style="@style/BoutonAction" android:text="🎬 Vidéos" android:visibility="gone" />
             <TextView android:id="@+id/btnToutLire" style="@style/BoutonAction" android:background="@drawable/bg_bouton" android:textColor="#FFFFFF" android:text="▶ Tout lire" />
             <TextView android:id="@+id/btnAleatoire" style="@style/BoutonAction" android:text="🔀 Aléatoire" />
             <TextView android:id="@+id/btnAjouter" style="@style/BoutonAction" android:text="➕ Ajouter des titres" android:visibility="gone" />

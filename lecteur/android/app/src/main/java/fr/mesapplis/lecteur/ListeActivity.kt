@@ -97,6 +97,8 @@ class ListeActivity : Activity() {
             if (l.isNotEmpty()) Actions.choisirPlaylist(this, l, nomPropose = titre.text.toString())
         }
         findViewById<View>(R.id.btnDossiers).setOnClickListener { choisirDossiers() }
+        findViewById<View>(R.id.btnChoixMusique).setOnClickListener { choixVideos = false; charger() }
+        findViewById<View>(R.id.btnChoixVideos).setOnClickListener { choixVideos = true; charger() }
         findViewById<View>(R.id.btnChoisir).setOnClickListener {
             if (adaptateur.pistes.isEmpty()) return@setOnClickListener
             SelectionActivity.ouvrir(this, if (type == "playlist") "Playlist" else "Dossier", adaptateur.pistes.toList(), if (type == "playlist") cle else null)
@@ -118,6 +120,8 @@ class ListeActivity : Activity() {
                 findViewById<View>(R.id.btnToutLire).visibility = View.GONE
                 findViewById<View>(R.id.btnAleatoire).visibility = View.GONE
                 findViewById<View>(R.id.btnDossiers).visibility = View.VISIBLE
+                findViewById<View>(R.id.btnChoixMusique).visibility = View.VISIBLE
+                findViewById<View>(R.id.btnChoixVideos).visibility = View.VISIBLE
                 btnValider.visibility = View.VISIBLE
                 adaptateur.mode = Mode.CHOIX
                 majValider()
@@ -188,7 +192,17 @@ class ListeActivity : Activity() {
             "choix" -> {
                 val p = base.playlist(cle)
                 val deja = base.elements(cle).map { it.empreinte }.toHashSet()
-                source = Bibliotheque.derniere.filter { it.empreinte == null || it.empreinte !in deja }.sortedBy { it.titre.lowercase() }
+                val tout = if (choixVideos) Bibliotheque.videos else Bibliotheque.derniere
+                source = tout.filter { it.empreinte == null || it.empreinte !in deja }.sortedBy { it.titre.lowercase() }
+                // Les titres cochés restent cochés en passant de 🎵 Musique à 🎬 Vidéos
+                adaptateur.choisis.clear()
+                source.forEach { if (choisiesUri.containsKey(it.uri.toString())) adaptateur.choisis += it.id }
+                listOf(R.id.btnChoixMusique to !choixVideos, R.id.btnChoixVideos to choixVideos).forEach { (id, actif) ->
+                    findViewById<TextView>(id).apply {
+                        setBackgroundResource(if (actif) R.drawable.bg_bouton else R.drawable.bg_bouton_clair)
+                        setTextColor(if (actif) android.graphics.Color.WHITE else getColor(R.color.accent))
+                    }
+                }
                 titre.text = "Ajouter à « ${p?.nom ?: ""} »"
                 sousTitre.text = "Coche les titres, puis touche « Ajouter »"
             }
@@ -241,6 +255,8 @@ class ListeActivity : Activity() {
         if (CopieService.enCours) { Copie.suivre(this); return }
         val taille = presentes.sumOf { it.taille }
         val mo = { o: Long -> String.format("%.0f", o / 1048576.0) }
+        val taillePack = if (taille >= 1L shl 30) String.format("%.1f Go", taille / 1073741824.0) else "${mo(taille)} Mo"
+        val nbVideos = presentes.count { Format.estVideo(it.uri.toString()) }
         val pad = (20 * resources.displayMetrics.density).toInt()
         val rDossier = RadioButton(this).apply { id = View.generateViewId(); text = "📁 Dossier — se lit aussi sur un autoradio, une télé, un PC" }
         val rZip = RadioButton(this).apply {
@@ -256,7 +272,11 @@ class ListeActivity : Activity() {
         val vue = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, 0)
-            addView(TextView(context).apply { text = "${presentes.size} chanson(s) avec leurs paroles, environ ${mo(taille)} Mo."; textSize = 14f })
+            addView(TextView(context).apply {
+                textSize = 14f
+                text = "${presentes.size} titre(s)" + (if (nbVideos > 0) " dont $nbVideos vidéo(s)" else "") + " avec paroles et sous-titres : $taillePack au total." +
+                    (if (taille > 2L * 1000 * 1000 * 1000) "\n⚠️ Pour WhatsApp : 2 Go maximum par fichier." else "")
+            })
             addView(groupe)
             addView(avecLecteur)
             addView(TextView(context).apply {
@@ -299,7 +319,8 @@ class ListeActivity : Activity() {
     private fun choisirDossiers() {
         val base = Base.de(this)
         val deja = base.elements(cle).map { it.empreinte }.toHashSet()
-        val dossiers = GroupesAdaptateur.dossiers(Bibliotheque.derniere)
+        val tout = Bibliotheque.derniere + Bibliotheque.videos
+        val dossiers = GroupesAdaptateur.dossiers(tout)
         if (dossiers.isEmpty()) return
         val coches = BooleanArray(dossiers.size)
         AlertDialog.Builder(this)
@@ -308,7 +329,7 @@ class ListeActivity : Activity() {
             .setPositiveButton("Ajouter") { _, _ ->
                 val choisis = dossiers.filterIndexed { i, _ -> coches[i] }.map { it.cle }
                 if (choisis.isEmpty()) return@setPositiveButton
-                val l = choisis.flatMap { d -> trierDossier(Bibliotheque.derniere.filter { it.dossier == d }) }
+                val l = choisis.flatMap { d -> trierDossier(tout.filter { it.dossier == d }) }
                     .filter { it.empreinte == null || it.empreinte !in deja }
                 l.forEach { Actions.empreinte(this, it) }
                 val n = base.ajouter(cle, l)
@@ -345,17 +366,20 @@ class ListeActivity : Activity() {
         m.show()
     }
 
+    private var choixVideos = false
+    /** Titres cochés (musique et vidéos), par adresse : les numéros des vidéos et des musiques peuvent se ressembler. */
+    private val choisiesUri = LinkedHashMap<String, Piste>()
+
     private fun majValider() {
-        val n = adaptateur.choisis.size
+        val n = choisiesUri.size
         btnValider.text = if (n == 0) "Coche des titres" else "Ajouter $n titre${if (n > 1) "s" else ""}"
         btnValider.alpha = if (n == 0) 0.5f else 1f
     }
 
     private fun validerChoix() {
         if (type == "file") { enregistrerFile(); return }
-        if (adaptateur.choisis.isEmpty()) return
-        val parId = source.associateBy { it.id }
-        val choisies = adaptateur.choisis.mapNotNull { parId[it] }
+        if (choisiesUri.isEmpty()) return
+        val choisies = choisiesUri.values.toList()
         choisies.forEach { Actions.empreinte(this, it) }
         val n = Base.de(this).ajouter(cle, choisies)
         Toast.makeText(this, "✅ $n titre${if (n > 1) "s" else ""} ajouté${if (n > 1) "s" else ""}", Toast.LENGTH_SHORT).show()
@@ -379,6 +403,7 @@ class ListeActivity : Activity() {
             when {
                 type == "choix" -> {
                     if (!adaptateur.choisis.add(p.id)) adaptateur.choisis.remove(p.id)
+                    if (choisiesUri.remove(p.uri.toString()) == null) choisiesUri[p.uri.toString()] = p
                     adaptateur.notifyItemChanged(position)
                     majValider()
                 }
