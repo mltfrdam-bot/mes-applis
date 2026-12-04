@@ -261,6 +261,13 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - Téléchargement avec barre de progression, puis installation Android. La première fois, Android demande d'autoriser l'installation depuis le Lecteur : après l'autorisation, l'installation reprend toute seule. Playlists, chansons et favoris gardés.
 - Lien direct à envoyer si besoin : https://github.com/mltfrdam-bot/mes-applis/releases/download/lecteur/Lecteur.apk
 
+### 13.15 📡 Télécommande depuis un autre téléphone — *validé le 04/12/2026, livré le 04/12/2026 (version 2.6, test)*
+
+- Sur l'appareil qui joue (ex. tablette) : bouton 📡 en haut de l'écran principal → QR code + adresse, « ✅ N téléphone(s) connecté(s) ». L'écran reste allumé ; la télécommande continue hors de cet écran jusqu'à « ⏹ Arrêter ».
+- Sur l'autre téléphone : scan du QR → page dans Chrome (rien à installer). Lecture/pause, précédent/suivant, position, volume de l'appareil qui joue, aléatoire, répétition ; onglets Titres (plus récents d'abord ou A → Z, recherche), Playlists, ★ Favoris, File (aller à un titre, retirer). Un titre : ▶ Lire maintenant, ⏭ Lire ensuite (ordre du choix gardé), ➕ À la fin.
+- Pas d'internet : seulement le même réseau (Wi-Fi de la box, ou point d'accès du téléphone même sans données). Petit serveur local dans le Lecteur (port 8642), code secret de 8 lettres dans le QR ; le code reste le même (QR imprimable), « 🔄 Nouveau code » rend les anciens QR inutilisables. Wi-Fi gardé éveillé pendant la télécommande. Rapport avec 📋 Copier.
+- Plus tard : la tablette crée elle-même son réseau (QR 1 : Wi-Fi, QR 2 : télécommande), mode karaoké (prénom + chanson dans la file).
+
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 
 - **Karaoké à plusieurs** : la tablette joue le karaoké et affiche la file d'attente (« Prochain : prénom — titre ») ; le téléphone passe de main en main pour choisir son morceau, ou chaque invité scanne un QR code (page dans son navigateur, rien à installer). Même Wi-Fi ou point d'accès, sans internet. Deux QR (1 : Wi-Fi, 2 : choisir sa chanson), imprimables (bouton « 🖨️ Imprimer les QR codes »), l'appli vérifie que le QR 2 imprimé est toujours bon.

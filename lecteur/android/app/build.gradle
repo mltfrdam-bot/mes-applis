@@ -51,4 +51,6 @@ dependencies {
     // 🌐 Traduction sur le téléphone : pack de langue téléchargé une seule fois
     implementation "com.google.mlkit:translate:17.0.3"
     implementation "com.google.mlkit:language-id:17.0.6"
+    // 📡 Télécommande : dessin du QR code (petite bibliothèque, rien à installer)
+    implementation "com.google.zxing:core:3.5.3"
 }

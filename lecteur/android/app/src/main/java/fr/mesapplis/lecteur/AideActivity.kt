@@ -146,6 +146,12 @@ class AideActivity : Activity() {
                 "• Sans le Lecteur : les chansons se lisent avec n'importe quel lecteur (un zip s'ouvre avec « Mes fichiers » → Extraire)."
         )
 
+        titre("📡 Télécommande (piloter depuis un autre téléphone)")
+        texte("Sur l'appareil qui joue (ex. la tablette) : touche 📡 en haut de l'écran principal. Un QR code s'affiche.\n" +
+                "Sur l'autre téléphone : scanne le QR avec l'appareil photo ou Google Lens. Une page s'ouvre dans Chrome : titres, playlists, favoris et file d'attente de l'appareil qui joue. Touche un titre : ▶ Lire maintenant, ⏭ Lire ensuite ou ➕ À la fin. Lecture, pause, suivant, position et volume en haut.\n" +
+                "Rien à installer sur l'autre téléphone, pas besoin d'internet : seulement le même Wi-Fi (box, ou point d'accès du téléphone même sans données). Si la tablette dit « pas d'accès à internet », touche « Rester connecté ».")
+        contenu.addView(bouton("📡 Ouvrir la télécommande", false) { startActivity(Intent(this, TelecommandeActivity::class.java)) }, marge(8))
+
         titre("📁 Playlist par dossier")
         texte(
             "• Dans un dossier (onglet Dossiers) : « 📃 Tout ajouter à une playlist ».\n" +
