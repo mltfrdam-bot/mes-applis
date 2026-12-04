@@ -204,7 +204,8 @@ object Telecommande {
             val x = e.read()
             if (x < 0) return if (b.size() == 0) null else b.toString("UTF-8")
             if (x == '\n'.code) return b.toString("UTF-8").trimEnd('\r')
-            if (b.size() < 8192) b.write(x)
+            // Ligne longue permise : « Lire maintenant » depuis Titres envoie toute la liste affichée (2 000 titres et plus)
+            if (b.size() < 1_000_000) b.write(x)
         }
     }
 

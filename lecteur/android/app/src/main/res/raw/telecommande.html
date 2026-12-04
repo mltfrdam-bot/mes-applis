@@ -209,7 +209,7 @@ $('liste').addEventListener('click', async ev => {
   if(l.dataset.i){
     const p = parId[l.dataset.i]; const liste = visibles();
     feuille(p.t + (p.a ? ' — '+p.a : ''), [
-      ['▶ Lire maintenant', ()=>cmd('jouer', {v: liste.map(x=>x.i).join(','), i: p.i})],
+      ['▶ Lire maintenant', ()=>cmd('jouer', {i: p.i, v: liste.map(x=>x.i).join(',')})],
       ['⏭ Lire ensuite', ()=>cmd('ensuite', {v:p.i})],
       ['➕ À la fin de la file', ()=>cmd('fin', {v:p.i})],
     ]);
