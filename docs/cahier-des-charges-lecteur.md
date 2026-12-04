@@ -268,6 +268,21 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - Pas d'internet : seulement le même réseau (Wi-Fi de la box, ou point d'accès du téléphone même sans données). Petit serveur local dans le Lecteur (port 8642), code secret de 8 lettres dans le QR ; le code reste le même (QR imprimable), « 🔄 Nouveau code » rend les anciens QR inutilisables. Wi-Fi gardé éveillé pendant la télécommande. Rapport avec 📋 Copier.
 - Plus tard : la tablette crée elle-même son réseau (QR 1 : Wi-Fi, QR 2 : télécommande), mode karaoké (prénom + chanson dans la file).
 
+### 13.16 🎮 Piloter un autre appareil depuis le Lecteur — *validé le 04/12/2026, livré le 04/12/2026 (version 2.7)*
+
+- 📡 en haut ouvre un choix : « 🎮 Piloter « Redmi Pad… » » (appareils retenus), « 📷 Scanner le QR d'un autre appareil » (scanner de Google, sans autorisation caméra), « 🔗 Coller un lien », « 📺 Cet appareil joue (montrer son QR) ».
+- L'écran Piloter montre la même télécommande que dans Chrome, dans le Lecteur. Notification et écran verrouillé : lecture/pause, suivant, précédent, titre et pochette de l'appareil piloté. Boutons de volume du téléphone = volume de l'appareil piloté.
+- Adresse changée (nouveau point d'accès) : le Lecteur cherche sur le réseau l'appareil qui a le même code et le retient.
+- ⋮ : Réessayer, Arrêter de piloter (enlève la notification), Oublier l'appareil.
+
+### 13.17 🎤 Karaoké avec la télécommande — *validé le 04/12/2026, à coder*
+
+- Onglet 🎤 Vidéos dans la télécommande, « Lire ensuite » / « À la fin » pour les vidéos.
+- Prénom du chanteur demandé à l'ajout (retenu par le téléphone) ; file « Marie — titre ».
+- Tablette : 15 s avant la fin de la vidéo, bandeau « 🎤 Prochain : Marie — titre » ; la suivante démarre en plein écran.
+- Historique gardé d'une soirée à l'autre : qui a chanté quoi (et ses chansons à elle, pour la rejouer vite).
+- File équitable : une personne peut mettre 3-4 chansons d'affilée ; dès que d'autres chanteurs s'inscrivent, chacun son tour (une chanson par personne, à tour de rôle).
+
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 
 - **Karaoké à plusieurs** : la tablette joue le karaoké et affiche la file d'attente (« Prochain : prénom — titre ») ; le téléphone passe de main en main pour choisir son morceau, ou chaque invité scanne un QR code (page dans son navigateur, rien à installer). Même Wi-Fi ou point d'accès, sans internet. Deux QR (1 : Wi-Fi, 2 : choisir sa chanson), imprimables (bouton « 🖨️ Imprimer les QR codes »), l'appli vérifie que le QR 2 imprimé est toujours bon.

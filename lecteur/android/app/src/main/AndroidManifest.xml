@@ -27,6 +27,7 @@
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
         android:allowBackup="true"
+        android:usesCleartextTraffic="true"
         android:theme="@style/Theme.Lecteur">
 
         <activity
@@ -83,6 +84,13 @@
             android:theme="@style/Theme.Lecteur.Translucide"
             android:parentActivityName=".MainActivity" />
 
+        <!-- 🎮 Piloter un autre appareil (page de sa télécommande, en http sur le Wi-Fi local) -->
+        <activity
+            android:name=".PiloterActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:parentActivityName=".MainActivity" />
+
         <activity
             android:name=".TelecommandeActivity"
             android:exported="false"
@@ -101,6 +109,12 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+
+        <!-- 🎮 Notification et volume de l'appareil piloté (pas de filtre : un seul service de lecture pour le casque) -->
+        <service
+            android:name=".PiloteService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <!-- 📦 Copie des packs en arrière-plan (notification avec la progression) -->
         <service

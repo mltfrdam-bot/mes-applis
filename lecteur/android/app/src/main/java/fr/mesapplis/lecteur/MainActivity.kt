@@ -129,7 +129,7 @@ class MainActivity : Activity() {
         }
         onglet = base.lire("onglet")?.toIntOrNull()?.coerceIn(0, 4) ?: 0
 
-        findViewById<View>(R.id.btnTelecommande).setOnClickListener { startActivity(Intent(this, TelecommandeActivity::class.java)) }
+        findViewById<View>(R.id.btnTelecommande).setOnClickListener { PiloterActivity.choisir(this) }
         findViewById<View>(R.id.btnAide).setOnClickListener { startActivity(Intent(this, AideActivity::class.java)) }
         findViewById<View>(R.id.btnDonnees).setOnClickListener { startActivity(Intent(this, DonneesActivity::class.java)) }
         findViewById<View>(R.id.btnActualiser).setOnClickListener { actualiser() }

@@ -150,7 +150,8 @@ class AideActivity : Activity() {
         texte("Sur l'appareil qui joue (ex. la tablette) : touche 📡 en haut de l'écran principal. Un QR code s'affiche.\n" +
                 "Sur l'autre téléphone : scanne le QR avec l'appareil photo ou Google Lens. Une page s'ouvre dans Chrome : titres, playlists, favoris et file d'attente de l'appareil qui joue. Touche un titre : ▶ Lire maintenant, ⏭ Lire ensuite ou ➕ À la fin. Lecture, pause, suivant, position et volume en haut.\n" +
                 "Rien à installer sur l'autre téléphone, pas besoin d'internet : seulement le même Wi-Fi (box, ou point d'accès du téléphone même sans données). Si la tablette dit « pas d'accès à internet », touche « Rester connecté ».")
-        contenu.addView(bouton("📡 Ouvrir la télécommande", false) { startActivity(Intent(this, TelecommandeActivity::class.java)) }, marge(8))
+        texte("🎮 Piloter depuis le Lecteur (sans Chrome) : sur ton téléphone, 📡 → « 📷 Scanner le QR d'un autre appareil » une seule fois. Ensuite 📡 → « 🎮 Piloter … » suffit. Commandes dans la notification et sur l'écran verrouillé ; les boutons de volume du téléphone règlent le son de l'autre appareil. Si son adresse change (nouveau point d'accès), le Lecteur le retrouve tout seul.")
+        contenu.addView(bouton("📡 Télécommande", false) { PiloterActivity.choisir(this) }, marge(8))
 
         titre("📁 Playlist par dossier")
         texte(

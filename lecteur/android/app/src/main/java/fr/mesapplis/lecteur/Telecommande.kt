@@ -87,6 +87,11 @@ object Telecommande {
 
     fun lien(c: Context): String? = adresseIp()?.let { "http://$it:$port/?k=${code(c)}" }
 
+    /** Nom lisible de l'appareil (« Redmi Pad 2 »), sinon son modèle. */
+    fun nomAppareil(c: Context): String =
+        (try { android.provider.Settings.Global.getString(c.contentResolver, "device_name") } catch (e: Exception) { null })
+            ?.takeIf { it.isNotBlank() } ?: android.os.Build.MODEL
+
     fun telephonesConnectes(): Int {
         val limite = System.currentTimeMillis() - 30_000
         vus.entries.removeIf { it.value < limite }
@@ -183,6 +188,7 @@ object Telecommande {
                 when (route) {
                     "/" -> repondre(sortie, 200, "text/html; charset=utf-8", c.resources.openRawResource(R.raw.telecommande).use { it.readBytes() })
                     "/etat" -> json(sortie, etat(c))
+                    "/info" -> json(sortie, JSONObject().put("nom", nomAppareil(c)))
                     "/biblio" -> json(sortie, biblio(c))
                     "/playlist" -> json(sortie, playlist(c, params["id"] ?: ""))
                     "/cmd" -> { commandes++; json(sortie, commande(c, params)) }
@@ -247,7 +253,7 @@ object Telecommande {
         for (p in Base.de(c).playlists()) pl.put(JSONObject().apply { put("id", p.id); put("n", p.nom); put("c", p.nombre) })
         return JSONObject().apply {
             put("pistes", tab); put("playlists", pl)
-            put("appareil", android.os.Build.MODEL)
+            put("appareil", nomAppareil(c))
         }
     }
 

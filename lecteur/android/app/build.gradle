@@ -53,4 +53,6 @@ dependencies {
     implementation "com.google.mlkit:language-id:17.0.6"
     // 📡 Télécommande : dessin du QR code (petite bibliothèque, rien à installer)
     implementation "com.google.zxing:core:3.5.3"
+    // 🎮 Piloter : scanner de QR de Google (aucune autorisation caméra, préparé une fois avec internet)
+    implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
 }
