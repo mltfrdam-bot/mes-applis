@@ -911,7 +911,12 @@ function veloTranches(R, pas) { const V = R.velo, L = (V && V.l) || [], fc = {},
 function lignesVelo(R) { const V = R.velo; if (!V) return []; const T = ["", "HOME-TRAINER : " + veloResume(V).join(" · ") + (V.vitMoy != null ? " · " + String(V.vitMoy).replace(".", ",") + " km/h moy" : ""), "Tranche | Watts moy / max | Cadence | Vitesse | FC moy | Mode"];
   veloTranches(R).forEach(t => T.push([chrono(t.debut), (t.w != null ? t.w + " / " + t.wMax : "–"), (t.cad != null ? t.cad : "–"), (t.vit != null ? String(t.vit).replace(".", ",") + " km/h" : "–"), (t.fc || "–"), t.mode].join(" | ")));
   /* essai 42 : journal des changements — réaction du home-trainer (watts mesurés 1, 3 et 5 s après) */
-  const J = Array.isArray(V.j) ? V.j : []; if (J.length) { T.push("", "Changements (réaction du home-trainer) : " + J.length, "Temps | Changement | Demandé avant → après | Cadence | W +1 s | +3 s | +5 s");
+  /* 🫀 essai 56 : récupérations cardiaques (panneaux « Récup ») en tableau à part */
+  const RC = (Array.isArray(V.j) ? V.j : []).filter(x => /^Récup cardiaque/.test(String(x[1] || "")));
+  if (RC.length) { T.push("", "🫀 Récupération cardiaque (baisse du cœur en 1 minute, depuis le pic) : " + RC.length, "Temps | N° | Départ | Pic | 30 s | 60 s | Baisse");
+    RC.forEach(x => { const t = String(x[1]), n = (re) => { const m = re.exec(t); return m ? m[1] : "–"; };
+      T.push(/baisse/.test(t) ? [chrono(x[0]), n(/cardiaque (\d+)/), n(/départ (\d+)/), n(/pic (\d+)/), n(/30 s (\d+|–)/), n(/60 s (\d+)/), "−" + n(/baisse (-?\d+)/)].join(" | ") : chrono(x[0]) + " | " + t); }); }
+  const J = (Array.isArray(V.j) ? V.j : []).filter(x => !/^Récup cardiaque/.test(String(x[1] || ""))); if (J.length) { T.push("", "Changements (réaction du home-trainer) : " + J.length, "Temps | Changement | Demandé avant → après | Cadence | W +1 s | +3 s | +5 s");
     const w = (x) => x >= 0 ? String(x) : "–"; J.forEach(x => T.push([chrono(x[0]), x[1], w(x[2]) + " → " + w(x[3]) + " W", x[4] > 0 ? x[4] : "–", w(x[5]), w(x[6]), w(x[7])].join(" | "))); }
   return T; }
 

@@ -50,6 +50,9 @@ function panneauConsigne(m, t) { const cle = "c:" + t; if (m.panneaux[cle]) retu
   x.textAlign = "center"; x.textBaseline = "middle";
   if (u.startsWith("SPRINT")) { const n = /SPRINT\D*(\d+)/.exec(u), v = /\bV ?(\d{1,2})\b/.exec(u); x.fillStyle = "#1f5fbf"; x.fillRect(8, 8, 240, 240); x.strokeStyle = "#fff"; x.lineWidth = 10; x.strokeRect(20, 20, 216, 216);
     x.fillStyle = "#fff"; x.font = "bold 50px sans-serif"; x.fillText("SPRINT", 128, 80); x.font = "bold 56px sans-serif"; x.fillText(n ? n[1] + " s" : "", 128, 140); x.font = "bold 44px sans-serif"; x.fillText(v ? "V" + v[1] : "", 128, 200); }
+  else if (/^(R[ÉE]CUP|EFFORT)/.test(u)) { const rc = /^R/.test(u), v = /\bV ?(\d{1,2})\b/.exec(u), mn = /(\d+)\s*MIN/.exec(u);   // essai 56 : panneaux carrés vert « RÉCUP » / orange « EFFORT »
+    x.fillStyle = rc ? "#1e8e3e" : "#e8710a"; x.fillRect(8, 8, 240, 240); x.strokeStyle = "#fff"; x.lineWidth = 10; x.strokeRect(20, 20, 216, 216);
+    x.fillStyle = "#fff"; x.font = "bold " + (rc ? 58 : 50) + "px sans-serif"; x.fillText(rc ? "RÉCUP" : "EFFORT", 128, 72); x.font = "bold 46px sans-serif"; x.fillText(rc ? "❤ 1 min" : (mn ? mn[1] + " min" : ""), 128, 135); x.font = "bold 46px sans-serif"; x.fillText(v ? "V" + v[1] : "", 128, 198); }
   else { x.fillStyle = "#fff"; x.beginPath(); x.arc(128, 128, 120, 0, 7); x.fill(); x.strokeStyle = "#d0021b"; x.lineWidth = 26; x.beginPath(); x.arc(128, 128, 104, 0, 7); x.stroke();
     x.fillStyle = "#111"; x.font = "bold " + (u.length <= 3 ? 92 : u.length <= 5 ? 60 : 40) + "px sans-serif"; x.fillText(u.slice(0, 8), 128, 134); }
   return (m.panneaux[cle] = new m.T.CanvasTexture(c)); }
@@ -83,7 +86,7 @@ R3.construire = function (m, d0) { const T = m.T, E = m.regl.sens; if (m.groupe)
   const face = (o, d) => { const t = R3.direction(m, d); o.rotation.y = Math.atan2(-t[0], -t[1]); };   // panneau tourné vers le cycliste qui arrive
   for (let d = Math.max(100, Math.ceil(de / 100) * 100); d < a; d += 100) { const p = new T.Mesh(new T.PlaneGeometry(1.4, 0.7), new T.MeshBasicMaterial({ map: panneauKm(m, Math.round(d / 100)), side: T.DoubleSide })); const w = W(d, 3.8); p.position.set(w[0], y(d) + 1.6, w[1]); face(p, d); G.add(p);
     const mt = new T.Mesh(new T.BoxGeometry(0.08, 1.3, 0.08), new T.MeshLambertMaterial({ color: "#777" })); mt.position.set(w[0], y(d) + 0.65, w[1]); G.add(mt); }
-  ((m.prof && m.prof.cons) || []).forEach(([d, t]) => { if (d < de || d > a) return; const carre = String(t).toUpperCase().startsWith("SPRINT");
+  ((m.prof && m.prof.cons) || []).forEach(([d, t]) => { if (d < de || d > a) return; const carre = /^(SPRINT|R[ÉE]CUP|EFFORT)/.test(String(t).toUpperCase());
     const p = new T.Mesh(carre ? new T.PlaneGeometry(2.2, 2.2) : new T.CircleGeometry(1.2, 40), new T.MeshBasicMaterial({ map: panneauConsigne(m, t), transparent: !carre, side: T.DoubleSide }));
     const w = W(d, 3.4); p.position.set(w[0], y(d) + 2.8, w[1]); face(p, d); G.add(p); const mt = new T.Mesh(new T.CylinderGeometry(0.06, 0.06, 2.8, 8), new T.MeshLambertMaterial({ color: "#8a8a8a" })); mt.position.set(w[0], y(d) + 1.4, w[1]); G.add(mt); });
   const arbres = [], prob = m.regl.arbres / 100; for (let s = Math.floor(de / 7); s * 7 < a; s++) [-1, 1].forEach(c => { if (hasard(s * 2 + (c > 0 ? 1 : 0)) >= prob) return; const x = c * (5.5 + hasard(s * 3 + c) * (m.prof && m.prof.xs ? 30 : 45)), d = s * 7 + hasard(s * 5 + c) * 6; arbres.push([x, d, 0.7 + hasard(s * 7 + c) * 0.9]); });

@@ -945,6 +945,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 if (v.mode() == Ftms.VTT && vtt != null) sb.append(",\"vtt\":").append(vtt.etatJson(penteRoute, vttCible));
                 ParcoursHt rt = route; if (rt != null) sb.append(",\"route\":").append(rt.etatJson()).append(",\"routeId\":").append(routeDebut);
                 int rp = rappelMontrer(); if (rp > 0) sb.append(",\"rappel\":").append(rp);
+                String rcj = recupJson(System.currentTimeMillis()); if (rcj != null) sb.append(",\"recup\":").append(rcj);
                 if (balade) sb.append(",\"balade\":{\"g\":").append(baladeG).append(",\"d\":").append(baladeD).append('}');
                 PlanSeance ps = plan; if (ps != null) sb.append(",\"plan\":").append(ps.etatJson()).append(",\"planId\":").append(planDebut);
                 TestFtp tf = ftp; if (tf != null) sb.append(",\"ftp\":").append(tf.etatJson()).append(",\"ftpId\":").append(ftpDebut);
@@ -1073,7 +1074,44 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         if (maintenant - routeSauveMs >= 3000 || r.fini) { routeSauveMs = maintenant; routeSauver(); }
         String p = r.prendreADire();
         if (p != null) { parler(p); if (p.startsWith("Dans") || p.startsWith("Côte") || p.startsWith("Arrivée")) journal(p.length() > 70 ? p.substring(0, 70) : p, vttCible, vttCible); }
-        panneauSeconde(r.prendreAtteinte(), maintenant);
+        ParcoursHt.Consigne c = r.prendreAtteinte();
+        panneauSeconde(c, maintenant);
+        recupSeconde(c, maintenant);
+    }
+
+    // ---------- 🫀 essai 56 : récupération cardiaque au panneau « Récup » ----------
+    // Au panneau : FC de départ ; pendant 60 s : le plus haut atteint (le cœur monte encore quelques secondes) et la FC à 30 s ;
+    // à 60 s : baisse = pic − FC à 60 s, dite à voix haute et notée dans le journal (« Récup cardiaque … ») → tableau du 📋 détail.
+    private long recupDebut = 0, recupFinMs = 0; private int recupFc0 = 0, recupPic = 0, recupFc30 = 0, recupFc60 = 0, recupNo = 0; private boolean recupFini = true;
+    static boolean estRecup(String t) {
+        if (t == null) return false;
+        String u = java.text.Normalizer.normalize(t, java.text.Normalizer.Form.NFD).replaceAll("\\p{M}", "").trim().toLowerCase(Locale.ROOT);
+        return u.startsWith("recup");
+    }
+    private void recupSeconde(ParcoursHt.Consigne c, long maintenant) {
+        if (c != null && estRecup(c.texte)) {
+            int f = fcFraiche();
+            if (f > 0) { recupDebut = maintenant; recupFc0 = f; recupPic = f; recupFc30 = 0; recupFc60 = 0; recupFini = false; recupNo++;
+                vibrer(new long[]{0, 300, 150, 300}); parler("Récupération ! Pédale tout doux, je mesure ton cœur pendant une minute."); }
+            else journal("Récup cardiaque : pas de cardio (ceinture ?)", -1, -1);
+        }
+        if (recupFini) return;
+        int f = fcFraiche(); long s = (maintenant - recupDebut) / 1000;
+        if (f > recupPic) recupPic = f;
+        if (s >= 30 && recupFc30 == 0 && f > 0) recupFc30 = f;
+        if (s >= 60) { recupFini = true; recupFinMs = maintenant; recupFc60 = f;
+            if (f > 0) { int b = recupPic - f;
+                vibrer(new long[]{0, 300}); parler("Récupération terminée : ton cœur a baissé de " + b + " battements en une minute.");
+                journal("Récup cardiaque " + recupNo + " : départ " + recupFc0 + ", pic " + recupPic + ", 30 s " + (recupFc30 > 0 ? recupFc30 : "–") + ", 60 s " + f + " : baisse " + b, -1, -1); }
+            else journal("Récup cardiaque " + recupNo + " : cardio perdu avant la fin", -1, -1); }
+    }
+    /** Ce que la page affiche : pendant la minute, puis le résultat 30 s. */
+    private String recupJson(long maintenant) {
+        if (recupDebut == 0) return null;
+        if (recupFini && maintenant - recupFinMs > 30000) return null;
+        int f = recupFini ? recupFc60 : fcFraiche();
+        return "{\"no\":" + recupNo + ",\"s\":" + Math.min(60, (maintenant - recupDebut) / 1000) + ",\"fc0\":" + recupFc0 + ",\"pic\":" + recupPic
+            + ",\"fc30\":" + recupFc30 + ",\"fc\":" + f + ",\"fin\":" + recupFini + "}";
     }
 
     // ---------- 📈 essai 54 : chaque changement de pente d'au moins 1 % (depuis le dernier noté) va dans le journal,
