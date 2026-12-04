@@ -286,7 +286,7 @@ class MainActivity : Activity() {
                 val parEmp = Bibliotheque.parEmpreinte()
                 val g = ArrayList<Groupe>()
                 if (recherche.texte.isEmpty()) g += Groupe("+", "➕ Nouvelle playlist", "Créer une liste de titres", null, R.drawable.ic_ajout_playlist)
-                if (recherche.texte.isEmpty()) g += Groupe("importer", "📥 Importer un pack", "Depuis une clé USB (dossier ou zip) : chansons, paroles et playlist", null, R.drawable.ic_dossier)
+                if (recherche.texte.isEmpty()) g += Groupe("importer", "📥 Importer un pack", "Depuis un lien Drive, WhatsApp ou une clé USB : chansons, paroles et playlist", null, R.drawable.ic_dossier)
                 for (p in actives) {
                     val premier = bd.elements(p.id).firstNotNullOfOrNull { parEmp[it.empreinte] }
                     g += Groupe(p.id, p.nom, "${p.nombre} titre${if (p.nombre > 1) "s" else ""}", premier)
@@ -386,6 +386,7 @@ class MainActivity : Activity() {
     private fun choisirPack() {
         if (CopieService.enCours) { Copie.suivre(this) { finCopie(it) }; return }
         val choix = arrayOf(
+            "🔗 Depuis un lien (Drive)\nLe lien reçu par SMS ou WhatsApp",
             "📲 Depuis WhatsApp\nLe zip reçu ou envoyé dans WhatsApp",
             "🗜 Fichier zip\nSur la clé USB ou le téléphone",
             "📁 Dossier\nLe dossier du pack sur la clé USB",
@@ -394,10 +395,51 @@ class MainActivity : Activity() {
             .setTitle("📥 Importer un pack")
             .setItems(choix) { _, i ->
                 when (i) {
-                    0 -> choisirZip(dossierWhatsApp())
-                    1 -> choisirZip(null)
+                    0 -> collerLien()
+                    1 -> choisirZip(dossierWhatsApp())
+                    2 -> choisirZip(null)
                     else -> try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), IMPORT_PACK) } catch (e: Exception) { }
                 }
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
+    }
+
+    /** 🔗 Import depuis un lien : le lien déjà copié est collé tout seul, il ne reste qu'à toucher « Télécharger ». */
+    private fun collerLien() {
+        val presse = try {
+            (getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager).primaryClip
+                ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString() ?: ""
+        } catch (e: Exception) { "" }
+        val deja = Lien.trouver(presse)
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val saisie = android.widget.EditText(this).apply {
+            hint = "Colle le lien ici (appui long → Coller)"
+            setText(deja.joinToString("\n"))
+            textSize = 14f
+        }
+        val vue = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(TextView(context).apply {
+                textSize = 13f
+                text = if (deja.isNotEmpty()) "✅ Le lien copié est déjà collé : touche « Télécharger »." else "Copie le lien reçu (appui long sur le lien → Copier), puis colle-le ici."
+            })
+            addView(saisie)
+            addView(TextView(context).apply {
+                textSize = 12f
+                setTextColor(getColor(R.color.gris))
+                setPadding(0, pad / 2, 0, 0)
+                text = "Il faut internet pendant le téléchargement, pas de compte Google. Plusieurs parties : colle tous les liens. Si internet coupe, « 🔁 Reprendre » continue où il s'était arrêté."
+            })
+        }
+        AlertDialog.Builder(this)
+            .setTitle("🔗 Importer depuis un lien")
+            .setView(vue)
+            .setPositiveButton("Télécharger") { _, _ ->
+                val liens = Lien.trouver(saisie.text.toString())
+                if (liens.isEmpty()) Toast.makeText(this, "Aucun lien trouvé : colle le lien qui commence par https://", Toast.LENGTH_LONG).show()
+                else lancerCopie(DemandeCopie("import", liens = liens))
             }
             .setNegativeButton("Annuler", null)
             .show()

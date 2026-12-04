@@ -263,11 +263,20 @@ class ListeActivity : Activity() {
             id = View.generateViewId()
             text = "🗜 Un seul fichier zip — plus rapide et plus fiable à copier" + (if (taille > Pack.PARTIE_MAX) " (coupé en parties de moins de 4 Go)" else "")
         }
-        val groupe = RadioGroup(this).apply { addView(rDossier); addView(rZip) }
-        groupe.check(if (base.lire("pack_zip") == "1") rZip.id else rDossier.id)
+        val rDrive = RadioButton(this).apply {
+            id = View.generateViewId()
+            text = "☁️ Lien Drive — un zip envoyé sur ton Drive, puis un lien à envoyer par SMS ou WhatsApp"
+        }
+        val groupe = RadioGroup(this).apply { addView(rDossier); addView(rZip); addView(rDrive) }
+        groupe.check(when { base.lire("pack_drive") == "1" -> rDrive.id; base.lire("pack_zip") == "1" -> rZip.id; else -> rDossier.id })
         val avecLecteur = CheckBox(this).apply {
             text = "Ajouter le Lecteur (${mo(java.io.File(applicationInfo.sourceDir).length())} Mo) et un mode d'emploi, pour l'installer sur un autre téléphone"
             isChecked = base.lire("pack_lecteur") == "1"
+        }
+        val aide = TextView(this).apply {
+            textSize = 12f
+            setTextColor(getColor(R.color.gris))
+            setPadding(0, pad / 2, 0, 0)
         }
         val vue = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -279,26 +288,39 @@ class ListeActivity : Activity() {
             })
             addView(groupe)
             addView(avecLecteur)
-            addView(TextView(context).apply {
-                textSize = 12f
-                setTextColor(getColor(R.color.gris))
-                setPadding(0, pad / 2, 0, 0)
-                text = "Branche la clé USB, touche « Choisir la clé », ouvre-la et touche « Utiliser ce dossier ». La copie continue en arrière-plan ; chaque fichier est vérifié ; ce qui est déjà sur la clé n'est pas recopié."
-            })
+            addView(aide)
         }
-        AlertDialog.Builder(this)
+        val fenetre = AlertDialog.Builder(this)
             .setTitle("📦 Pack « ${p.nom} »")
             .setView(android.widget.ScrollView(this).apply { addView(vue) })
             .setPositiveButton("Choisir la clé") { _, _ ->
+                val drive = groupe.checkedRadioButtonId == rDrive.id
                 packZip = groupe.checkedRadioButtonId == rZip.id
                 packAvecLecteur = avecLecteur.isChecked
-                base.ecrire("pack_zip", if (packZip) "1" else "0")
+                base.ecrire("pack_drive", if (drive) "1" else "0")
+                if (!drive) base.ecrire("pack_zip", if (packZip) "1" else "0")
                 base.ecrire("pack_lecteur", if (packAvecLecteur) "1" else "0")
+                if (drive) {
+                    if (!CopieService.lancer(this, DemandeCopie("export", cle, drive = true))) Toast.makeText(this, "Une copie est déjà en cours", Toast.LENGTH_SHORT).show()
+                    Copie.suivre(this)
+                    return@setPositiveButton
+                }
                 try { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PACK) }
                 catch (e: Exception) { Toast.makeText(this, "Sélecteur de dossier introuvable", Toast.LENGTH_SHORT).show() }
             }
             .setNegativeButton("Annuler", null)
-            .show()
+            .create()
+        // ☁️ Lien Drive : pas de clé à choisir, le zip est préparé dans le téléphone
+        fun maj() {
+            val drive = groupe.checkedRadioButtonId == rDrive.id
+            avecLecteur.visibility = if (drive) View.GONE else View.VISIBLE
+            fenetre.getButton(AlertDialog.BUTTON_POSITIVE)?.text = if (drive) "Préparer le zip" else "Choisir la clé"
+            aide.text = if (drive) "Le zip est préparé et vérifié dans le téléphone, puis « ☁️ Envoyer sur le Drive » l'ouvre dans Drive. Ensuite : Partager → « Tous les utilisateurs disposant du lien » → Copier le lien, et envoie-le. L'autre personne n'a pas besoin de compte Google."
+                else "Branche la clé USB, touche « Choisir la clé », ouvre-la et touche « Utiliser ce dossier ». La copie continue en arrière-plan ; chaque fichier est vérifié ; ce qui est déjà sur la clé n'est pas recopié."
+        }
+        groupe.setOnCheckedChangeListener { _, _ -> maj() }
+        fenetre.setOnShowListener { maj() }
+        fenetre.show()
     }
 
     private var packAvecLecteur = false

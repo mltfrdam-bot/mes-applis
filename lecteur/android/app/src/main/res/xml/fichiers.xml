@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fichiers que le Lecteur peut donner à une autre appli (Drive) : le pack préparé -->
+<paths>
+    <external-files-path name="envoi" path="envoi/" />
+</paths>

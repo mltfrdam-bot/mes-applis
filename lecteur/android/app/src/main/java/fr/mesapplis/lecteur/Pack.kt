@@ -5,6 +5,7 @@ import android.app.AlertDialog
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Environment
@@ -17,6 +18,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileOutputStream
+import java.io.OutputStream
 import java.util.zip.Deflater
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -27,7 +31,11 @@ import java.util.zip.ZipOutputStream
  * [musiqueRefusee] : il faut d'abord autoriser l'écriture dans Musique ; [filmsRefuse] : dans Movies (pack avec vidéos).
  * [interrompu] : la copie s'est arrêtée (clé débranchée, pleine…) ; la relancer reprend où elle s'était arrêtée.
  */
-class RapportPack(val lignes: List<String>, val musiqueRefusee: Boolean = false, val interrompu: Boolean = false, val filmsRefuse: Boolean = false) {
+class RapportPack(
+    val lignes: List<String>, val musiqueRefusee: Boolean = false, val interrompu: Boolean = false, val filmsRefuse: Boolean = false,
+    /** ☁️ Pack prêt à envoyer sur le Drive : chemin du zip. */
+    val partage: String? = null,
+) {
     val dossierRefuse: Boolean get() = musiqueRefusee || filmsRefuse
 }
 
@@ -93,7 +101,7 @@ object Pack {
         ctx.contentResolver.query(uri, arrayOf(Document.COLUMN_SIZE), null, null, null)?.use { if (it.moveToFirst()) it.getLong(0) else -1L } ?: -1L
     } catch (e: Exception) { -1L }
 
-    fun nomAffiche(ctx: Context, uri: Uri): String? = try {
+    fun nomAffiche(ctx: Context, uri: Uri): String? = if (uri.scheme == "file") uri.lastPathSegment else try {
         ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else null }
     } catch (e: Exception) { null }
 
@@ -288,27 +296,10 @@ object Pack {
             presents["$nomZip.part"]?.let { supprimer(ctx, arbre, it.id) }
             val cible = creer(ctx, arbre, racine, "$nomZip.part", "application/octet-stream")
             if (cible == null) { lignes += "❌ Impossible de créer $nomZip (clé débranchée ou protégée ?)"; interrompu = true; break }
-            var attendu = 2
+            var attendu = 0
             val ok = try {
-                ZipOutputStream(BufferedOutputStream(ctx.contentResolver.openOutputStream(cible)!!, TAMPON)).use { z ->
-                    fun texte(nomE: String, o: ByteArray) {
-                        z.setLevel(Deflater.DEFAULT_COMPRESSION)
-                        z.putNextEntry(ZipEntry(nomE)); z.write(o); z.closeEntry()
-                    }
-                    // La liste d'abord : l'import connaît le nom et l'ordre avant les chansons
-                    texte(FICHIER_PACK, json(nomPlaylist, el, k + 1, n))
-                    texte(FICHIER_M3U, m3u(el))
-                    for (e in part) {
-                        progression(fait, el.size, prefixe + e.p.titre)
-                        z.setLevel(Deflater.NO_COMPRESSION)
-                        z.putNextEntry(ZipEntry(e.fichier))
-                        ctx.contentResolver.openInputStream(e.p.uri)!!.use { it.copyTo(z, TAMPON) }
-                        z.closeEntry()
-                        attendu++
-                        for ((nomP, o) in e.paroles) { texte(nomP, o); attendu++ }
-                        fait++
-                    }
-                }
+                attendu = remplirZip(ctx, ctx.contentResolver.openOutputStream(cible)!!, nomPlaylist, el, part, k, n, prefixe, fait, progression)
+                fait += part.size
                 true
             } catch (e: Exception) { false }
             if (!ok) {
@@ -333,6 +324,88 @@ object Pack {
         }
         if (!interrompu) lignes += "• Dans chaque zip : les chansons, leurs paroles, $FICHIER_M3U et $FICHIER_PACK (l'ordre de la playlist)"
         return RapportPack(lignes, interrompu = interrompu)
+    }
+
+    /**
+     * Écrit un zip de pack dans [sortie] : la liste d'abord (l'import connaît le nom et l'ordre avant les chansons),
+     * puis les chansons (non recompressées) et leurs paroles. Retourne le nombre de fichiers écrits.
+     */
+    private fun remplirZip(
+        ctx: Context, sortie: OutputStream, nomPlaylist: String, el: List<Element>, part: List<Element>, k: Int, n: Int,
+        prefixe: String, depart: Int, progression: (Int, Int, String) -> Unit,
+    ): Int {
+        var attendu = 2
+        ZipOutputStream(BufferedOutputStream(sortie, TAMPON)).use { z ->
+            fun texte(nomE: String, o: ByteArray) {
+                z.setLevel(Deflater.DEFAULT_COMPRESSION)
+                z.putNextEntry(ZipEntry(nomE)); z.write(o); z.closeEntry()
+            }
+            texte(FICHIER_PACK, json(nomPlaylist, el, k + 1, n))
+            texte(FICHIER_M3U, m3u(el))
+            for ((i, e) in part.withIndex()) {
+                progression(depart + i, el.size, prefixe + e.p.titre)
+                z.setLevel(Deflater.NO_COMPRESSION)
+                z.putNextEntry(ZipEntry(e.fichier))
+                ctx.contentResolver.openInputStream(e.p.uri)!!.use { it.copyTo(z, TAMPON) }
+                z.closeEntry()
+                attendu++
+                for ((nomP, o) in e.paroles) { texte(nomP, o); attendu++ }
+            }
+        }
+        return attendu
+    }
+
+    // ----- ☁️ Pack à envoyer sur le Drive (lien à partager) -----
+
+    /** Dossier de l'appli où le pack à envoyer est préparé (un seul à la fois : pas de place perdue). */
+    fun dossierEnvoi(ctx: Context): File = File(ctx.getExternalFilesDir(null), "envoi").apply { mkdirs() }
+
+    /** Prépare un seul fichier zip dans le téléphone, vérifié, prêt à envoyer sur le Drive. */
+    fun exporterDrive(ctx: Context, nomPlaylist: String, pistes: List<Piste>, progression: (Int, Int, String) -> Unit): RapportPack {
+        val nom = nomSain(nomPlaylist)
+        progression(0, 0, "Préparation (paroles)…")
+        val el = preparer(ctx, pistes)
+        if (el.isEmpty()) return RapportPack(listOf("❌ Aucune chanson de cette playlist n'est sur le téléphone."))
+        val dir = dossierEnvoi(ctx)
+        dir.listFiles()?.forEach { it.delete() } // l'ancien pack envoyé : déjà sur le Drive
+        val besoin = el.sumOf { it.p.taille + it.paroles.sumOf { p -> p.second.size.toLong() } } + 50L * 1048576
+        if (dir.usableSpace < besoin)
+            return RapportPack(listOf("❌ Pas assez de place sur le téléphone : il faut ${mo(besoin)} libres (il reste ${mo(dir.usableSpace)})."))
+        val fichier = File(dir, "$nom.zip")
+        val tmp = File(dir, "$nom.zip.part")
+        val attendu = try {
+            remplirZip(ctx, FileOutputStream(tmp), nomPlaylist, el, el, 0, 1, "", 0, progression)
+        } catch (e: Exception) { tmp.delete(); return RapportPack(listOf("❌ Préparation du zip interrompue : ${e.message ?: "erreur"}"), interrompu = true) }
+        val lus = verifierZip(ctx, Uri.fromFile(tmp)) { i -> progression(el.size, el.size, "Vérification $i / $attendu…") }
+        if (lus != attendu || !tmp.renameTo(fichier)) {
+            tmp.delete()
+            return RapportPack(listOf("❌ Le zip est abîmé à la vérification ($lus / $attendu) : recommence."), interrompu = true)
+        }
+        val absentes = pistes.size - el.size
+        return RapportPack(listOfNotNull(
+            "☁️ Pack « $nomPlaylist » prêt : « ${fichier.name} »",
+            "✅ ${el.size} titre(s), ${mo(fichier.length())} — vérifié",
+            if (absentes > 0) "• $absentes titre(s) absent(s) du téléphone : non mis dans le pack" else null,
+            "",
+            "1. Touche « ☁️ Envoyer sur le Drive », puis « Enregistrer ».",
+            "2. Dans Drive, sur le fichier : ⋮ → Partager → Accès général : « Tous les utilisateurs disposant du lien » → 🔗 Copier le lien.",
+            "3. Envoie le lien par SMS ou WhatsApp.",
+            "Chez l'autre : Lecteur → Playlists → 📥 Importer un pack → 🔗 Depuis un lien. Pas besoin de compte Google.",
+        ), partage = fichier.absolutePath)
+    }
+
+    /** Ouvre directement Drive avec le zip (sinon le choix des applis de partage). */
+    fun envoyerDrive(act: Activity, f: File) {
+        if (!f.exists()) { Toast.makeText(act, "Le pack n'est plus là : refais-le", Toast.LENGTH_SHORT).show(); return }
+        val uri = androidx.core.content.FileProvider.getUriForFile(act, act.packageName + ".fichiers", f)
+        val i = Intent(Intent.ACTION_SEND).apply {
+            type = "application/zip"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(f.name, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try { act.startActivity(Intent(i).setPackage("com.google.android.apps.docs")) }
+        catch (e: Exception) { act.startActivity(Intent.createChooser(i, "Envoyer le pack")) }
     }
 
     /** Relit le zip en entier (Android contrôle chaque fichier) ; retourne le nombre de fichiers bons, -1 si abîmé. */
@@ -644,7 +717,9 @@ object Pack {
                     .setPrimaryClip(ClipData.newPlainText("Lecteur", "$titre — ${Format.date(System.currentTimeMillis())}\n$t"))
                 Toast.makeText(act, "📋 Copié : colle-le dans la conversation", Toast.LENGTH_SHORT).show()
             }
-        if (r.interrompu && reprendre != null) d.setPositiveButton("🔁 Reprendre") { _, _ -> reprendre() }.setNegativeButton("Plus tard", null)
+        val f = r.partage?.let { File(it) }
+        if (f != null) d.setPositiveButton("☁️ Envoyer sur le Drive") { _, _ -> envoyerDrive(act, f) }.setNegativeButton("Plus tard", null)
+        else if (r.interrompu && reprendre != null) d.setPositiveButton("🔁 Reprendre") { _, _ -> reprendre() }.setNegativeButton("Plus tard", null)
         else d.setPositiveButton("OK", null)
         d.show()
     }

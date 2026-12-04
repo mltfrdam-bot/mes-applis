@@ -128,15 +128,16 @@ class AideActivity : Activity() {
                 "• Le son est analysé par le lecteur lui-même : pas de micro, pas d'autorisation."
         )
 
-        titre("📦 Pack de playlist (clé USB)")
+        titre("📦 Pack de playlist (clé USB ou lien Drive)")
         texte(
             "Pour donner une playlist à quelqu'un sans le reste de ta musique :\n" +
-                "• Ouvre la playlist, touche « 📦 Pack clé USB », choisis :\n" +
+                "• Ouvre la playlist, touche « 📦 Pack (clé USB ou Drive) », choisis :\n" +
                 "   📁 Dossier : se lit aussi sur un autoradio, une télé ou un PC ;\n" +
                 "   🗜 Fichier zip : un seul fichier, plus rapide et plus fiable à copier (coupé en parties de moins de 4 Go si besoin).\n" +
+                "   ☁️ Lien Drive : pour une personne loin de chez toi. Le zip est préparé dans le téléphone ; touche « ☁️ Envoyer sur le Drive » → Enregistrer ; dans Drive : ⋮ sur le fichier → Partager → Accès général « Tous les utilisateurs disposant du lien » → Copier le lien ; envoie-le par SMS ou WhatsApp.\n" +
                 "• Branche la clé, touche « Choisir la clé ». La copie continue en arrière-plan, même écran éteint (notification). Chaque fichier est vérifié.\n" +
                 "• Clé débranchée ou pleine : touche « 🔁 Reprendre » (fenêtre ou notification). Ce qui est déjà copié et vérifié n'est pas recopié.\n" +
-                "• Chez l'autre personne (avec le Lecteur) : onglet Playlists → « 📥 Importer un pack » → 📲 Depuis WhatsApp, 🗜 Fichier zip ou 📁 Dossier. Pas besoin de dézipper : le zip est lu directement. Les chansons vont dans Music, la playlist est recréée.\n" +
+                "• Chez l'autre personne (avec le Lecteur) : onglet Playlists → « 📥 Importer un pack » → 🔗 Depuis un lien (le lien copié est collé tout seul : toucher « Télécharger », pas besoin de compte Google), 📲 Depuis WhatsApp, 🗜 Fichier zip ou 📁 Dossier. Pas besoin de dézipper : le zip est lu directement. Les chansons vont dans Music, la playlist est recréée.\n" +
                 "• Sans le Lecteur : les chansons se lisent avec n'importe quel lecteur (un zip s'ouvre avec « Mes fichiers » → Extraire)."
         )
 

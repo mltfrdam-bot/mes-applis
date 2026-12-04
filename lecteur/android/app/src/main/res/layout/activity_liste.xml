@@ -70,7 +70,7 @@
             <TextView android:id="@+id/btnAleatoire" style="@style/BoutonAction" android:text="🔀 Aléatoire" />
             <TextView android:id="@+id/btnAjouter" style="@style/BoutonAction" android:text="➕ Ajouter des titres" android:visibility="gone" />
             <TextView android:id="@+id/btnModifier" style="@style/BoutonAction" android:text="✏️ Modifier" android:visibility="gone" />
-            <TextView android:id="@+id/btnPack" style="@style/BoutonAction" android:text="📦 Pack clé USB" android:visibility="gone" />
+            <TextView android:id="@+id/btnPack" style="@style/BoutonAction" android:text="📦 Pack (clé USB ou Drive)" android:visibility="gone" />
             <TextView android:id="@+id/btnChoisir" style="@style/BoutonAction" android:text="☑ Choisir" android:visibility="gone" />
             <TextView android:id="@+id/btnVersPlaylist" style="@style/BoutonAction" android:text="📃 Tout ajouter à une playlist" android:visibility="gone" />
             <TextView android:id="@+id/btnDossiers" style="@style/BoutonAction" android:text="📁 Ajouter des dossiers entiers" android:visibility="gone" />

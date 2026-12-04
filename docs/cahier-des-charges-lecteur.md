@@ -246,6 +246,18 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - **Pack dézippé à la main** (ex. reçu par WhatsApp et dézippé dans Musique) : au chargement, le Lecteur cherche `pack-lecteur.json` dans les dossiers de la bibliothèque (dossier Musique autorisé). Bandeau « 📦 Nouveau pack « X » : touche ici pour créer sa playlist » → « Créer la playlist » (dans l'ordre du pack, rien n'est copié), « Plus tard » ou « Ne plus proposer ». Un même pack n'est proposé qu'une fois.
 - Reporté (pas encore validé) : « Ouvrir avec Lecteur » directement depuis WhatsApp.
 
+### 13.12 Pack par lien Drive (d'une maison à l'autre) — *validé le 04/12/2026, livré le 04/12/2026 (version 2.4)*
+
+- **Envoi** : dans la playlist, « 📦 Pack (clé USB ou Drive) » → « ☁️ Lien Drive » → « Préparer le zip ». Un seul zip est préparé et vérifié dans le téléphone (dossier de l'appli, l'ancien pack envoyé est effacé : pas de place perdue). Rapport → « ☁️ Envoyer sur le Drive » ouvre directement Drive (Enregistrer). Ensuite dans Drive : ⋮ → Partager → Accès général « Tous les utilisateurs disposant du lien » → Copier le lien, envoyé par SMS ou WhatsApp.
+- **Réception** : Playlists → « 📥 Importer un pack » → « 🔗 Depuis un lien (Drive) ». Le lien copié est collé tout seul : un appui sur « Télécharger ». Pas besoin de compte Google, internet seulement pendant le téléchargement. Plusieurs liens collés = plusieurs parties.
+- Téléchargement en arrière-plan (notification), coupure d'internet → « 🔁 Reprendre » continue où il s'était arrêté. Puis import comme un pack zip : doublons sautés, playlist recréée, rapport détaillé avec 📋 Copier. Les fichiers téléchargés sont effacés après un import réussi.
+- Messages clairs : lien de dossier (au lieu du fichier), fichier non partagé à tous (🔒), pas assez de place.
+
+### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
+
+- **Karaoké à plusieurs** : la tablette joue le karaoké et affiche la file d'attente (« Prochain : prénom — titre ») ; le téléphone passe de main en main pour choisir son morceau, ou chaque invité scanne un QR code (page dans son navigateur, rien à installer). Même Wi-Fi ou point d'accès, sans internet. Deux QR (1 : Wi-Fi, 2 : choisir sa chanson), imprimables (bouton « 🖨️ Imprimer les QR codes »), l'appli vérifie que le QR 2 imprimé est toujours bon.
+- **Transfert téléphone ↔ tablette** : par le Wi-Fi ou le point d'accès, jumelage une fois par QR, puis « Envoyer vers Tablette » ; doublons sautés, détail de ce qui a été ajouté.
+
 ### 13.3 Voix traduite pour les podcasts (plus tard, à confirmer)
 
 - Idée : écouter un podcast anglais en français. L'appli écrit ce qui est dit, le traduit, puis le lit avec une voix française d'Android, la voix d'origine baissée en fond.

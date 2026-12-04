@@ -30,21 +30,27 @@ class DemandeCopie(
     val zip: Boolean = false,
     val lecteur: Boolean = false,
     val zips: List<String> = emptyList(),
+    /** 🔗 Import depuis un ou plusieurs liens (Drive…). */
+    val liens: List<String> = emptyList(),
+    /** ☁️ Export en un zip à envoyer sur le Drive. */
+    val drive: Boolean = false,
 ) {
     fun versJson(): String = JSONObject().apply {
-        put("type", type); put("playlist", playlist); put("arbre", arbre); put("zip", zip); put("lecteur", lecteur); put("zips", JSONArray(zips))
+        put("type", type); put("playlist", playlist); put("arbre", arbre); put("zip", zip); put("lecteur", lecteur); put("zips", JSONArray(zips)); put("liens", JSONArray(liens)); put("drive", drive)
     }.toString()
 
     fun titre(ctx: Context): String =
-        if (type == "export") "📦 Pack « ${Base.de(ctx).playlist(playlist)?.nom ?: ""} »" else "📥 Import du pack"
+        if (type == "export") (if (drive) "☁️ Pack « " else "📦 Pack « ") + (Base.de(ctx).playlist(playlist)?.nom ?: "") + " »"
+        else if (liens.isNotEmpty()) "🔗 Import du pack (lien)" else "📥 Import du pack"
 
     companion object {
         fun de(json: String?): DemandeCopie? = try {
             val o = JSONObject(json ?: "")
             val z = o.optJSONArray("zips") ?: JSONArray()
+            val l = o.optJSONArray("liens") ?: JSONArray()
             DemandeCopie(
                 o.getString("type"), o.optString("playlist"), o.optString("arbre"), o.optBoolean("zip"), o.optBoolean("lecteur"),
-                (0 until z.length()).map { z.getString(it) },
+                (0 until z.length()).map { z.getString(it) }, (0 until l.length()).map { l.getString(it) }, o.optBoolean("drive"),
             )
         } catch (e: Exception) { null }
     }
@@ -146,11 +152,13 @@ class CopieService : Service() {
                 else {
                     val parEmp = Bibliotheque.parEmpreinte()
                     val pistes = base.elements(d.playlist).map { parEmp[it.empreinte] ?: Actions.absente(it) }
-                    Pack.exporter(ctx, p.nom, pistes, Uri.parse(d.arbre), avance, d.lecteur, d.zip)
+                    if (d.drive) Pack.exporterDrive(ctx, p.nom, pistes, avance)
+                    else Pack.exporter(ctx, p.nom, pistes, Uri.parse(d.arbre), avance, d.lecteur, d.zip)
                 }
             } else {
                 Base.de(ctx).completer(ctx, Bibliotheque.derniere, calculer = true)
-                if (d.zips.isNotEmpty()) Pack.importerZips(ctx, d.zips.map { Uri.parse(it) }, avance)
+                if (d.liens.isNotEmpty()) importerLiens(ctx, d.liens, avance)
+                else if (d.zips.isNotEmpty()) Pack.importerZips(ctx, d.zips.map { Uri.parse(it) }, avance)
                 else Pack.importer(ctx, Uri.parse(d.arbre), avance)
             }
         } catch (e: SecurityException) {
@@ -169,6 +177,18 @@ class CopieService : Service() {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
+    }
+
+    /** 🔗 Télécharge le(s) zip(s) du lien puis les importe comme un pack zip ; les fichiers téléchargés sont effacés à la fin. */
+    private fun importerLiens(ctx: Context, liens: List<String>, avance: (Int, Int, String) -> Unit): RapportPack {
+        if (Acces.arbreMusique(ctx) == null) return RapportPack(emptyList(), musiqueRefusee = true)
+        val t = Lien.telecharger(ctx, liens, avance)
+        if (t.interrompu || t.fichiers.isEmpty())
+            return RapportPack(t.lignes.ifEmpty { listOf("❌ Aucun lien utilisable.") }, interrompu = t.interrompu)
+        val r = Pack.importerZips(ctx, t.fichiers.map { Uri.fromFile(it) }, avance)
+        if (r.dossierRefuse) return r
+        if (!r.interrompu) Lien.nettoyer(t.dossiers)
+        return RapportPack(r.lignes + t.lignes, interrompu = r.interrompu)
     }
 
     private fun canal() {
