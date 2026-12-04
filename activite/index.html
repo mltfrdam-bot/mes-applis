@@ -22,6 +22,7 @@
   .bcote button, .bcote .fl { background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 12px; padding: 6px 10px; font-weight: 800; font-size: 17px; text-align: left; color: #222; }
   .bcote button.on { border-color: #b5461c; color: #b5461c; } .bcote .fl { font-size: 20px; color: #b5461c; border-color: #b5461c; } .bcote small { display: block; font-size: 12px; font-weight: 600; color: #444; }
   #v3dCop { position: absolute; bottom: 52px; right: 6px; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 10px; padding: 6px 10px; font-size: 18px; }
+  #v3dMic { position: absolute; left: 6px; bottom: 100px; width: 68px; height: 68px; font-size: 32px; background: rgba(255,255,255,.95); border: 3px solid #1F6FB2; border-radius: 50%; box-shadow: 0 3px 10px rgba(0,0,0,.25); z-index: 2; }
   #v3dVit { position: absolute; right: 6px; bottom: 100px; display: none; flex-direction: column; align-items: center; gap: 4px; } #v3dVit button { width: 64px; height: 56px; font-size: 26px; font-weight: 900; background: rgba(255,255,255,.92); border: 2px solid #c9ced6; border-radius: 12px; } #v3dVit b { font-size: 22px; background: rgba(255,255,255,.92); border-radius: 8px; padding: 2px 8px; }
   #pRappel { position: fixed; left: 8px; right: 8px; top: 30%; z-index: 80; background: #fff6d6; border: 3px solid #b5461c; border-radius: 16px; padding: 12px; box-shadow: 0 6px 20px rgba(0,0,0,.25); text-align: center; font-size: 19px; font-weight: 800; }
   #pRappel .ligne button { min-height: 60px; font-size: 18px; }
@@ -426,7 +427,7 @@ function v3dCharger(fin) { if (window.THREE) { fin(); return; } if (V3D.charge) 
   s.onload = () => { V3D.charge = false; fin(); }; s.onerror = () => { V3D.charge = false; toast("Vue 3D impossible : le fichier three.min.js manque dans l'appli.", 4000); v3dFermer(); }; document.head.appendChild(s); }
 function v3dOuvrir() { let d = $("#v3d");
   if (!d) { d = document.createElement("div"); d.id = "v3d";
-    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><div id="v3dVit"><button data-do="vttBouton" data-q="dur" aria-label="Vitesse plus dure">▲</button><b id="v3dV">–</b><button data-do="vttBouton" data-q="facile" aria-label="Vitesse plus facile">▼</button></div><div id="bG" class="bcote"></div><div id="bD" class="bcote"></div><button id="v3dCop" data-do="v3dCopier">📋</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
+    d.innerHTML = '<canvas id="v3dC"></canvas><div id="v3dHaut"></div><div id="v3dBas"></div><button id="v3dRet" data-do="v3dFermer">📊 Données</button><button id="v3dMic" data-do="noteSeance" aria-label="Dicter une sensation ou une anomalie">🎙️</button><div id="v3dVit"><button data-do="vttBouton" data-q="dur" aria-label="Vitesse plus dure">▲</button><b id="v3dV">–</b><button data-do="vttBouton" data-q="facile" aria-label="Vitesse plus facile">▼</button></div><div id="bG" class="bcote"></div><div id="bD" class="bcote"></div><button id="v3dCop" data-do="v3dCopier">📋</button><div id="v3dVirt" class="cache"><button data-do="v3dV" data-c="pause">⏸</button><button data-do="v3dV" data-c="x1">×1</button><button data-do="v3dV" data-c="x2">×2</button><button data-do="v3dV" data-c="x4">×4</button><button data-do="v3dV" data-c="stop">⏹</button></div>';
     document.body.appendChild(d); let x0 = null, y0 = 0;
     d.addEventListener("touchstart", (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; }, { passive: true });
     d.addEventListener("touchend", (e) => { if (x0 == null) return; const t = e.changedTouches[0], dx = t.clientX - x0, dy = t.clientY - y0; x0 = null; if (dx > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) v3dFermer(); }, { passive: true });
@@ -1019,6 +1020,7 @@ function vueSeanceHt() { titre("● " + N.actInfo("ht").nom, "enregistrement en 
       '<tr><td>Vitesse VTT</td><td class="n" id="hVv">–</td><td>Pente</td><td class="n" id="hPe">–</td></tr>' +
       '<tr id="hRtL" class="cache"><td>Reste</td><td class="n" id="hRtR">–</td><td>D+ restant</td><td class="n" id="hRtD">–</td></tr>' +
       '<tr><td>Ceinture</td><td class="n" id="sLien" colspan="3" style="white-space:normal"></td></tr></tbody></table>' +
+    '<div class="ligne"><button class="sec" data-do="noteSeance" style="min-height:58px;font-size:18px">🎙️ Dicter une sensation ou une anomalie</button></div>' +
     '<div class="boiteInfo" id="hEtat">Recherche du home-trainer…</div>' +
     '<div class="pages" style="grid-template-columns:repeat(5,1fr)">' + HT_MODES.map(m => '<button class="pg" data-do="htMode" data-m="' + m[0] + '" id="hM' + m[0] + '" style="font-size:15px;padding:8px 2px">' + m[1] + '</button>').join("") + '</div>' +
     '<div class="ligne"><button class="sec" data-do="rtListe">🗺️ Parcours</button><button class="sec" data-do="plListe">🧩 Séances</button><button class="sec" data-do="ftpChoix">📏 Test FTP</button></div>' +
@@ -1479,7 +1481,9 @@ const ACTIONS = {
   doulNiv: (b) => { DOUL.niv = Number(b.dataset.v); document.querySelectorAll('[data-do="doulNiv"]').forEach(x => x.setAttribute("aria-pressed", x === b)); },
   rapportNb: (b) => { RAPPORT_NB = Number(b.dataset.v) || 7; dessiner(); },
   rapportCopier: () => copie(N.rapportPeriode(BASE, Pont.santeLire(), RAPPORT_NB), "Rapport"),
-  noteSeance: () => { const e = S.enr || {}, sec = e.ecoule || 0, ctx = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") + (S.h10 && S.h10.fc ? " · FC " + S.h10.fc : ""); try { AndroidApp.noteSeance(ctx); } catch (x) { toast("Seulement dans l'APK."); } },
+  noteSeance: () => { const e = S.enr || {}, sec = e.ecoule || 0, k = e.act === "ht" ? S.ht : null, rt = k && k.route;   // essai 57 : au home-trainer, le contexte dit aussi le km, les watts et la vitesse
+    const ctx = Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0") + (rt ? " · " + N.kmTxt(rt.pos) : BAL.on ? " · balade " + N.kmTxt(BAL.pos) : "") + (S.h10 && S.h10.fc ? " · FC " + S.h10.fc : "") +
+      (k && k.w >= 0 ? " · " + k.w + " W" : "") + (k && k.mode === 4 && k.vtt && k.vtt.rang ? " · V" + k.vtt.rang : ""); try { AndroidApp.noteSeance(ctx); } catch (x) { toast("Seulement dans l'APK."); } },
   rav: ravNoter, ravAnnuler, matchDebut, matchOk,
   matchMain: (b) => { MATCH_MAIN = b.dataset.v; document.querySelectorAll('[data-do="matchMain"]').forEach(x => x.setAttribute("aria-pressed", x === b)); },
   matchSansSas: () => { delete BASE.reglages["match-attente"]; sauver(); const z = $("#sasMatch"); if (z) z.innerHTML = htmlMatchSas(); }, jeu: (b) => jeuNoter(Number(b.dataset.q) ? 1 : 0),

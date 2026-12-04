@@ -805,11 +805,18 @@ function scoreEtat(evts) { const m = evts.filter(e => e.k === "match").pop(); if
 function scoreTxt(st) { if (!st) return ""; const t = st.sets.map(x => x.stb ? "[" + x.a + "-" + x.b + "]" : x.a + "-" + x.b); if (st.cur[0] || st.cur[1]) t.push((st.stb ? "[" : "") + st.cur[0] + "-" + st.cur[1] + (st.stb ? "]" : "") + " en cours"); return t.join(" "); }
 function scoreA(st, ts) { if (!st) return ""; let txt = ""; st.jeux.forEach(j => { if (j.ts <= ts) txt = "set " + j.set + " : " + j.a + "-" + j.b + (j.stb ? " (super tie-break)" : ""); }); return txt; }
 function ravitoLigne(evts) { const o = ravitoTotaux(evts), st = scoreEtat(evts), t = [], nv = evts.filter(e => e.k === "vnote").length;
-  if (nv) t.push("🎙️ " + nv + " note" + (nv > 1 ? "s" : ""));
+  if (nv) { const na = evts.filter(e => e.k === "vnote" && estAnomalie(e.t)).length; t.push("🎙️ " + nv + " note" + (nv > 1 ? "s" : "") + (na ? " (dont " + na + " anomalie" + (na > 1 ? "s" : "") + ")" : "")); }
   if (st) t.push("🎾 " + scoreTxt(st) + " contre " + st.adv + (st.advCl ? " (" + st.advCl + ")" : ""));
   if (o.eau || o.sucre) t.push("💧 bu " + (o.eau / 1000).toFixed(2).replace(".", ",") + " L" + (o.sucre ? " · sucre " + o.sucre + " g" : "") + (o.sel ? " · sel " + String(o.sel).replace(".", ",") + " g" : ""));
   return t; }
+/* 🎙️ essai 57 : notes dictées pendant la séance, rangées en sensations et anomalies (la note commence par « anomalie », « bug », « problème »…) */
+function estAnomalie(t) { return /^\s*(anomalie|bug|beug|probl[eè]me|souci|erreur)/i.test(String(t || "")); }
+function notesDictees(T, evts, h) { const L = evts.filter(e => e.k === "vnote"); if (!L.length) return; const A = L.filter(e => estAnomalie(e.t)), S = L.filter(e => !estAnomalie(e.t));
+  if (S.length) { T.push("", "🎙️ Sensations dictées : " + S.length, "Heure | Moment (temps · km · cardio · watts · vitesse) | Sensation"); S.forEach(e => T.push(h(e.ts) + " | " + (e.ctx || "–") + " | « " + e.t + " »")); }
+  if (A.length) { T.push("", "🐞 Anomalies dictées : " + A.length, "Heure | Moment (temps · km · cardio · watts · vitesse) | Anomalie"); A.forEach(e => T.push(h(e.ts) + " | " + (e.ctx || "–") + " | « " + e.t + " »")); } }
 function ravitoDetail(T, evts, R, mlH) { if (!evts.length) return; const st = scoreEtat(evts), o = ravitoTotaux(evts), h = (ts) => { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  notesDictees(T, evts, h);
+  if (evts.every(e => e.k === "vnote")) return;
   T.push("", "Ravitaillement et score :");
   if (st) { const e = ecartCl(st.moiCl, st.advCl); T.push("Match : " + st.moi + (st.moiCl ? " (" + st.moiCl + ")" : "") + " contre " + st.adv + (advTxt(st.m) ? " (" + advTxt(st.m) + ")" : "") + " · score " + scoreTxt(st) + (e ? " · écart : " + Math.abs(e) + " échelon" + (Math.abs(e) > 1 ? "s" : "") + (e > 0 ? " au-dessus de moi" : " en dessous de moi") : e === 0 ? " · même classement" : "")); if (st.m.advNote) T.push("Note sur l'adversaire : " + st.m.advNote); }
   if (o.eau || o.sucre) { const p = Object.keys(o.par).map(k => RAVITO[k].nom.toLowerCase() + " " + (RAVITO[k].unite === "ml" ? (o.par[k].q / 10) + " cl" : (o.par[k].n ? o.par[k].n + " (" + Math.round(o.par[k].q) + " g)" : Math.round(o.par[k].q) + " g"))).join(", ");
