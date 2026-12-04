@@ -183,7 +183,7 @@ object Telecommande {
                     repondre(sortie, 403, "text/html; charset=utf-8", pageRefus().toByteArray())
                     return
                 }
-                so.inetAddress?.hostAddress?.let { vus[it] = System.currentTimeMillis() }
+                so.inetAddress?.takeIf { !it.isLoopbackAddress }?.hostAddress?.let { vus[it] = System.currentTimeMillis() }
                 if (ctrl == null) connecter(c)
                 when (route) {
                     "/" -> repondre(sortie, 200, "text/html; charset=utf-8", c.resources.openRawResource(R.raw.telecommande).use { it.readBytes() })
@@ -192,6 +192,7 @@ object Telecommande {
                     "/biblio" -> json(sortie, biblio(c))
                     "/playlist" -> json(sortie, playlist(c, params["id"] ?: ""))
                     "/cmd" -> { commandes++; json(sortie, commande(c, params)) }
+                    "/youtube" -> json(sortie, chercherYoutube(c, params["v"] ?: "", params["t"] == "video"))
                     "/pochette" -> pochette(c, sortie)
                     else -> repondre(sortie, 404, "text/plain", "?".toByteArray())
                 }
@@ -307,6 +308,15 @@ object Telecommande {
                 put("file", file)
             }
         } ?: JSONObject().put("pret", false)
+        // ⬇️ Téléchargements en cours ou finis depuis peu (affichés sur la télécommande)
+        val limite = System.currentTimeMillis() - 90_000
+        val taches = JSONArray()
+        for (t in Telechargements.liste) if (t.statut == 0 || t.fin > limite) taches.put(JSONObject().apply {
+            put("id", t.id); put("t", t.titre); put("s", t.statut); put("m", t.message)
+            put("sec", ((if (t.statut == 0) System.currentTimeMillis() else t.fin) - t.debut) / 1000)
+        })
+        j.put("taches", taches)
+        j.put("fini", Telechargements.finis)
         return j.apply {
             put("vol", if (volMax > 0) vol * 100 / volMax else 0)
             put("pret", ctrl != null)
@@ -320,6 +330,26 @@ object Telecommande {
         val f = ByteArrayOutputStream()
         b.compress(Bitmap.CompressFormat.JPEG, 82, f)
         repondre(o, 200, "image/jpeg", f.toByteArray())
+    }
+
+    /** 🔎 Recherche YouTube par le Termux de cet appareil (8 résultats : titre, chaîne, durée). */
+    private fun chercherYoutube(c: Context, q: String, video: Boolean): JSONObject {
+        val texte = q.trim()
+        if (texte.isEmpty()) return JSONObject().put("err", "Écris un titre ou un artiste")
+        val requete = if (video && !Texte.simplifier(texte).contains("karaok")) "$texte karaoké" else texte
+        val r = TermuxPont.lancerEtAttendre(c, arrayOf(
+            "ytsearch8:$requete", "--flat-playlist", "--no-warnings", "--ignore-config",
+            "--print", "%(id)s\t%(title)s\t%(channel,uploader|)s\t%(duration|0)s",
+        ), 45)
+        if (r.probleme != null) return JSONObject().put("err", r.probleme)
+        val res = JSONArray()
+        for (l in r.sortie.lines()) {
+            val x = l.split('\t')
+            if (x.size < 2 || x[0].length != 11) continue
+            res.put(JSONObject().put("id", x[0]).put("t", x[1]).put("c", x.getOrNull(2) ?: "").put("d", ((x.getOrNull(3)?.toDoubleOrNull() ?: 0.0) * 1000).toLong()))
+        }
+        if (res.length() == 0) return JSONObject().put("err", if (r.code != 0) "Recherche impossible : internet sur ${nomAppareil(c)} ? (${r.erreurs.lines().lastOrNull { it.isNotBlank() }?.take(120) ?: "code ${r.code}"})" else "Aucun résultat")
+        return JSONObject().put("res", res).put("q", requete)
     }
 
     /** Une vidéo démarre depuis la télécommande : elle s'affiche en plein écran sur cet appareil. */
@@ -384,6 +414,19 @@ object Telecommande {
                         else -> "🎤 $nom : ${place}e dans la file"
                     }
                 } ?: ""
+            }
+            "telecharger" -> {
+                // ⬇️ Termux de cet appareil télécharge (en arrière-plan), puis : chanter / lire ensuite / garder
+                message = Telechargements.lancer(c, v, q["titre"] ?: v, q["t"] == "video", q["suite"] ?: "garder", (q["nom"] ?: "").trim().take(30)) { item, nom, suite ->
+                    surPrincipal { p ->
+                        when (suite) {
+                            "chanter" -> if (nom.isNotEmpty()) Karaoke.inscrire(p, item, nom) else Unit
+                            "ensuite" -> if (p.mediaItemCount == 0) { p.setMediaItem(item); p.prepare(); p.play() } else p.addMediaItem(p.currentMediaItemIndex + 1, item)
+                            else -> Unit
+                        }
+                    }
+                    if (suite != "garder") montrerVideo(c)
+                }
             }
             "ensuite", "fin" -> {
                 val piste = parId(c)[v]

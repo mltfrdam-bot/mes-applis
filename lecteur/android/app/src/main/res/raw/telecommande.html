@@ -14,7 +14,7 @@ button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
 #carte{background:var(--carte);border-radius:18px;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,.07);display:flex;gap:12px;align-items:center}
 #poch{width:72px;height:72px;border-radius:12px;object-fit:cover;background:var(--pale);flex:none}
 #infos{flex:1;min-width:0}
-#titre{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#titre{font-weight:700;font-size:16px;line-height:1.25;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 #artiste{color:var(--gris);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
 #barre{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--gris)}
 input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
@@ -35,8 +35,8 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
 .l{display:flex;align-items:center;gap:10px;background:var(--carte);border-radius:12px;padding:10px 12px;margin-top:6px}
 .l:active{background:var(--pale)}
 .l .n{flex:1;min-width:0}
-.l .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.l .a{color:var(--gris);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l .t{font-weight:600;overflow-wrap:anywhere;line-height:1.25}
+.l .a{color:var(--gris);font-size:13px;overflow-wrap:anywhere;margin-top:2px}
 .l .d{color:var(--gris);font-size:12px}
 .l.cours{background:var(--pale)}
 .l.cours .t{color:var(--accent)}
@@ -45,7 +45,10 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
 #voile{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:9}
 #feuille{position:fixed;left:0;right:0;bottom:0;background:var(--carte);border-radius:18px 18px 0 0;padding:14px 12px 22px;z-index:10;transform:translateY(110%);transition:transform .18s}
 #feuille.on{transform:none}
-#feuille h3{margin:4px 8px 10px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#feuille h3{margin:4px 8px 10px;font-size:16px;line-height:1.3}
+#taches{display:none;margin-top:8px}
+#taches div{background:var(--pale);border-radius:10px;padding:8px 10px;font-size:13px;margin-top:4px}
+.yt{display:block;width:100%;margin-top:10px;padding:13px;border-radius:12px;background:var(--pale);color:var(--accent);font-weight:700;text-align:center}
 #feuille button{display:block;width:100%;text-align:left;padding:14px 12px;border-radius:12px;font-size:17px}
 #feuille button:active{background:var(--pale)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1A1C20;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;z-index:20;max-width:90%;text-align:center}
@@ -81,6 +84,7 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
   <div id="chanteur" style="display:none;margin-top:8px;align-items:center;gap:8px;font-weight:700">🎤 Ton prénom :
     <input id="prenom" type="text" maxlength="30" placeholder="ex. Marie" autocomplete="off" style="flex:1;padding:10px 12px;border-radius:12px;border:1px solid var(--trait);font-size:16px;background:var(--carte)"></div>
   <input id="cherche" type="search" placeholder="🔎 Chercher un titre ou un artiste" autocomplete="off">
+  <div id="taches"></div>
   <div id="outils"><span id="compte"></span><button id="tri">Plus récents d'abord</button></div>
 </div>
 <div id="liste"></div>
@@ -92,6 +96,7 @@ const K = new URLSearchParams(location.search).get('k') || '';
 const $ = id => document.getElementById(id);
 let pistes = [], videos = [], playlists = [], parId = {}, etat = {}, onglet = 'titres', filtre = '', alpha = false, limite = 150;
 let plOuverte = null, glisse = false, dernierMedia = null, echecs = 0;
+let yt = null, finisVus = null;   // yt : résultats YouTube affichés {q, video, res, err, charge}
 
 function fmt(ms){ if(!ms||ms<0) return '0:00'; const s=Math.floor(ms/1000), h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
   return h ? h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0') : m+':'+String(x).padStart(2,'0'); }
@@ -121,6 +126,12 @@ function majEtat(e){
   $('alea').classList.toggle('on', !!e.alea);
   $('rep').classList.toggle('on', e.repete>0); $('rep').textContent = e.repete==1 ? '🔂' : '🔁';
   if(e.media !== dernierMedia){ dernierMedia = e.media; $('poch').src = '/pochette?k='+K+'&m='+encodeURIComponent(e.media||''); }
+  // ⬇️ Téléchargements faits par la tablette
+  const tz = $('taches'), ta = e.taches || [];
+  tz.style.display = ta.length ? 'block' : 'none';
+  tz.innerHTML = ta.map(t => '<div>'+(t.s===0 ? '⬇️ '+esc(t.t)+' · '+t.sec+' s' : esc(t.m)+(t.s===2?'':' — '+esc(t.t)))+'</div>').join('');
+  if(finisVus===null) finisVus = e.fini||0;
+  else if((e.fini||0) !== finisVus){ finisVus = e.fini||0; chargerBiblio(); }
   if(onglet==='file') afficher();
 }
 
@@ -167,6 +178,14 @@ function ligne(t, a, d, attrs, cls){
 
 function afficher(){
   const z = $('liste'); let h = '';
+  if(yt){
+    $('compte').textContent = '🔎 YouTube : « '+yt.q+' »';
+    h += '<div class="l" data-ytretour="1"><div class="n"><div class="t">← Retour aux titres de la tablette</div></div></div>';
+    if(yt.charge) h += '<div class="vide">🔎 La tablette cherche sur YouTube…<br>(quelques secondes)</div>';
+    else if(yt.err) h += '<div class="vide">⚠️ '+esc(yt.err)+'</div>';
+    else yt.res.forEach((r,n)=>{ h += ligne(r.t, (r.c?r.c+' · ':'')+'YouTube', fmt(r.d), 'data-yt="'+n+'"'); });
+    z.innerHTML = h; return;
+  }
   $('cherche').style.display = (onglet==='file') ? 'none' : '';
   $('chanteur').style.display = (onglet==='karaoke') ? 'flex' : 'none';
   $('tri').style.display = (onglet==='titres'||onglet==='favoris') && !plOuverte ? '' : 'none';
@@ -190,6 +209,9 @@ function afficher(){
     if(!l.length) h += '<div class="vide">'+(pistes.length ? 'Aucun titre trouvé.' : 'Chargement des titres…')+'</div>';
     l.slice(0, limite).forEach(p=>{ h += ligne(p.t, p.v ? (p.ch.length ? '🎤 Déjà chanté par '+p.ch.join(', ') : '🎬 Vidéo') : p.a, (p.f?'★ ':'')+fmt(p.d), 'data-i="'+p.i+'"', estCours(p)?'cours':''); });
     if(l.length > limite) h += '<button id="plus">Afficher plus ('+(l.length-limite)+' autres)</button>';
+    // 🔎 Pas trouvé (ou une autre version) : la tablette cherche sur YouTube avec Termux
+    if(filtre.trim() && !plOuverte && (onglet==='titres' || onglet==='karaoke'))
+      h += '<button class="yt" id="chercheYt">🔎 Chercher « '+esc(filtre.trim())+' » sur YouTube'+(onglet==='karaoke'?' (karaoké)':'')+'<br><span style="font-weight:400;font-size:13px">téléchargé par la tablette, la lecture continue</span></button>';
   }
   z.innerHTML = h;
 }
@@ -203,9 +225,33 @@ function feuille(titre, choix){
 function fermer(){ $('feuille').classList.remove('on'); $('voile').style.display='none'; }
 $('voile').onclick = fermer;
 
+async function chercherYt(){
+  const video = onglet==='karaoke';
+  yt = {q: filtre.trim(), video, res: [], charge: true}; afficher(); window.scrollTo(0,0);
+  try { const r = await api('/youtube', {v: yt.q, t: video ? 'video' : 'musique'}); if(!yt) return;
+    yt.charge = false; if(r.err) yt.err = r.err; else { yt.res = r.res; yt.q = r.q; } afficher();
+  } catch(e){ if(yt){ yt.charge=false; yt.err='La tablette ne répond pas'; afficher(); } }
+}
+function telecharger(r, video, suite){
+  cmd('telecharger', {v: r.id, titre: r.t, t: video ? 'video' : 'musique', suite, nom: prenom()});
+}
+
 $('liste').addEventListener('click', async ev => {
   if(ev.target.id==='plus'){ limite += 300; afficher(); return; }
+  if(ev.target.closest('#chercheYt')){ chercherYt(); return; }
   const l = ev.target.closest('.l'); if(!l) return;
+  if(l.dataset.ytretour){ yt = null; afficher(); return; }
+  if(l.dataset.yt!==undefined){
+    const r = yt.res[+l.dataset.yt], video = yt.video, choix = [];
+    if(video) choix.push(['⬇️🎤 Télécharger et je chante' + (prenom() ? ' ('+prenom()+')' : ''), ()=>{
+      if(!prenom()){ toast('Écris ton prénom en haut, puis touche à nouveau la chanson'); yt=null; afficher(); $('prenom').focus(); return; }
+      telecharger(r, true, 'chanter');
+    }]);
+    else choix.push(['⬇️▶ Télécharger et lire ensuite', ()=>telecharger(r, false, 'ensuite')]);
+    choix.push(['⬇️ Télécharger seulement (le garder)', ()=>telecharger(r, video, 'garder')]);
+    feuille(r.t + (r.c ? ' — '+r.c : ''), choix);
+    return;
+  }
   if(l.dataset.retour){ plOuverte=null; filtre=''; $('cherche').value=''; afficher(); return; }
   if(l.dataset.jpl!==undefined){ cmd('playlist', {v:plOuverte.id, alea:l.dataset.jpl}); toast('▶ '+plOuverte.n); return; }
   if(l.dataset.f!==undefined){
@@ -236,11 +282,12 @@ $('liste').addEventListener('click', async ev => {
 
 $('onglets').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if(!b) return;
-  onglet = b.dataset.o; plOuverte = null; limite = 150;
+  onglet = b.dataset.o; plOuverte = null; limite = 150; yt = null;
   document.querySelectorAll('#onglets button').forEach(x=>x.classList.toggle('on', x===b));
   afficher(); window.scrollTo(0,0);
 });
-$('cherche').addEventListener('input', e => { filtre = e.target.value; limite = 150; afficher(); });
+$('cherche').addEventListener('input', e => { filtre = e.target.value; limite = 150; yt = null; afficher(); });
+$('cherche').addEventListener('keydown', e => { if(e.key==='Enter' && filtre.trim() && !visibles().length && (onglet==='titres'||onglet==='karaoke')) chercherYt(); });
 $('tri').onclick = () => { alpha = !alpha; afficher(); };
 $('lp').onclick = () => { const j = etat.joue; $('lp').textContent = j ? '▶' : '⏸'; cmd(j ? 'pause' : 'lecture'); };
 $('suiv').onclick = () => cmd('suivant');

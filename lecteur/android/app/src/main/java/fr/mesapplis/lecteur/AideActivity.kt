@@ -154,6 +154,38 @@ class AideActivity : Activity() {
         contenu.addView(bouton("📡 Télécommande", false) { PiloterActivity.choisir(this) }, marge(8))
         texte("🎤 Karaoké : dans la télécommande, onglet 🎤. Chacun écrit son prénom (retenu par son téléphone), touche une vidéo → « 🎤 Je chante ça ». Chacun son tour : une personne seule enchaîne ses chansons, dès que d'autres s'inscrivent on alterne. Sur la tablette, la vidéo s'ouvre en plein écran ; 15 s avant la fin : « 🎤 Prochain : prénom + titre ». Qui a chanté quoi est gardé d'une soirée à l'autre.")
 
+        titre("🔎 Recherche YouTube (Termux de cet appareil)")
+        texte("Depuis la télécommande (ou 📡 → « 🔎 Chercher et télécharger » sur cet appareil) : tape un titre ou un artiste qu'on n'a pas, puis « 🔎 Chercher sur YouTube ». Termux télécharge en arrière-plan, la lecture continue. Karaoké : vidéo 720p dans Movies/Karaoké ; musique : son + paroles dans Music/YouTube. Internet nécessaire pendant la recherche. Réglage une seule fois, sur l'appareil qui joue :")
+        val autorise = TermuxPont.autorise(this)
+        carte("1. Autoriser le Lecteur à utiliser Termux", autorise, "Android demande ton accord une seule fois.",
+            if (autorise) null else "Autoriser" to {
+                if (TermuxPont.installe(this)) requestPermissions(arrayOf(TermuxPont.PERMISSION), 7)
+                else Toast.makeText(this, "Termux n'est pas installé sur cet appareil", Toast.LENGTH_LONG).show()
+            })
+        val pret = Base.de(this).lire("termux_ok") == "1"
+        carte("2. Installer l'outil dans Termux", pret,
+            "Touche le bouton : la commande est copiée et Termux s'ouvre. Dans Termux : appui long → Coller → Entrée. Ça prend quelques minutes. À la fin, Termux demande l'accès aux fichiers : Autoriser. Puis reviens ici et touche « 3. Tester ».",
+            "Copier et ouvrir Termux" to {
+                (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Termux", TermuxPont.INSTALLATION))
+                val ouvrir = packageManager.getLaunchIntentForPackage("com.termux")
+                if (ouvrir != null) { Toast.makeText(this, "📋 Commande copiée : appui long dans Termux → Coller → Entrée", Toast.LENGTH_LONG).show(); startActivity(ouvrir) }
+                else Toast.makeText(this, "Termux n'est pas installé sur cet appareil", Toast.LENGTH_LONG).show()
+            })
+        contenu.addView(bouton("3. 🧪 Tester Termux", false) {
+            Toast.makeText(this, "Test en cours…", Toast.LENGTH_SHORT).show()
+            TermuxPont.lancer(this, arrayOf("--version")) { r ->
+                runOnUiThread {
+                    val version = r.sortie.lines().firstOrNull { it.isNotBlank() }?.trim()
+                    if (r.probleme == null && r.code == 0 && version != null) {
+                        Base.de(this).ecrire("termux_ok", "1")
+                        Toast.makeText(this, "✅ Tout est prêt (yt-dlp $version)", Toast.LENGTH_LONG).show()
+                    } else Toast.makeText(this, "❌ " + (r.probleme ?: r.erreurs.lines().lastOrNull { it.isNotBlank() } ?: "code ${r.code}"), Toast.LENGTH_LONG).show()
+                    construire()
+                }
+            }
+        }, marge(8))
+        contenu.addView(bouton("🔎 Chercher et télécharger sur cet appareil", false) { PiloterActivity.ouvrirLocal(this) }, marge(8))
+
         titre("📁 Playlist par dossier")
         texte(
             "• Dans un dossier (onglet Dossiers) : « 📃 Tout ajouter à une playlist ».\n" +

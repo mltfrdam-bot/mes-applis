@@ -41,6 +41,8 @@ class PiloterActivity : Activity() {
     private lateinit var etat: TextView
     private var appareil: Pilote.Appareil? = null
     private var recherche = false
+    /** Mode « sur cet appareil » : la même page, pour chercher et télécharger ici (pas de notification ni de volume à distance). */
+    private var local = false
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -76,16 +78,26 @@ class PiloterActivity : Activity() {
         }
         racine.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(racine)
-        ouvrir(Pilote.actuel(this))
+        local = intent.getBooleanExtra("local", false)
+        if (local) {
+            Telecommande.demarrer(this)
+            val a = Pilote.Appareil(Telecommande.nomAppareil(this), "http://127.0.0.1:${Telecommande.port}/?k=${Telecommande.code(this)}")
+            appareil = a
+            titre.text = "🔎 ${a.nom} (cet appareil)"
+            etat.text = "Chercher, télécharger et choisir ce qui joue ici"
+            web.loadUrl(a.lien)
+        } else ouvrir(Pilote.actuel(this))
     }
 
     override fun onResume() {
         super.onResume()
+        if (local) return
         PiloteService.joueur?.let { j -> j.visible = true; j.surChangement = { majEtat() } }
         majEtat()
     }
 
     override fun onPause() {
+        if (local) { super.onPause(); return }
         PiloteService.joueur?.let { it.visible = false; it.surChangement = null }
         super.onPause()
     }
@@ -112,6 +124,7 @@ class PiloterActivity : Activity() {
     /** La page ne s'ouvre pas : l'adresse a peut-être changé (nouveau point d'accès). */
     private fun retrouver() {
         val a = appareil ?: return
+        if (local) return
         if (recherche) return
         recherche = true
         etat.text = "🔍 Recherche de ${a.nom} sur le réseau…"
@@ -136,6 +149,7 @@ class PiloterActivity : Activity() {
 
     private fun menu() {
         val a = appareil ?: return
+        if (local) { web.reload(); return }
         val choix = arrayOf("🔄 Réessayer / rechercher ${a.nom}", "⏹ Arrêter de piloter (enlève la notification)", "🗑 Oublier ${a.nom}")
         AlertDialog.Builder(this).setItems(choix) { _, i ->
             when (i) {
@@ -148,7 +162,7 @@ class PiloterActivity : Activity() {
 
     // Boutons de volume du téléphone → son de la tablette
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
-        val j = PiloteService.joueur
+        val j = if (local) null else PiloteService.joueur
         if (j != null && (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)) {
             if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) j.increaseDeviceVolume(0) else j.decreaseDeviceVolume(0)
             val v = ((j.etat?.optInt("vol") ?: 0) + if (keyCode == KeyEvent.KEYCODE_VOLUME_UP) 5 else -5).coerceIn(0, 100)
@@ -170,6 +184,7 @@ class PiloterActivity : Activity() {
         fun choisir(act: Activity) {
             val retenus = Pilote.appareils(act)
             val textes = retenus.map { "🎮 Piloter « ${it.nom} »" } + listOf(
+                "🔎 Chercher et télécharger (sur cet appareil)",
                 "📷 Scanner le QR d'un autre appareil",
                 "🔗 Coller un lien de télécommande",
                 "📺 Cet appareil joue (montrer son QR)",
@@ -177,11 +192,16 @@ class PiloterActivity : Activity() {
             AlertDialog.Builder(act).setTitle("📡 Télécommande").setItems(textes.toTypedArray()) { _, i ->
                 when {
                     i < retenus.size -> lancer(act, retenus[i])
-                    i == retenus.size -> scanner(act)
-                    i == retenus.size + 1 -> coller(act)
+                    i == retenus.size -> ouvrirLocal(act)
+                    i == retenus.size + 1 -> scanner(act)
+                    i == retenus.size + 2 -> coller(act)
                     else -> act.startActivity(Intent(act, TelecommandeActivity::class.java))
                 }
             }.show()
+        }
+
+        fun ouvrirLocal(act: Activity) {
+            act.startActivity(Intent(act, PiloterActivity::class.java).putExtra("local", true))
         }
 
         private fun lancer(act: Activity, a: Pilote.Appareil) {

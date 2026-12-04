@@ -284,6 +284,14 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - File équitable : une personne peut mettre 3-4 chansons d'affilée ; dès que d'autres chanteurs s'inscrivent, chacun son tour (une chanson par personne, à tour de rôle).
 - Réalisation : onglet 🎤 de la télécommande (vidéos, « Déjà chanté par … », tes chansons en premier), case « Ton prénom » retenue par le téléphone, « 🎤 Je chante ça ». Celui qui chante en ce moment passe en fin de tour. La vidéo s'ouvre en plein écran sur la tablette ; bandeau bleu « 🎤 Marie + titre » les 7 premières secondes, « 🎤 Prochain : … » les 15 dernières. Historique dans la base (sauvegardé, et additionné à la fusion : « Karaoké : +N chanson(s) »).
 
+### 13.18 🔎 Recherche et téléchargement YouTube par le Termux de la tablette — *validé le 04/12/2026, livré le 04/12/2026 (version 2.9)*
+
+- Télécommande (téléphone, Chrome, ou 📡 → « 🔎 Chercher et télécharger (sur cet appareil) ») : onglet Titres ou 🎤, on tape un titre ou un artiste → bouton « 🔎 Chercher « … » sur YouTube » (aussi touche Entrée quand rien n'est trouvé). Le Termux de l'appareil qui joue cherche (8 résultats : titre complet, chaîne, durée ; « karaoké » ajouté tout seul dans l'onglet 🎤).
+- Choix : 🎤 « Télécharger et je chante (prénom) » (vidéo 720p, `Movies/Karaoké/`, puis rangée dans la file à son tour), « Télécharger et lire ensuite » (musique m4a + paroles .srt si YouTube en a, `Music/YouTube/`), « Télécharger seulement ».
+- Tout se fait en arrière-plan : rien ne s'affiche sur la tablette, la lecture continue. La télécommande montre « ⬇️ titre · 35 s », puis « ✅ Prêt… » ou « ❌ raison » ; la liste des titres se recharge toute seule.
+- Méthode officielle Termux (RUN_COMMAND), sans appli en plus. Réglage une fois (❓ Aide → 🔎) : 1. autoriser le Lecteur à utiliser Termux ; 2. commande copiée + Termux ouvert (python, ffmpeg, yt-dlp, `allow-external-apps = true`, accès aux fichiers) ; 3. 🧪 Tester.
+- Titres complets (sur plusieurs lignes) dans toutes les listes de la télécommande.
+
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 
 - **Karaoké à plusieurs** : la tablette joue le karaoké et affiche la file d'attente (« Prochain : prénom — titre ») ; le téléphone passe de main en main pour choisir son morceau, ou chaque invité scanne un QR code (page dans son navigateur, rien à installer). Même Wi-Fi ou point d'accès, sans internet. Deux QR (1 : Wi-Fi, 2 : choisir sa chanson), imprimables (bouton « 🖨️ Imprimer les QR codes »), l'appli vérifie que le QR 2 imprimé est toujours bon.
