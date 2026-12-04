@@ -253,6 +253,14 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - Téléchargement en arrière-plan (notification), coupure d'internet → « 🔁 Reprendre » continue où il s'était arrêté. Puis import comme un pack zip : doublons sautés, playlist recréée, rapport détaillé avec 📋 Copier. Les fichiers téléchargés sont effacés après un import réussi.
 - Messages clairs : lien de dossier (au lieu du fichier), fichier non partagé à tous (🔒), pas assez de place.
 
+### 13.14 Mise à jour du Lecteur en 2 appuis — *validé le 04/12/2026, livré le 04/12/2026 (version 2.5)*
+
+- Le Lecteur lit la page « Releases » du dépôt GitHub public (lecture seule, sans compte, rien n'est envoyé) et compare le numéro de fabrication avec la version installée.
+- Automatique à l'ouverture, au plus une fois par jour (si internet) : fenêtre « 🔄 Nouvelle version du Lecteur » → « Mettre à jour » ou « Plus tard ».
+- À la main : ❓ Aide → « 🔄 Mettre à jour le Lecteur » (affiche aussi la version installée).
+- Téléchargement avec barre de progression, puis installation Android. La première fois, Android demande d'autoriser l'installation depuis le Lecteur : après l'autorisation, l'installation reprend toute seule. Playlists, chansons et favoris gardés.
+- Lien direct à envoyer si besoin : https://github.com/mltfrdam-bot/mes-applis/releases/download/lecteur/Lecteur.apk
+
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 
 - **Karaoké à plusieurs** : la tablette joue le karaoké et affiche la file d'attente (« Prochain : prénom — titre ») ; le téléphone passe de main en main pour choisir son morceau, ou chaque invité scanne un QR code (page dans son navigateur, rien à installer). Même Wi-Fi ou point d'accès, sans internet. Deux QR (1 : Wi-Fi, 2 : choisir sa chanson), imprimables (bouton « 🖨️ Imprimer les QR codes »), l'appli vérifie que le QR 2 imprimé est toujours bon.

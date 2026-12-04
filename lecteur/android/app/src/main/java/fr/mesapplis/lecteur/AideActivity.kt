@@ -40,6 +40,7 @@ class AideActivity : Activity() {
     override fun onResume() {
         super.onResume()
         construire()
+        MiseAJour.reprendre(this)
     }
 
     private fun construire() {
@@ -56,6 +57,10 @@ class AideActivity : Activity() {
             setTextColor(couleur(R.color.texte))
         })
         contenu.addView(haut)
+
+        titre("🔄 Mise à jour")
+        texte("Version installée : n° ${MiseAJour.installee(this)}. Le Lecteur regarde tout seul une fois par jour s'il y a une nouvelle version (avec internet). Rien n'est perdu en mettant à jour.")
+        contenu.addView(bouton("🔄 Mettre à jour le Lecteur", true) { MiseAJour.verifierMain(this) }, marge(8))
 
         titre("Première utilisation")
         texte("4 réglages, une seule fois. Touche chaque bouton : l'appli t'emmène au bon endroit.")

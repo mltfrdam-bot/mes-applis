@@ -2,4 +2,5 @@
 <!-- Fichiers que le Lecteur peut donner à une autre appli (Drive) : le pack préparé -->
 <paths>
     <external-files-path name="envoi" path="envoi/" />
+    <external-files-path name="maj" path="maj/" />
 </paths>

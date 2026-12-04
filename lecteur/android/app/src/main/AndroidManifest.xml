@@ -17,6 +17,8 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- Internet : uniquement pour télécharger une fois le pack de traduction 🌐 (choix A du 21/11/2026) -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 🔄 Installer sa propre mise à jour (Android demande l'accord une fois) -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Mix automatique : couper les basses pendant l'enchaînement (égaliseur d'Android) -->
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

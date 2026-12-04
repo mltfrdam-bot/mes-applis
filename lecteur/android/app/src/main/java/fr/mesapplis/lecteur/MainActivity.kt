@@ -161,6 +161,7 @@ class MainActivity : Activity() {
         // Retour des réglages Android après avoir autorisé les vidéos
         if (videos.isEmpty() && videosOk(this) && Base.de(this).lire("video_demande") == "1") charger()
         Copie.suivre(this) { finCopie(it) }
+        MiseAJour.verifierAuto(this)
     }
 
     override fun onPause() {
