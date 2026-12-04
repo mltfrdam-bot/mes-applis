@@ -275,13 +275,14 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - Adresse changée (nouveau point d'accès) : le Lecteur cherche sur le réseau l'appareil qui a le même code et le retient.
 - ⋮ : Réessayer, Arrêter de piloter (enlève la notification), Oublier l'appareil.
 
-### 13.17 🎤 Karaoké avec la télécommande — *validé le 04/12/2026, à coder*
+### 13.17 🎤 Karaoké avec la télécommande — *validé le 04/12/2026, livré le 04/12/2026 (version 2.8)*
 
 - Onglet 🎤 Vidéos dans la télécommande, « Lire ensuite » / « À la fin » pour les vidéos.
 - Prénom du chanteur demandé à l'ajout (retenu par le téléphone) ; file « Marie — titre ».
 - Tablette : 15 s avant la fin de la vidéo, bandeau « 🎤 Prochain : Marie — titre » ; la suivante démarre en plein écran.
 - Historique gardé d'une soirée à l'autre : qui a chanté quoi (et ses chansons à elle, pour la rejouer vite).
 - File équitable : une personne peut mettre 3-4 chansons d'affilée ; dès que d'autres chanteurs s'inscrivent, chacun son tour (une chanson par personne, à tour de rôle).
+- Réalisation : onglet 🎤 de la télécommande (vidéos, « Déjà chanté par … », tes chansons en premier), case « Ton prénom » retenue par le téléphone, « 🎤 Je chante ça ». Celui qui chante en ce moment passe en fin de tour. La vidéo s'ouvre en plein écran sur la tablette ; bandeau bleu « 🎤 Marie + titre » les 7 premières secondes, « 🎤 Prochain : … » les 15 dernières. Historique dans la base (sauvegardé, et additionné à la fusion : « Karaoké : +N chanson(s) »).
 
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 

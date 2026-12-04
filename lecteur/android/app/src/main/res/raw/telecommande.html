@@ -73,10 +73,13 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
   <div id="volume">🔈<input id="vol" type="range" min="0" max="100" value="50">🔊</div>
   <div id="onglets">
     <button data-o="titres" class="on">Titres</button>
-    <button data-o="playlists">Playlists</button>
+    <button data-o="karaoke">🎤</button>
+    <button data-o="playlists">Listes</button>
     <button data-o="favoris">★</button>
     <button data-o="file">File</button>
   </div>
+  <div id="chanteur" style="display:none;margin-top:8px;align-items:center;gap:8px;font-weight:700">🎤 Ton prénom :
+    <input id="prenom" type="text" maxlength="30" placeholder="ex. Marie" autocomplete="off" style="flex:1;padding:10px 12px;border-radius:12px;border:1px solid var(--trait);font-size:16px;background:var(--carte)"></div>
   <input id="cherche" type="search" placeholder="🔎 Chercher un titre ou un artiste" autocomplete="off">
   <div id="outils"><span id="compte"></span><button id="tri">Plus récents d'abord</button></div>
 </div>
@@ -87,7 +90,7 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
 <script>
 const K = new URLSearchParams(location.search).get('k') || '';
 const $ = id => document.getElementById(id);
-let pistes = [], playlists = [], parId = {}, etat = {}, onglet = 'titres', filtre = '', alpha = false, limite = 150;
+let pistes = [], videos = [], playlists = [], parId = {}, etat = {}, onglet = 'titres', filtre = '', alpha = false, limite = 150;
 let plOuverte = null, glisse = false, dernierMedia = null, echecs = 0;
 
 function fmt(ms){ if(!ms||ms<0) return '0:00'; const s=Math.floor(ms/1000), h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
@@ -110,7 +113,7 @@ function majEtat(e){
   etat = e; $('hors').style.display='none'; echecs=0;
   if(e.pret===false && !e.titre){ $('titre').textContent='Lecteur en préparation…'; return; }
   $('titre').textContent = e.titre || (e.file && e.file.length ? '' : 'Rien en lecture : choisis un titre');
-  $('artiste').textContent = e.artiste || '';
+  $('artiste').textContent = e.chanteur ? '🎤 '+e.chanteur : (e.artiste || '');
   $('lp').textContent = e.joue ? '⏸' : '▶';
   if(!glisse){ $('pos').max = Math.max(1, e.duree); $('pos').value = e.pos; }
   $('tpos').textContent = fmt(e.pos); $('tdur').textContent = fmt(e.duree);
@@ -132,8 +135,9 @@ async function suivre(){
 async function chargerBiblio(){
   try {
     const b = await api('/biblio');
-    pistes = b.pistes; playlists = b.playlists; parId = {};
+    pistes = b.pistes; videos = b.videos || []; playlists = b.playlists; parId = {};
     pistes.forEach((p,n)=>{ p.n=n; p.s=simple(p.t+' '+p.a); parId[p.i]=p; });
+    videos.forEach(p=>{ p.v=1; p.ch=p.ch||[]; p.s=simple(p.t+' '+p.ch.join(' ')); parId[p.i]=p; });
     if(b.appareil) document.title = '📡 '+b.appareil;
     afficher();
   } catch(e){ if(e!=='refus') $('liste').innerHTML='<div class="vide">⚠️ La tablette ne répond pas. Même Wi-Fi ? Lecteur ouvert ?<br><br><button id="plus" onclick="chargerBiblio()">🔄 Réessayer</button></div>'; }
@@ -143,12 +147,20 @@ function visibles(){
   let l;
   if(plOuverte) l = plOuverte.ids.map(i=>parId[i]).filter(Boolean);
   else if(onglet==='favoris') l = pistes.filter(p=>p.f);
+  else if(onglet==='karaoke'){
+    l = videos.slice();
+    const moi = simple(prenom());
+    // Tes chansons d'abord (celles que tu as déjà chantées)
+    if(moi) l.sort((a,b)=>(b.ch.some(n=>simple(n)===moi)?1:0)-(a.ch.some(n=>simple(n)===moi)?1:0));
+  }
   else l = pistes.slice();
   if(filtre){ const f=simple(filtre).split(/\s+/).filter(Boolean); l = l.filter(p=>f.every(m=>p.s.includes(m))); }
-  if(alpha && !plOuverte) l.sort((a,b)=>a.t.localeCompare(b.t,'fr',{sensitivity:'base'}));
+  if(alpha && !plOuverte && onglet!=='karaoke') l.sort((a,b)=>a.t.localeCompare(b.t,'fr',{sensitivity:'base'}));
   return l;
 }
 
+function prenom(){ return ($('prenom').value||'').trim(); }
+function estCours(p){ if(!etat.media) return false; return p.v ? etat.media.includes('/video/') && etat.media.endsWith('/'+p.i.slice(1)) : !etat.media.includes('/video/') && etat.media.endsWith('/'+p.i); }
 function ligne(t, a, d, attrs, cls){
   return '<div class="l '+(cls||'')+'" '+attrs+'><div class="n"><div class="t">'+esc(t)+'</div>'+(a?'<div class="a">'+esc(a)+'</div>':'')+'</div><div class="d">'+(d||'')+'</div></div>';
 }
@@ -156,13 +168,14 @@ function ligne(t, a, d, attrs, cls){
 function afficher(){
   const z = $('liste'); let h = '';
   $('cherche').style.display = (onglet==='file') ? 'none' : '';
+  $('chanteur').style.display = (onglet==='karaoke') ? 'flex' : 'none';
   $('tri').style.display = (onglet==='titres'||onglet==='favoris') && !plOuverte ? '' : 'none';
   $('tri').textContent = alpha ? 'A → Z' : "Plus récents d'abord";
   if(onglet==='file'){
     const f = etat.file || [];
     $('compte').textContent = f.length + ' titre(s) dans la file';
     if(!f.length) h = '<div class="vide">La file est vide.</div>';
-    f.forEach((x,i)=>{ h += ligne(x[0], x[1], i===etat.index?'🔊':'', 'data-f="'+i+'"', i===etat.index?'cours':''); });
+    f.forEach((x,i)=>{ h += ligne((x[2]?'🎤 '+x[2]+' — ':'')+x[0], x[1], i===etat.index?'🔊':'', 'data-f="'+i+'"', i===etat.index?'cours':''); });
   } else if(onglet==='playlists' && !plOuverte){
     let l = playlists; if(filtre){ const f=simple(filtre); l = l.filter(p=>simple(p.n).includes(f)); }
     $('compte').textContent = l.length + ' playlist(s)';
@@ -175,7 +188,7 @@ function afficher(){
       + '<div class="l" data-jpl="0"><div class="n"><div class="t">▶ Lire la playlist</div></div></div>'
       + '<div class="l" data-jpl="1"><div class="n"><div class="t">🔀 Lire en aléatoire</div></div></div>';
     if(!l.length) h += '<div class="vide">'+(pistes.length ? 'Aucun titre trouvé.' : 'Chargement des titres…')+'</div>';
-    l.slice(0, limite).forEach(p=>{ h += ligne(p.t, p.a, (p.f?'★ ':'')+fmt(p.d), 'data-i="'+p.i+'"', p.i && etat.media && etat.media.endsWith('/'+p.i)?'cours':''); });
+    l.slice(0, limite).forEach(p=>{ h += ligne(p.t, p.v ? (p.ch.length ? '🎤 Déjà chanté par '+p.ch.join(', ') : '🎬 Vidéo') : p.a, (p.f?'★ ':'')+fmt(p.d), 'data-i="'+p.i+'"', estCours(p)?'cours':''); });
     if(l.length > limite) h += '<button id="plus">Afficher plus ('+(l.length-limite)+' autres)</button>';
   }
   z.innerHTML = h;
@@ -208,7 +221,12 @@ $('liste').addEventListener('click', async ev => {
   }
   if(l.dataset.i){
     const p = parId[l.dataset.i]; const liste = visibles();
-    feuille(p.t + (p.a ? ' — '+p.a : ''), [
+    const choix = [];
+    if(p.v) choix.push(['🎤 Je chante ça' + (prenom() ? ' ('+prenom()+')' : ''), ()=>{
+      if(!prenom()){ toast('Écris ton prénom en haut, puis touche à nouveau la chanson'); $('prenom').focus(); return; }
+      cmd('chanter', {v:p.i, nom:prenom()});
+    }]);
+    feuille(p.t + (p.a ? ' — '+p.a : ''), [...choix,
       ['▶ Lire maintenant', ()=>cmd('jouer', {i: p.i, v: liste.map(x=>x.i).join(',')})],
       ['⏭ Lire ensuite', ()=>cmd('ensuite', {v:p.i})],
       ['➕ À la fin de la file', ()=>cmd('fin', {v:p.i})],
@@ -234,6 +252,10 @@ $('pos').addEventListener('change', () => { glisse = false; cmd('pos', {v: $('po
 let volMinute;
 $('vol').addEventListener('input', () => { clearTimeout(volMinute); volMinute = setTimeout(()=>cmd('vol', {v: $('vol').value}), 120); });
 document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') chargerBiblio(); });
+
+// Le prénom est retenu par ce téléphone : chaque invité ne l'écrit qu'une fois
+try { $('prenom').value = localStorage.getItem('prenom') || ''; } catch(e){}
+$('prenom').addEventListener('input', () => { try { localStorage.setItem('prenom', prenom()); } catch(e){} if(onglet==='karaoke') afficher(); });
 
 chargerBiblio();
 suivre();

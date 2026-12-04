@@ -240,31 +240,44 @@ object Telecommande {
         return Bibliotheque.derniere.filter { it.id >= 0 }
     }
 
-    private fun parId(c: Context): Map<Long, Piste> = pistes(c).associateBy { it.id }
+    private fun videos(c: Context): List<Piste> {
+        if (Bibliotheque.videos.isEmpty() && MainActivity.aLesDroits(c)) Bibliotheque.videos = Bibliotheque.chargerVideos(c)
+        return Bibliotheque.videos.filter { it.id >= 0 }
+    }
+
+    /** Identifiant donné à la page : « 123 » pour une musique, « v123 » pour une vidéo. */
+    private fun idPage(p: Piste) = if (Format.estVideo(p.uri.toString())) "v${p.id}" else "${p.id}"
+
+    private fun parId(c: Context): Map<String, Piste> = (pistes(c) + videos(c)).associateBy { idPage(it) }
 
     private fun biblio(c: Context): JSONObject {
-        val l = Bibliotheque.trier(pistes(c))
         val tab = JSONArray()
-        for (p in l) tab.put(JSONObject().apply {
-            put("i", p.id); put("t", p.titre); put("a", p.artiste); put("d", p.duree)
+        for (p in Bibliotheque.trier(pistes(c))) tab.put(JSONObject().apply {
+            put("i", idPage(p)); put("t", p.titre); put("a", p.artiste); put("d", p.duree)
             if (p.favori) put("f", 1)
+        })
+        val chanteurs = Karaoke.chanteursParTitre(c)
+        val vid = JSONArray()
+        for (p in videos(c).sortedBy { it.titre.lowercase() }) vid.put(JSONObject().apply {
+            put("i", idPage(p)); put("t", p.titre); put("a", ""); put("d", p.duree)
+            chanteurs[Texte.simplifier(p.titre)]?.let { put("ch", JSONArray(it)) }
         })
         val pl = JSONArray()
         for (p in Base.de(c).playlists()) pl.put(JSONObject().apply { put("id", p.id); put("n", p.nom); put("c", p.nombre) })
         return JSONObject().apply {
-            put("pistes", tab); put("playlists", pl)
+            put("pistes", tab); put("videos", vid); put("playlists", pl)
             put("appareil", nomAppareil(c))
         }
     }
 
     private fun idsPlaylist(c: Context, id: String): List<Piste> {
-        pistes(c)
+        pistes(c); videos(c)
         val parEmp = Bibliotheque.parEmpreinte()
         return Base.de(c).elements(id).mapNotNull { parEmp[it.empreinte] }.filter { it.id >= 0 }
     }
 
     private fun playlist(c: Context, id: String): JSONObject =
-        JSONObject().put("ids", JSONArray(idsPlaylist(c, id).map { it.id }))
+        JSONObject().put("ids", JSONArray(idsPlaylist(c, id).map { idPage(it) }))
 
     // ----- État du lecteur -----
 
@@ -277,6 +290,7 @@ object Telecommande {
                 val md = p.mediaMetadata
                 put("titre", md.title?.toString() ?: "")
                 put("artiste", md.artist?.toString() ?: "")
+                Karaoke.chanteur(p.currentMediaItem)?.let { put("chanteur", it) }
                 put("joue", p.isPlaying || (p.playWhenReady && p.playbackState == Player.STATE_BUFFERING))
                 put("pos", p.currentPosition)
                 put("duree", if (p.duration > 0) p.duration else 0L)
@@ -286,8 +300,9 @@ object Telecommande {
                 put("repete", p.repeatMode)
                 val file = JSONArray()
                 for (i in 0 until p.mediaItemCount) {
-                    val m = p.getMediaItemAt(i).mediaMetadata
-                    file.put(JSONArray().put(m.title?.toString() ?: "").put(m.artist?.toString() ?: ""))
+                    val it = p.getMediaItemAt(i)
+                    val m = it.mediaMetadata
+                    file.put(JSONArray().put(m.title?.toString() ?: "").put(m.artist?.toString() ?: "").put(Karaoke.chanteur(it) ?: ""))
                 }
                 put("file", file)
             }
@@ -307,6 +322,18 @@ object Telecommande {
         repondre(o, 200, "image/jpeg", f.toByteArray())
     }
 
+    /** Une vidéo démarre depuis la télécommande : elle s'affiche en plein écran sur cet appareil. */
+    private fun montrerVideo(c: Context) {
+        principal.postDelayed({
+            val p = ctrl ?: return@postDelayed
+            if (!Format.estVideo(p.currentMediaItem?.mediaId) || VideoActivity.visible) return@postDelayed
+            try {
+                c.startActivity(android.content.Intent(c, VideoActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP))
+            } catch (e: Exception) { }
+        }, 400)
+    }
+
     // ----- Commandes -----
 
     private fun commande(c: Context, q: Map<String, String>): JSONObject {
@@ -323,12 +350,12 @@ object Telecommande {
             "jouer" -> {
                 // ▶ Lire maintenant : la liste affichée sur le téléphone, à partir du titre touché
                 val tous = parId(c)
-                val liste = v.split(',').mapNotNull { it.toLongOrNull()?.let { id -> tous[id] } }
-                val depart = q["i"]?.toLongOrNull()
+                val liste = v.split(',').mapNotNull { tous[it] }
+                val depart = q["i"]
                 val alea = q["alea"] == "1"
                 if (liste.isEmpty()) message = "Titre introuvable sur l'appareil"
                 else surPrincipal { p ->
-                    val idx = liste.indexOfFirst { it.id == depart }.coerceAtLeast(0)
+                    val idx = liste.indexOfFirst { idPage(it) == depart }.coerceAtLeast(0)
                     p.shuffleModeEnabled = alea
                     p.setMediaItems(liste.map { it.versMediaItem() }, if (alea) liste.indices.random() else idx, 0L)
                     p.prepare(); p.play()
@@ -344,8 +371,22 @@ object Telecommande {
                     p.prepare(); p.play()
                 }
             }
+            "chanter" -> {
+                // 🎤 Karaoké : prénom + titre, rangé dans la file à tour de rôle
+                val piste = parId(c)[v]
+                val nom = (q["nom"] ?: "").trim().take(30)
+                if (piste == null) message = "Titre introuvable sur l'appareil"
+                else if (nom.isEmpty()) message = "Écris ton prénom d'abord"
+                else message = surPrincipal { p ->
+                    when (val place = Karaoke.inscrire(p, piste.versMediaItem(), nom)) {
+                        0 -> "🎤 $nom : c'est à toi !"
+                        1 -> "🎤 $nom : tu chantes juste après"
+                        else -> "🎤 $nom : ${place}e dans la file"
+                    }
+                } ?: ""
+            }
             "ensuite", "fin" -> {
-                val piste = v.toLongOrNull()?.let { parId(c)[it] }
+                val piste = parId(c)[v]
                 if (piste == null) message = "Titre introuvable sur l'appareil"
                 else message = surPrincipal { p ->
                     val item = piste.versMediaItem()
@@ -377,6 +418,7 @@ object Telecommande {
                 Unit
             }
         }
+        if (a != "vol" && a != "pos") montrerVideo(c)
         return etat(c).put("msg", message)
     }
 

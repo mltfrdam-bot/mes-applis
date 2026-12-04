@@ -45,12 +45,13 @@ class Piste(
         .build()
 
     companion object {
-        fun metadonnees(titre: String, artiste: String, album: String, volume: String, dossier: String, nom: String, empreinte: String?): MediaMetadata {
+        fun metadonnees(titre: String, artiste: String, album: String, volume: String, dossier: String, nom: String, empreinte: String?, chanteur: String? = null): MediaMetadata {
             val extras = Bundle().apply {
                 putString("vol", volume)
                 putString("dossier", dossier)
                 putString("nom", nom)
                 if (empreinte != null) putString("emp", empreinte)
+                if (!chanteur.isNullOrBlank()) putString("chanteur", chanteur)
             }
             return MediaMetadata.Builder()
                 .setTitle(titre)

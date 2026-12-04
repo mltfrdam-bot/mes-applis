@@ -138,6 +138,12 @@ class LectureService : MediaSessionService() {
             garderPositionFichier()
             ecouteComptee = false
             if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) Minuterie.finDeTitre()
+            // 🎤 Karaoké : on note qui chante quoi (historique gardé d'une soirée à l'autre)
+            Karaoke.chanteur(mediaItem)?.let { nom ->
+                val t = mediaItem?.mediaMetadata?.title?.toString() ?: ""
+                val ctx = applicationContext
+                ecriture.execute { Karaoke.noter(ctx, nom, t) }
+            }
             sauverPosition()
             if (!relais) reprendreFichier(mediaItem)
             if (joueur.isPlaying) compterEcoute()
@@ -219,6 +225,7 @@ class LectureService : MediaSessionService() {
                 put("d", ex?.getString("dossier") ?: "")
                 put("n", ex?.getString("nom") ?: "")
                 put("e", ex?.getString("emp") ?: "")
+                ex?.getString("chanteur")?.let { c -> put("c", c) }
             })
         }
         val texte = tab.toString()
@@ -249,7 +256,7 @@ class LectureService : MediaSessionService() {
                     .setMediaMetadata(
                         Piste.metadonnees(
                             o.optString("t"), o.optString("a"), o.optString("l"), o.optString("v"), o.optString("d"), o.optString("n"),
-                            o.optString("e").ifEmpty { null }
+                            o.optString("e").ifEmpty { null }, o.optString("c").ifEmpty { null }
                         )
                     )
                     .build()

@@ -304,6 +304,14 @@ object Sauvegarde {
         while (cles.hasNext()) {
             val k = cles.next()
             if (k.startsWith("premier_scan") || k.startsWith("auto_")) continue
+            if (k == Karaoke.CLE_HISTORIQUE) {
+                // 🎤 Qui a chanté quoi : on additionne les deux historiques
+                val actuel = db.rawQuery("SELECT valeur FROM etat WHERE cle=?", arrayOf(k)).use { if (it.moveToFirst()) it.getString(0) else null }
+                val (fusion, n) = Karaoke.fusionner(actuel, o.optString(k))
+                db.insertWithOnConflict("etat", null, ContentValues().apply { put("cle", k); put("valeur", fusion) }, SQLiteDatabase.CONFLICT_REPLACE)
+                lignes += LigneFusion("Karaoké", if (n > 0) "+$n chanson(s) chantée(s) ajoutée(s) à l'historique" else "Historique déjà à jour", n > 0)
+                continue
+            }
             val r = db.insertWithOnConflict("etat", null, ContentValues().apply { put("cle", k); put("valeur", o.optString(k)) }, SQLiteDatabase.CONFLICT_IGNORE)
             if (r == -1L) gardes++ else ajoutes++
         }

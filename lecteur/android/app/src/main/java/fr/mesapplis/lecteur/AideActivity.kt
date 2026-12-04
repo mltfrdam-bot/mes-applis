@@ -152,6 +152,7 @@ class AideActivity : Activity() {
                 "Rien à installer sur l'autre téléphone, pas besoin d'internet : seulement le même Wi-Fi (box, ou point d'accès du téléphone même sans données). Si la tablette dit « pas d'accès à internet », touche « Rester connecté ».")
         texte("🎮 Piloter depuis le Lecteur (sans Chrome) : sur ton téléphone, 📡 → « 📷 Scanner le QR d'un autre appareil » une seule fois. Ensuite 📡 → « 🎮 Piloter … » suffit. Commandes dans la notification et sur l'écran verrouillé ; les boutons de volume du téléphone règlent le son de l'autre appareil. Si son adresse change (nouveau point d'accès), le Lecteur le retrouve tout seul.")
         contenu.addView(bouton("📡 Télécommande", false) { PiloterActivity.choisir(this) }, marge(8))
+        texte("🎤 Karaoké : dans la télécommande, onglet 🎤. Chacun écrit son prénom (retenu par son téléphone), touche une vidéo → « 🎤 Je chante ça ». Chacun son tour : une personne seule enchaîne ses chansons, dès que d'autres s'inscrivent on alterne. Sur la tablette, la vidéo s'ouvre en plein écran ; 15 s avant la fin : « 🎤 Prochain : prénom + titre ». Qui a chanté quoi est gardé d'une soirée à l'autre.")
 
         titre("📁 Playlist par dossier")
         texte(

@@ -55,6 +55,7 @@ class VideoActivity : Activity() {
     private lateinit var btnSousTitres: TextView
     private lateinit var sousTitre: TextView
     private lateinit var info: TextView
+    private lateinit var bandeau: TextView
     private lateinit var connexion: Connexion
 
     private val principal = Handler(Looper.getMainLooper())
@@ -172,6 +173,15 @@ class VideoActivity : Activity() {
         commandes.addView(ligneBoutons)
         racine.addView(commandes, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
+        // 🎤 Karaoké : « Prochain : Marie — titre » 15 s avant la fin, et le chanteur au début de sa chanson
+        bandeau = TextView(this).apply {
+            textSize = 24f; typeface = Typeface.DEFAULT_BOLD; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0xDD1E63D6.toInt()) }
+            visibility = View.GONE
+        }
+        racine.addView(bandeau, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(72) })
+
         val gestes = GestureDetector(this, Gestes())
         racine.setOnTouchListener { _, e ->
             gestes.onTouchEvent(e)
@@ -214,10 +224,25 @@ class VideoActivity : Activity() {
         majProgression()
     }
 
+    private fun majBandeau(c: androidx.media3.session.MediaController, pos: Long, d: Long) {
+        val actuel = Karaoke.chanteur(c.currentMediaItem)
+        val suivant = c.nextMediaItemIndex.takeIf { it >= 0 && it < c.mediaItemCount }?.let { c.getMediaItemAt(it) }
+        val nomSuivant = Karaoke.chanteur(suivant)
+        val texte = when {
+            d > 0 && d - pos <= 15_000 && nomSuivant != null ->
+                "🎤 Prochain : $nomSuivant\n${suivant?.mediaMetadata?.title ?: ""}"
+            actuel != null && pos < 7_000 -> "🎤 $actuel\n${c.mediaMetadata.title ?: ""}"
+            else -> null
+        }
+        if (texte == null || enPip()) bandeau.visibility = View.GONE
+        else { if (bandeau.text.toString() != texte) bandeau.text = texte; bandeau.visibility = View.VISIBLE }
+    }
+
     private fun majProgression() {
         val c = connexion.ctrl ?: return
         val pos = c.currentPosition
         val d = duree()
+        majBandeau(c, pos, d)
         if (!glisse) {
             barre.progress = if (d > 0) (pos * 1000 / d).toInt() else 0
             temps.text = "${Format.duree(pos)} / ${Format.duree(d)}"
@@ -437,6 +462,9 @@ class VideoActivity : Activity() {
 
     // ----- Cycle de vie -----
 
+    override fun onResume() { super.onResume(); visible = true }
+    override fun onPause() { visible = false; super.onPause() }
+
     override fun onStart() {
         super.onStart()
         connexion.demarrer()
@@ -453,5 +481,10 @@ class VideoActivity : Activity() {
         connexion.ctrl?.removeListener(ecouteur)
         connexion.arreter()
         super.onStop()
+    }
+
+    companion object {
+        /** Vidéo affichée en plein écran (la télécommande ne la rouvre pas). */
+        @Volatile var visible = false
     }
 }
