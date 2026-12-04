@@ -68,8 +68,9 @@ object Lien {
             val dir = dossier(ctx, lien)
             dossiers += dir
             // Déjà téléchargé en entier (import repris après une autorisation, par ex.)
-            dir.listFiles()?.firstOrNull { !it.name.endsWith(".part") }?.let {
-                fichiers += it; lignes += "• Déjà téléchargé : ${it.name} (${mo(it.length())})"; continue
+            val complet = dir.listFiles()?.firstOrNull { !it.name.endsWith(".part") }
+            if (complet != null) {
+                fichiers += complet; lignes += "• Déjà téléchargé : ${complet.name} (${mo(complet.length())})"; continue
             }
             val id = idDrive(lien)
             var url = if (id != null) "https://drive.usercontent.google.com/download?id=$id&export=download&confirm=t" else lien
