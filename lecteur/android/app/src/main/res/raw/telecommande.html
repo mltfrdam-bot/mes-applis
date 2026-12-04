@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#F6F7F9">
+<title>📡 Télécommande</title>
+<style>
+:root{--fond:#F6F7F9;--carte:#fff;--texte:#1A1C20;--gris:#6B7280;--trait:#E3E6EA;--accent:#1E63D6;--pale:#EAF1FD;--vert:#1F9D55}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--fond);color:var(--texte);font-family:system-ui,-apple-system,Roboto,sans-serif}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+#haut{position:sticky;top:0;z-index:5;background:var(--fond);padding:10px 12px 6px}
+#carte{background:var(--carte);border-radius:18px;padding:12px;box-shadow:0 1px 4px rgba(0,0,0,.07);display:flex;gap:12px;align-items:center}
+#poch{width:72px;height:72px;border-radius:12px;object-fit:cover;background:var(--pale);flex:none}
+#infos{flex:1;min-width:0}
+#titre{font-weight:700;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#artiste{color:var(--gris);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+#barre{display:flex;align-items:center;gap:8px;margin-top:8px;font-size:12px;color:var(--gris)}
+input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
+#cmd{display:flex;justify-content:space-around;align-items:center;margin-top:10px}
+.rond{width:54px;height:54px;border-radius:50%;font-size:24px;display:flex;align-items:center;justify-content:center}
+.rond:active{background:var(--pale)}
+#lp{width:68px;height:68px;background:var(--accent);color:#fff;font-size:30px}
+.petit{width:44px;height:44px;font-size:19px;opacity:.45}
+.petit.on{opacity:1;color:var(--accent)}
+#volume{display:flex;align-items:center;gap:8px;margin-top:6px;font-size:18px}
+#onglets{display:flex;gap:6px;margin-top:10px}
+#onglets button{flex:1;padding:9px 0;border-radius:10px;background:var(--carte);font-weight:700;font-size:14px;color:var(--gris);box-shadow:0 1px 2px rgba(0,0,0,.05)}
+#onglets button.on{background:var(--accent);color:#fff}
+#cherche{width:100%;margin-top:8px;padding:11px 14px;border-radius:12px;border:1px solid var(--trait);font-size:16px;background:var(--carte)}
+#outils{display:flex;justify-content:space-between;align-items:center;font-size:13px;color:var(--gris);margin-top:6px}
+#outils button{color:var(--accent);font-weight:700;padding:4px 0}
+#liste{padding:0 12px 90px}
+.l{display:flex;align-items:center;gap:10px;background:var(--carte);border-radius:12px;padding:10px 12px;margin-top:6px}
+.l:active{background:var(--pale)}
+.l .n{flex:1;min-width:0}
+.l .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l .a{color:var(--gris);font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.l .d{color:var(--gris);font-size:12px}
+.l.cours{background:var(--pale)}
+.l.cours .t{color:var(--accent)}
+.vide{text-align:center;color:var(--gris);padding:30px 10px}
+#plus{display:block;margin:12px auto;color:var(--accent);font-weight:700;padding:10px}
+#voile{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:9}
+#feuille{position:fixed;left:0;right:0;bottom:0;background:var(--carte);border-radius:18px 18px 0 0;padding:14px 12px 22px;z-index:10;transform:translateY(110%);transition:transform .18s}
+#feuille.on{transform:none}
+#feuille h3{margin:4px 8px 10px;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#feuille button{display:block;width:100%;text-align:left;padding:14px 12px;border-radius:12px;font-size:17px}
+#feuille button:active{background:var(--pale)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1A1C20;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;z-index:20;max-width:90%;text-align:center}
+#hors{display:none;background:#FDECEC;color:#B42318;border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:14px}
+</style>
+</head>
+<body>
+<div id="haut">
+  <div id="hors">⚠️ Plus de contact avec la tablette. Vérifie qu'elle est sur le même Wi-Fi et que le Lecteur est ouvert.</div>
+  <div id="carte">
+    <img id="poch" alt="">
+    <div id="infos">
+      <div id="titre">Connexion…</div>
+      <div id="artiste"></div>
+      <div id="barre"><span id="tpos">0:00</span><input id="pos" type="range" min="0" max="1000" value="0"><span id="tdur">0:00</span></div>
+    </div>
+  </div>
+  <div id="cmd">
+    <button class="rond petit" id="alea" title="Aléatoire">🔀</button>
+    <button class="rond" id="prec">⏮</button>
+    <button class="rond" id="lp">▶</button>
+    <button class="rond" id="suiv">⏭</button>
+    <button class="rond petit" id="rep" title="Répéter">🔁</button>
+  </div>
+  <div id="volume">🔈<input id="vol" type="range" min="0" max="100" value="50">🔊</div>
+  <div id="onglets">
+    <button data-o="titres" class="on">Titres</button>
+    <button data-o="playlists">Playlists</button>
+    <button data-o="favoris">★</button>
+    <button data-o="file">File</button>
+  </div>
+  <input id="cherche" type="search" placeholder="🔎 Chercher un titre ou un artiste" autocomplete="off">
+  <div id="outils"><span id="compte"></span><button id="tri">Plus récents d'abord</button></div>
+</div>
+<div id="liste"></div>
+<div id="voile"></div>
+<div id="feuille"></div>
+<div id="toast"></div>
+<script>
+const K = new URLSearchParams(location.search).get('k') || '';
+const $ = id => document.getElementById(id);
+let pistes = [], playlists = [], parId = {}, etat = {}, onglet = 'titres', filtre = '', alpha = false, limite = 150;
+let plOuverte = null, glisse = false, dernierMedia = null, echecs = 0;
+
+function fmt(ms){ if(!ms||ms<0) return '0:00'; const s=Math.floor(ms/1000), h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=s%60;
+  return h ? h+':'+String(m).padStart(2,'0')+':'+String(x).padStart(2,'0') : m+':'+String(x).padStart(2,'0'); }
+function simple(t){ return (t||'').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+function esc(t){ return (t||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function toast(t){ if(!t) return; const e=$('toast'); e.textContent=t; e.style.opacity=1; clearTimeout(e._t); e._t=setTimeout(()=>e.style.opacity=0, 2200); }
+
+async function api(chemin, q){
+  const p = new URLSearchParams(Object.assign({k:K}, q||{}));
+  const r = await fetch(chemin+'?'+p, {cache:'no-store'});
+  if(r.status===403){ document.body.innerHTML='<div class="vide"><h2>🔒 Code périmé</h2>Scanne à nouveau le QR code de la tablette.</div>'; throw 'refus'; }
+  return r.json();
+}
+async function cmd(a, q){
+  try { const r = await api('/cmd', Object.assign({a}, q||{})); majEtat(r); toast(r.msg); } catch(e){ if(e!=='refus') toast('⚠️ La tablette ne répond pas'); }
+}
+
+function majEtat(e){
+  etat = e; $('hors').style.display='none'; echecs=0;
+  if(e.pret===false && !e.titre){ $('titre').textContent='Lecteur en préparation…'; return; }
+  $('titre').textContent = e.titre || (e.file && e.file.length ? '' : 'Rien en lecture : choisis un titre');
+  $('artiste').textContent = e.artiste || '';
+  $('lp').textContent = e.joue ? '⏸' : '▶';
+  if(!glisse){ $('pos').max = Math.max(1, e.duree); $('pos').value = e.pos; }
+  $('tpos').textContent = fmt(e.pos); $('tdur').textContent = fmt(e.duree);
+  if(document.activeElement!==$('vol')) $('vol').value = e.vol;
+  $('alea').classList.toggle('on', !!e.alea);
+  $('rep').classList.toggle('on', e.repete>0); $('rep').textContent = e.repete==1 ? '🔂' : '🔁';
+  if(e.media !== dernierMedia){ dernierMedia = e.media; $('poch').src = '/pochette?k='+K+'&m='+encodeURIComponent(e.media||''); }
+  if(onglet==='file') afficher();
+}
+
+async function suivre(){
+  if(document.visibilityState==='visible'){
+    try { majEtat(await api('/etat')); }
+    catch(e){ if(++echecs>=3) $('hors').style.display='block'; }
+  }
+  setTimeout(suivre, 1000);
+}
+
+async function chargerBiblio(){
+  try {
+    const b = await api('/biblio');
+    pistes = b.pistes; playlists = b.playlists; parId = {};
+    pistes.forEach((p,n)=>{ p.n=n; p.s=simple(p.t+' '+p.a); parId[p.i]=p; });
+    if(b.appareil) document.title = '📡 '+b.appareil;
+    afficher();
+  } catch(e){ if(e!=='refus') $('liste').innerHTML='<div class="vide">⚠️ La tablette ne répond pas. Même Wi-Fi ? Lecteur ouvert ?<br><br><button id="plus" onclick="chargerBiblio()">🔄 Réessayer</button></div>'; }
+}
+
+function visibles(){
+  let l;
+  if(plOuverte) l = plOuverte.ids.map(i=>parId[i]).filter(Boolean);
+  else if(onglet==='favoris') l = pistes.filter(p=>p.f);
+  else l = pistes.slice();
+  if(filtre){ const f=simple(filtre).split(/\s+/).filter(Boolean); l = l.filter(p=>f.every(m=>p.s.includes(m))); }
+  if(alpha && !plOuverte) l.sort((a,b)=>a.t.localeCompare(b.t,'fr',{sensitivity:'base'}));
+  return l;
+}
+
+function ligne(t, a, d, attrs, cls){
+  return '<div class="l '+(cls||'')+'" '+attrs+'><div class="n"><div class="t">'+esc(t)+'</div>'+(a?'<div class="a">'+esc(a)+'</div>':'')+'</div><div class="d">'+(d||'')+'</div></div>';
+}
+
+function afficher(){
+  const z = $('liste'); let h = '';
+  $('cherche').style.display = (onglet==='file') ? 'none' : '';
+  $('tri').style.display = (onglet==='titres'||onglet==='favoris') && !plOuverte ? '' : 'none';
+  $('tri').textContent = alpha ? 'A → Z' : "Plus récents d'abord";
+  if(onglet==='file'){
+    const f = etat.file || [];
+    $('compte').textContent = f.length + ' titre(s) dans la file';
+    if(!f.length) h = '<div class="vide">La file est vide.</div>';
+    f.forEach((x,i)=>{ h += ligne(x[0], x[1], i===etat.index?'🔊':'', 'data-f="'+i+'"', i===etat.index?'cours':''); });
+  } else if(onglet==='playlists' && !plOuverte){
+    let l = playlists; if(filtre){ const f=simple(filtre); l = l.filter(p=>simple(p.n).includes(f)); }
+    $('compte').textContent = l.length + ' playlist(s)';
+    if(!l.length) h = '<div class="vide">Aucune playlist sur la tablette.</div>';
+    l.forEach(p=>{ h += ligne('📃 '+p.n, p.c+' titre(s)', '›', 'data-p="'+esc(p.id)+'"'); });
+  } else {
+    const l = visibles();
+    $('compte').textContent = (plOuverte ? '📃 '+plOuverte.n+' · ' : '') + l.length + ' titre(s)';
+    if(plOuverte) h += '<div class="l" data-retour="1"><div class="n"><div class="t">← Toutes les playlists</div></div></div>'
+      + '<div class="l" data-jpl="0"><div class="n"><div class="t">▶ Lire la playlist</div></div></div>'
+      + '<div class="l" data-jpl="1"><div class="n"><div class="t">🔀 Lire en aléatoire</div></div></div>';
+    if(!l.length) h += '<div class="vide">'+(pistes.length ? 'Aucun titre trouvé.' : 'Chargement des titres…')+'</div>';
+    l.slice(0, limite).forEach(p=>{ h += ligne(p.t, p.a, (p.f?'★ ':'')+fmt(p.d), 'data-i="'+p.i+'"', p.i && etat.media && etat.media.endsWith('/'+p.i)?'cours':''); });
+    if(l.length > limite) h += '<button id="plus">Afficher plus ('+(l.length-limite)+' autres)</button>';
+  }
+  z.innerHTML = h;
+}
+
+function feuille(titre, choix){
+  const f = $('feuille');
+  f.innerHTML = '<h3>'+esc(titre)+'</h3>' + choix.map((c,n)=>'<button data-c="'+n+'">'+c[0]+'</button>').join('') + '<button data-c="x" style="color:var(--gris)">Annuler</button>';
+  f.onclick = ev => { const b = ev.target.closest('button'); if(!b) return; fermer(); if(b.dataset.c!=='x') choix[+b.dataset.c][1](); };
+  $('voile').style.display='block'; requestAnimationFrame(()=>f.classList.add('on'));
+}
+function fermer(){ $('feuille').classList.remove('on'); $('voile').style.display='none'; }
+$('voile').onclick = fermer;
+
+$('liste').addEventListener('click', async ev => {
+  if(ev.target.id==='plus'){ limite += 300; afficher(); return; }
+  const l = ev.target.closest('.l'); if(!l) return;
+  if(l.dataset.retour){ plOuverte=null; filtre=''; $('cherche').value=''; afficher(); return; }
+  if(l.dataset.jpl!==undefined){ cmd('playlist', {v:plOuverte.id, alea:l.dataset.jpl}); toast('▶ '+plOuverte.n); return; }
+  if(l.dataset.f!==undefined){
+    const i = +l.dataset.f, x = etat.file[i];
+    if(i===etat.index) return;
+    feuille(x[0], [['▶ Lire maintenant', ()=>cmd('aller',{v:i})], ['🗑 Retirer de la file', ()=>cmd('retirer',{v:i})]]);
+    return;
+  }
+  if(l.dataset.p){
+    const p = playlists.find(x=>x.id===l.dataset.p);
+    try { const r = await api('/playlist', {id:p.id}); plOuverte = {id:p.id, n:p.n, ids:r.ids}; filtre=''; $('cherche').value=''; afficher(); window.scrollTo(0,0); } catch(e){}
+    return;
+  }
+  if(l.dataset.i){
+    const p = parId[l.dataset.i]; const liste = visibles();
+    feuille(p.t + (p.a ? ' — '+p.a : ''), [
+      ['▶ Lire maintenant', ()=>cmd('jouer', {v: liste.map(x=>x.i).join(','), i: p.i})],
+      ['⏭ Lire ensuite', ()=>cmd('ensuite', {v:p.i})],
+      ['➕ À la fin de la file', ()=>cmd('fin', {v:p.i})],
+    ]);
+  }
+});
+
+$('onglets').addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if(!b) return;
+  onglet = b.dataset.o; plOuverte = null; limite = 150;
+  document.querySelectorAll('#onglets button').forEach(x=>x.classList.toggle('on', x===b));
+  afficher(); window.scrollTo(0,0);
+});
+$('cherche').addEventListener('input', e => { filtre = e.target.value; limite = 150; afficher(); });
+$('tri').onclick = () => { alpha = !alpha; afficher(); };
+$('lp').onclick = () => { const j = etat.joue; $('lp').textContent = j ? '▶' : '⏸'; cmd(j ? 'pause' : 'lecture'); };
+$('suiv').onclick = () => cmd('suivant');
+$('prec').onclick = () => cmd('precedent');
+$('alea').onclick = () => cmd('alea');
+$('rep').onclick = () => cmd('repete');
+$('pos').addEventListener('input', () => { glisse = true; $('tpos').textContent = fmt(+$('pos').value); });
+$('pos').addEventListener('change', () => { glisse = false; cmd('pos', {v: $('pos').value}); });
+let volMinute;
+$('vol').addEventListener('input', () => { clearTimeout(volMinute); volMinute = setTimeout(()=>cmd('vol', {v: $('vol').value}), 120); });
+document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') chargerBiblio(); });
+
+chargerBiblio();
+suivre();
+</script>
+</body>
+</html>

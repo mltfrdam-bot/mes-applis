@@ -52,6 +52,13 @@ object Telecommande {
     private val vus = ConcurrentHashMap<String, Long>()
     @Volatile var commandes = 0
         private set
+    /** Pour le rapport : demandes reçues, demandes en https (refusées), dernière erreur. */
+    @Volatile var demandes = 0
+        private set
+    @Volatile var https = 0
+        private set
+    @Volatile var derniereErreur: String? = null
+        private set
 
     // ----- Code secret (gardé : un QR imprimé reste bon tant qu'on ne demande pas un nouveau code) -----
 
@@ -147,9 +154,17 @@ object Telecommande {
 
     private fun servir(s: Socket) {
         s.use { so ->
+            var sortieOuverte: OutputStream? = null
             try {
                 so.soTimeout = 10_000
                 val entree = BufferedInputStream(so.getInputStream())
+                // Chrome essaie parfois d'abord en « https » (cadenas) : on ferme tout de suite, il repasse en http
+                entree.mark(4)
+                val premier = entree.read()
+                if (premier < 0) return
+                if (premier == 0x16) { https++; return }
+                entree.reset()
+                demandes++
                 val ligne = lireLigne(entree) ?: return
                 while (true) { val h = lireLigne(entree) ?: break; if (h.isEmpty()) break }
                 val chemin = ligne.split(' ').getOrNull(1) ?: "/"
@@ -157,7 +172,7 @@ object Telecommande {
                 val params = chemin.substringAfter('?', "").split('&').filter { it.contains('=') }
                     .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('='), "UTF-8") }
                 val c = ctx ?: return
-                val sortie = so.getOutputStream()
+                val sortie = so.getOutputStream().also { sortieOuverte = it }
                 if (route == "/favicon.ico") { repondre(sortie, 404, "text/plain", ByteArray(0)); return }
                 if (params["k"] != code(c)) {
                     repondre(sortie, 403, "text/html; charset=utf-8", pageRefus().toByteArray())
@@ -166,7 +181,7 @@ object Telecommande {
                 so.inetAddress?.hostAddress?.let { vus[it] = System.currentTimeMillis() }
                 if (ctrl == null) connecter(c)
                 when (route) {
-                    "/" -> repondre(sortie, 200, "text/html; charset=utf-8", c.assets.open("telecommande.html").use { it.readBytes() })
+                    "/" -> repondre(sortie, 200, "text/html; charset=utf-8", c.resources.openRawResource(R.raw.telecommande).use { it.readBytes() })
                     "/etat" -> json(sortie, etat(c))
                     "/biblio" -> json(sortie, biblio(c))
                     "/playlist" -> json(sortie, playlist(c, params["id"] ?: ""))
@@ -174,7 +189,12 @@ object Telecommande {
                     "/pochette" -> pochette(c, sortie)
                     else -> repondre(sortie, 404, "text/plain", "?".toByteArray())
                 }
-            } catch (e: Exception) { }
+            } catch (e: Throwable) {
+                // Le téléphone voit l'erreur au lieu d'une page vide, et elle va dans le rapport
+                derniereErreur = e.javaClass.simpleName + " : " + (e.message ?: "") + " @ " +
+                    e.stackTrace.take(3).joinToString(" < ") { "${it.fileName}:${it.lineNumber}" }
+                try { sortieOuverte?.let { repondre(it, 500, "text/plain; charset=utf-8", ("Erreur du Lecteur : $derniereErreur").toByteArray()) } } catch (x: Throwable) { }
+            }
         }
     }
 
@@ -189,7 +209,7 @@ object Telecommande {
     }
 
     private fun repondre(o: OutputStream, code: Int, type: String, corps: ByteArray) {
-        val texte = when (code) { 200 -> "OK"; 403 -> "Forbidden"; else -> "Not Found" }
+        val texte = when (code) { 200 -> "OK"; 403 -> "Forbidden"; 500 -> "Internal Server Error"; else -> "Not Found" }
         o.write(("HTTP/1.1 $code $texte\r\nContent-Type: $type\r\nContent-Length: ${corps.size}\r\n" +
             "Cache-Control: no-store\r\nConnection: close\r\n\r\n").toByteArray())
         o.write(corps)

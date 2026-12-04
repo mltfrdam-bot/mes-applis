@@ -138,6 +138,8 @@ class TelecommandeActivity : Activity() {
         appendLine("Actif : ${if (Telecommande.actif) "oui" else "non"} · port ${Telecommande.port}")
         appendLine("Adresse : ${Telecommande.adresseIp() ?: "aucune (pas de Wi-Fi)"}")
         appendLine("Téléphones connectés : ${Telecommande.telephonesConnectes()} · commandes reçues : ${Telecommande.commandes}")
+        appendLine("Demandes reçues : ${Telecommande.demandes} · essais en https : ${Telecommande.https}")
+        Telecommande.derniereErreur?.let { appendLine("Dernière erreur : $it") }
         appendLine("Titres sur l'appareil : ${Bibliotheque.derniere.count { it.id >= 0 }}")
         Telecommande.erreur?.let { appendLine("Erreur : $it") }
     }
