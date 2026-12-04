@@ -869,7 +869,7 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** essai 46 : 🛣️ vue 3D du parcours — plein écran, paysage, écran allumé ; tout est rendu en quittant la vue. */
+        /** essai 46 : 🛣️ vue 3D du parcours — plein écran, écran allumé (essai 55 : portrait ou paysage selon le téléphone) ; tout est rendu en quittant la vue. */
         @JavascriptInterface public void vue3d(final boolean oui) {
             runOnUiThread(() -> {
                 try {
@@ -877,7 +877,7 @@ public class MainActivity extends Activity {
                     android.view.WindowInsetsController c = w.getInsetsController();
                     if (oui) {
                         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                        setRequestedOrientation(android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+                        // essai 55 : plus de paysage forcé ; la 3D suit le téléphone (portrait préféré par Frédéric, rotation auto du téléphone respectée)
                         if (c != null) { c.hide(android.view.WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
                     } else {
                         w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
