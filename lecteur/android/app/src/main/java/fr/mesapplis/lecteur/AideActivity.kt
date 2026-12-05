@@ -154,6 +154,7 @@ class AideActivity : Activity() {
         contenu.addView(bouton("📡 Télécommande", false) { PiloterActivity.choisir(this) }, marge(8))
         texte("🎤 Karaoké : dans la télécommande, onglet 🎤. Chacun écrit son prénom (retenu par son téléphone), touche une vidéo → « 🎤 Je chante ça ». Chacun son tour : une personne seule enchaîne ses chansons, dès que d'autres s'inscrivent on alterne. Sur la tablette, la vidéo s'ouvre en plein écran ; 15 s avant la fin : « 🎤 Prochain : prénom + titre ». Qui a chanté quoi est gardé d'une soirée à l'autre.")
 
+        texte("🎤 Demandes des invités (grande soirée) : les invités t'envoient par WhatsApp ou SMS « Prénom – chanson » ou un lien YouTube. Appui long sur le message → Partager → « 🎤 Demande karaoké ». Ou : copie le message, puis 📡 → « 🎤 Ajouter une demande » (déjà collé). La télécommande s'ouvre sur 🎤 avec le prénom et la chanson : si la tablette l'a, touche-la → « Je chante ça » ; sinon la recherche YouTube part toute seule ; un lien → « Télécharger et … chante ».")
         titre("🔎 Recherche YouTube (Termux de cet appareil)")
         texte("Depuis la télécommande (ou 📡 → « 🔎 Chercher et télécharger » sur cet appareil) : tape un titre ou un artiste qu'on n'a pas, puis « 🔎 Chercher sur YouTube ». Termux télécharge en arrière-plan, la lecture continue. Karaoké : vidéo 720p dans Movies/Karaoké ; musique : son + paroles dans Music/YouTube. Internet nécessaire pendant la recherche. Réglage une seule fois, sur l'appareil qui joue :")
         val autorise = TermuxPont.autorise(this)

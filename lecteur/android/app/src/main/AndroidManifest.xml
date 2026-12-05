@@ -96,6 +96,20 @@
             android:launchMode="singleTop"
             android:parentActivityName=".MainActivity" />
 
+        <!-- 🎤 Partager → Lecteur : demande d'un invité (WhatsApp, SMS, YouTube…) -->
+        <activity
+            android:name=".DemandeActivity"
+            android:exported="true"
+            android:label="🎤 Demande karaoké"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".TelecommandeActivity"
             android:exported="false"

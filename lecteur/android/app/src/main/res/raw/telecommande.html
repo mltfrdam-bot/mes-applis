@@ -81,7 +81,12 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
     <button data-o="favoris">★</button>
     <button data-o="file">File</button>
   </div>
-  <div id="chanteur" style="display:none;margin-top:8px;align-items:center;gap:8px;font-weight:700">🎤 Ton prénom :
+  <div id="demandeVue" style="display:none;margin-top:8px;background:#FFF4D6;border-radius:10px;padding:8px 10px;font-size:14px;font-weight:700"></div>
+  <div id="panDemande" style="display:none;margin-top:8px">
+    <textarea id="texteDemande" rows="2" placeholder="Colle ici : Marie – Je te promets (ou un lien YouTube)" style="width:100%;padding:10px 12px;border-radius:12px;border:1px solid var(--trait);font-size:16px;background:var(--carte)"></textarea>
+    <button class="yt" id="okDemande" style="margin-top:6px">🎤 Ajouter la demande</button>
+  </div>
+  <div id="chanteur" style="display:none;margin-top:8px;align-items:center;gap:8px;font-weight:700"><button id="btnDemande" title="Coller une demande" style="font-size:20px;padding:4px">📝</button>🎤 Prénom :
     <input id="prenom" type="text" maxlength="30" placeholder="ex. Marie" autocomplete="off" style="flex:1;padding:10px 12px;border-radius:12px;border:1px solid var(--trait);font-size:16px;background:var(--carte)"></div>
   <input id="cherche" type="search" placeholder="🔎 Chercher un titre ou un artiste" autocomplete="off">
   <div id="taches"></div>
@@ -151,6 +156,7 @@ async function chargerBiblio(){
     videos.forEach(p=>{ p.v=1; p.ch=p.ch||[]; p.s=simple(p.t+' '+p.ch.join(' ')); parId[p.i]=p; });
     if(b.appareil) document.title = '📡 '+b.appareil;
     afficher();
+    if(demandeEnAttente){ const t = demandeEnAttente; demandeEnAttente = null; traiterDemande(t); }
   } catch(e){ if(e!=='refus') $('liste').innerHTML='<div class="vide">⚠️ La tablette ne répond pas. Même Wi-Fi ? Lecteur ouvert ?<br><br><button id="plus" onclick="chargerBiblio()">🔄 Réessayer</button></div>'; }
 }
 
@@ -188,6 +194,7 @@ function afficher(){
   }
   $('cherche').style.display = (onglet==='file') ? 'none' : '';
   $('chanteur').style.display = (onglet==='karaoke') ? 'flex' : 'none';
+  if(onglet!=='karaoke'){ $('demandeVue').style.display='none'; $('panDemande').style.display='none'; }
   $('tri').style.display = (onglet==='titres'||onglet==='favoris') && !plOuverte ? '' : 'none';
   $('tri').textContent = alpha ? 'A → Z' : "Plus récents d'abord";
   if(onglet==='file'){
@@ -265,8 +272,10 @@ $('liste').addEventListener('click', async ev => {
     try { const r = await api('/playlist', {id:p.id}); plOuverte = {id:p.id, n:p.n, ids:r.ids}; filtre=''; $('cherche').value=''; afficher(); window.scrollTo(0,0); } catch(e){}
     return;
   }
-  if(l.dataset.i){
-    const p = parId[l.dataset.i]; const liste = visibles();
+  if(l.dataset.i) ouvrirPiste(parId[l.dataset.i], visibles());
+});
+
+function ouvrirPiste(p, liste){
     const choix = [];
     if(p.v) choix.push(['🎤 Je chante ça' + (prenom() ? ' ('+prenom()+')' : ''), ()=>{
       if(!prenom()){ toast('Écris ton prénom en haut, puis touche à nouveau la chanson'); $('prenom').focus(); return; }
@@ -277,8 +286,59 @@ $('liste').addEventListener('click', async ev => {
       ['⏭ Lire ensuite', ()=>cmd('ensuite', {v:p.i})],
       ['➕ À la fin de la file', ()=>cmd('fin', {v:p.i})],
     ]);
+}
+
+// ----- 🎤 Demandes d'invités (« Marie – Je te promets », un lien YouTube…) -----
+let demandeEnAttente = new URLSearchParams(location.search).get('demande');
+if(demandeEnAttente){ try { const u = new URL(location.href); u.searchParams.delete('demande'); history.replaceState(null, '', u); } catch(e){} }
+
+function analyserDemande(t){
+  t = (t||'').replace(/^\s*\[[^\]]*\]\s*/, '').trim();
+  const lien = (t.match(/https?:\/\/\S+/) || [])[0] || '';
+  let brut = (lien ? t.replace(lien, ' ') : t).trim();
+  // « Marie » sur la 1re ligne, la chanson dessous
+  const lignes = brut.split(/\n+/).map(x=>x.trim()).filter(Boolean);
+  if(lignes.length >= 2 && lignes[0].length <= 25 && lignes[0].split(/\s+/).length <= 3)
+    return {nom: lignes[0].replace(/[:–—-]\s*$/, '').trim(), chanson: lignes.slice(1).join(' '), lien};
+  let reste = brut.replace(/\s+/g, ' ').trim();
+  let nom = '', chanson = reste;
+  const m = reste.match(/^(.{1,25}?)\s*(?:\s[-–—]\s|[:–—]|\n)\s*(.+)$/);
+  const p = reste.match(/^(.+?)\s*\(([^)]{1,25})\)\s*$/);
+  if(m && m[1].trim().split(/\s+/).length <= 3){ nom = m[1].trim(); chanson = m[2].trim(); }
+  else if(p && p[2].trim().split(/\s+/).length <= 3){ chanson = p[1].trim(); nom = p[2].trim(); }
+  else if(lien && reste && reste.length <= 25 && reste.split(/\s+/).length <= 3){ nom = reste; chanson = ''; }
+  return {nom, chanson, lien};
+}
+function idYoutube(l){ const m = l.match(/(?:youtu\.be\/|[?&]v=|shorts\/|embed\/|live\/)([\w-]{11})/); return m ? m[1] : null; }
+
+function traiterDemande(texte){
+  const d = analyserDemande(texte);
+  onglet = 'karaoke'; plOuverte = null; yt = null; limite = 150;
+  document.querySelectorAll('#onglets button').forEach(x=>x.classList.toggle('on', x.dataset.o==='karaoke'));
+  $('prenom').value = d.nom;   // le prénom de l'invité (pas retenu par ce téléphone) ; vide : à écrire
+  if(!d.nom){ toast('Pas de prénom dans le message : écris-le en haut'); setTimeout(()=>$('prenom').focus(), 300); }
+  $('demandeVue').style.display = 'block';
+  $('demandeVue').textContent = '🎤 Demande : ' + (d.nom || '(prénom ?)') + ' — ' + (d.chanson || (d.lien ? 'lien YouTube' : '?'));
+  if(d.lien){
+    const id = idYoutube(d.lien);
+    filtre = ''; $('cherche').value = ''; afficher();
+    if(!id){ toast(d.lien.includes('list=') ? '📃 Les playlists arriveront dans la prochaine version' : '⚠️ Ce lien n\'est pas une vidéo YouTube'); return; }
+    const titre = d.chanson || ('Demande de ' + (d.nom || 'un invité'));
+    feuille('🔗 ' + titre, [
+      ['⬇️🎤 Télécharger et ' + (prenom() || '…') + ' chante', ()=>{
+        if(!prenom()){ toast('Écris le prénom en haut, puis renvoie la demande'); $('prenom').focus(); return; }
+        cmd('telecharger', {v:id, titre, t:'video', suite:'chanter', nom:prenom()});
+      }],
+      ['⬇️▶ Télécharger en musique et lire ensuite', ()=>cmd('telecharger', {v:id, titre, t:'musique', suite:'ensuite', nom:prenom()})],
+      ['⬇️ Télécharger seulement (le garder)', ()=>cmd('telecharger', {v:id, titre, t:'video', suite:'garder', nom:prenom()})],
+    ]);
+    return;
   }
-});
+  filtre = d.chanson; $('cherche').value = filtre; afficher(); window.scrollTo(0,0);
+  const l = visibles();
+  if(!l.length && filtre) chercherYt();          // pas sur la tablette : recherche YouTube tout de suite
+  else if(l.length === 1) ouvrirPiste(l[0], l);   // une seule trouvée : « Je chante ça » à un appui
+}
 
 $('onglets').addEventListener('click', ev => {
   const b = ev.target.closest('button'); if(!b) return;
@@ -299,6 +359,9 @@ $('pos').addEventListener('change', () => { glisse = false; cmd('pos', {v: $('po
 let volMinute;
 $('vol').addEventListener('input', () => { clearTimeout(volMinute); volMinute = setTimeout(()=>cmd('vol', {v: $('vol').value}), 120); });
 document.addEventListener('visibilitychange', () => { if(document.visibilityState==='visible') chargerBiblio(); });
+
+$('btnDemande').onclick = () => { const p = $('panDemande'); p.style.display = p.style.display==='none' ? 'block' : 'none'; if(p.style.display==='block') $('texteDemande').focus(); };
+$('okDemande').onclick = () => { const t = $('texteDemande').value.trim(); if(!t) return; $('texteDemande').value=''; $('panDemande').style.display='none'; traiterDemande(t); };
 
 // Le prénom est retenu par ce téléphone : chaque invité ne l'écrit qu'une fois
 try { $('prenom').value = localStorage.getItem('prenom') || ''; } catch(e){}

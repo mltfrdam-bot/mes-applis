@@ -292,6 +292,14 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - Méthode officielle Termux (RUN_COMMAND), sans appli en plus. Réglage une fois (❓ Aide → 🔎) : 1. autoriser le Lecteur à utiliser Termux ; 2. commande copiée + Termux ouvert (python, ffmpeg, yt-dlp, `allow-external-apps = true`, accès aux fichiers) ; 3. 🧪 Tester.
 - Titres complets (sur plusieurs lignes) dans toutes les listes de la télécommande.
 
+### 13.19 🎤 Demandes des invités par WhatsApp / SMS — *validé le 05/12/2026, livré le 05/12/2026 (version 2.10)*
+
+- Pour les grandes soirées (80 personnes : pas besoin que chacun soit sur le Wi-Fi). Consigne aux invités : « Prénom – chanson » ou un lien YouTube.
+- Sur le téléphone de l'animateur : appui long sur le message → Partager → « 🎤 Demande karaoké » ; ou copier puis 📡 → « 🎤 Ajouter une demande » (déjà collé) ; ou dans la télécommande, onglet 🎤 → 📝.
+- Reconnu : « Marie – titre », « Marie : titre », « titre (Marie) », prénom sur la 1re ligne et titre dessous, « [date] Marie : titre », lien youtu.be / watch?v= / shorts. Le prénom de l'invité remplit la case (non retenu par le téléphone) ; sans prénom, la case est vidée et demandée.
+- La télécommande de l'appareil piloté s'ouvre sur 🎤 : une seule chanson trouvée → « 🎤 Je chante ça (Marie) » directement ; aucune → recherche YouTube lancée toute seule ; un lien → « Télécharger et Marie chante » (ou en musique, ou garder).
+- Étape suivante validée : playlists partagées (YouTube), comparaison avec la bibliothèque, téléchargement des manquants, playlist « Soirée – prénom ».
+
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 
 - **Mode télé (Android TV, ex. TCL)** — présenté le 05/12/2026, « plus tard » : icône sur l'accueil de la télé, ouverture directe sur le QR de la télécommande, navigation avec les flèches de la télécommande de la télé. La télé joue (karaoké sur grand écran), les téléphones pilotent.

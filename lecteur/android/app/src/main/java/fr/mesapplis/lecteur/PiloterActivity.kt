@@ -43,6 +43,11 @@ class PiloterActivity : Activity() {
     private var recherche = false
     /** Mode « sur cet appareil » : la même page, pour chercher et télécharger ici (pas de notification ni de volume à distance). */
     private var local = false
+    /** 🎤 Demande reçue (partage WhatsApp/SMS ou collée) : la page l'ouvre dans l'onglet 🎤. */
+    private var demande: String? = null
+
+    private fun adresse(a: Pilote.Appareil): String =
+        demande?.let { d -> demande = null; a.lien + "&demande=" + java.net.URLEncoder.encode(d, "UTF-8") } ?: a.lien
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -79,14 +84,21 @@ class PiloterActivity : Activity() {
         racine.addView(web, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(racine)
         local = intent.getBooleanExtra("local", false)
+        demande = intent.getStringExtra("demande")
         if (local) {
             Telecommande.demarrer(this)
             val a = Pilote.Appareil(Telecommande.nomAppareil(this), "http://127.0.0.1:${Telecommande.port}/?k=${Telecommande.code(this)}")
             appareil = a
             titre.text = "🔎 ${a.nom} (cet appareil)"
             etat.text = "Chercher, télécharger et choisir ce qui joue ici"
-            web.loadUrl(a.lien)
+            web.loadUrl(adresse(a))
         } else ouvrir(Pilote.actuel(this))
+    }
+
+    override fun onNewIntent(i: Intent) {
+        super.onNewIntent(i)
+        // Nouvelle demande alors que l'écran est déjà ouvert
+        i.getStringExtra("demande")?.let { d -> demande = d; appareil?.let { web.loadUrl(adresse(it)) } }
     }
 
     override fun onResume() {
@@ -108,7 +120,7 @@ class PiloterActivity : Activity() {
         titre.text = "🎮 ${a.nom}"
         etat.text = "Connexion…"
         PiloteService.demarrer(this)
-        web.loadUrl(a.lien)
+        web.loadUrl(adresse(a))
         principal.postDelayed({ PiloteService.joueur?.let { j -> j.visible = true; j.surChangement = { majEtat() } } }, 500)
     }
 
@@ -184,6 +196,7 @@ class PiloterActivity : Activity() {
         fun choisir(act: Activity) {
             val retenus = Pilote.appareils(act)
             val textes = retenus.map { "🎮 Piloter « ${it.nom} »" } + listOf(
+                "🎤 Ajouter une demande (prénom – chanson ou lien)",
                 "🔎 Chercher et télécharger (sur cet appareil)",
                 "📷 Scanner le QR d'un autre appareil",
                 "🔗 Coller un lien de télécommande",
@@ -192,16 +205,50 @@ class PiloterActivity : Activity() {
             AlertDialog.Builder(act).setTitle("📡 Télécommande").setItems(textes.toTypedArray()) { _, i ->
                 when {
                     i < retenus.size -> lancer(act, retenus[i])
-                    i == retenus.size -> ouvrirLocal(act)
-                    i == retenus.size + 1 -> scanner(act)
-                    i == retenus.size + 2 -> coller(act)
+                    i == retenus.size -> collerDemande(act)
+                    i == retenus.size + 1 -> ouvrirLocal(act)
+                    i == retenus.size + 2 -> scanner(act)
+                    i == retenus.size + 3 -> coller(act)
                     else -> act.startActivity(Intent(act, TelecommandeActivity::class.java))
                 }
             }.show()
         }
 
-        fun ouvrirLocal(act: Activity) {
-            act.startActivity(Intent(act, PiloterActivity::class.java).putExtra("local", true))
+        fun ouvrirLocal(act: Activity, demande: String? = null) {
+            act.startActivity(Intent(act, PiloterActivity::class.java).putExtra("local", true).putExtra("demande", demande))
+        }
+
+        /**
+         * 🎤 Une demande (« Marie – Je te promets », un lien YouTube…) : vers l'appareil piloté s'il y en a un,
+         * sinon vers cet appareil.
+         */
+        fun ouvrirDemande(act: Activity, texte: String) {
+            val a = Pilote.actuel(act)
+            if (a == null) { ouvrirLocal(act, texte); return }
+            PiloteService.demarrer(act)
+            act.startActivity(Intent(act, PiloterActivity::class.java).putExtra("demande", texte).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+
+        /** 🎤 Ajouter une demande : ce qui est copié est déjà collé, il ne reste qu'à toucher « Ajouter ». */
+        fun collerDemande(act: Activity) {
+            val presse = try {
+                (act.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).primaryClip
+                    ?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(act)?.toString()
+            } catch (e: Exception) { null }
+            val saisie = EditText(act).apply {
+                hint = "Marie – Je te promets   (ou un lien YouTube)"
+                setText(presse?.trim()?.take(500) ?: "")
+                minLines = 2
+            }
+            val pad = (20 * act.resources.displayMetrics.density).toInt()
+            AlertDialog.Builder(act).setTitle("🎤 Ajouter une demande")
+                .setMessage("Copie le message de l'invité (appui long → Copier) : il est collé ici tout seul.")
+                .setView(LinearLayout(act).apply { setPadding(pad, 0, pad, 0); addView(saisie, LinearLayout.LayoutParams(-1, -2)) })
+                .setPositiveButton("Ajouter") { _, _ ->
+                    val t = saisie.text.toString().trim()
+                    if (t.isEmpty()) Toast.makeText(act, "Rien à ajouter", Toast.LENGTH_SHORT).show() else ouvrirDemande(act, t)
+                }
+                .setNegativeButton("Annuler", null).show()
         }
 
         private fun lancer(act: Activity, a: Pilote.Appareil) {
