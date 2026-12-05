@@ -348,7 +348,7 @@ object Telecommande {
             if (x.size < 2 || x[0].length != 11) continue
             res.put(JSONObject().put("id", x[0]).put("t", x[1]).put("c", x.getOrNull(2) ?: "").put("d", ((x.getOrNull(3)?.toDoubleOrNull() ?: 0.0) * 1000).toLong()))
         }
-        if (res.length() == 0) return JSONObject().put("err", if (r.code != 0) "Recherche impossible : internet sur ${nomAppareil(c)} ? (${r.erreurs.lines().lastOrNull { it.isNotBlank() }?.take(120) ?: "code ${r.code}"})" else "Aucun résultat")
+        if (res.length() == 0) return JSONObject().put("err", if (r.code != 0) "Recherche impossible : " + Telechargements.traduire(r.erreurs) else "Aucun résultat")
         return JSONObject().put("res", res).put("q", requete)
     }
 

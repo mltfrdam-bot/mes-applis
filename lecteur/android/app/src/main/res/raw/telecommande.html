@@ -129,7 +129,7 @@ function majEtat(e){
   // ⬇️ Téléchargements faits par la tablette
   const tz = $('taches'), ta = e.taches || [];
   tz.style.display = ta.length ? 'block' : 'none';
-  tz.innerHTML = ta.map(t => '<div>'+(t.s===0 ? '⬇️ '+esc(t.t)+' · '+t.sec+' s' : esc(t.m)+(t.s===2?'':' — '+esc(t.t)))+'</div>').join('');
+  tz.innerHTML = ta.map(t => '<div>'+(t.s===0 ? '⬇️ '+esc(t.t)+' · '+t.sec+' s'+(t.m?'<br>⏳ '+esc(t.m):'') : esc(t.m)+' — '+esc(t.t))+'</div>').join('');
   if(finisVus===null) finisVus = e.fini||0;
   else if((e.fini||0) !== finisVus){ finisVus = e.fini||0; chargerBiblio(); }
   if(onglet==='file') afficher();

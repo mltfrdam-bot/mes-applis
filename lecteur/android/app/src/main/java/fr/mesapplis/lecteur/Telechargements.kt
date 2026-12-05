@@ -61,13 +61,54 @@ object Telechargements {
             "-f", "bestaudio[ext=m4a]/bestaudio", "-x", "--audio-format", "m4a", "--embed-metadata",
             "--write-subs", "--sub-langs", "fr.*,en.*", "--convert-subs", "srt",
         )
-        TermuxPont.lancer(app, args.toTypedArray()) { r ->
-            travail.execute { arrivee(app, t, r, video, suite, nom, ensuite) }
-        }
+        essayer(app, t, args, 0, video, suite, nom, ensuite)
         return when (suite) {
             "chanter" -> "⬇️ Téléchargement lancé : $nom chantera dès que c'est prêt"
             "ensuite" -> "⬇️ Téléchargement lancé : lu juste après, dès que c'est prêt"
             else -> "⬇️ Téléchargement lancé"
+        }
+    }
+
+    /**
+     * YouTube bloque parfois (« vérification anti-robot ») : on réessaie tout seul, en attendant un peu
+     * et en se présentant comme un autre type d'appareil (télé, téléphone).
+     */
+    private val autresClients = listOf("tv", "mweb", "web_safari")
+
+    private fun essayer(
+        app: Context, t: Tache, args: List<String>, essai: Int, video: Boolean, suite: String, nom: String,
+        ensuite: (MediaItem, String, String) -> Unit,
+    ) {
+        val a = if (essai == 0) args else args + listOf("--extractor-args", "youtube:player_client=${autresClients[essai - 1]}")
+        TermuxPont.lancer(app, a.toTypedArray()) { r ->
+            travail.execute {
+                val bloque = r.probleme == null && r.code != 0 && (r.erreurs.contains("not a bot") || r.erreurs.contains("HTTP Error 403") || r.erreurs.contains("Sign in"))
+                if (bloque && essai < autresClients.size) {
+                    val attente = if (essai == 0) 15 else 45
+                    t.message = "YouTube demande de patienter : nouvel essai ${essai + 1}/${autresClients.size} dans $attente s"
+                    Thread.sleep(attente * 1000L)
+                    essayer(app, t, args, essai + 1, video, suite, nom, ensuite)
+                } else arrivee(app, t, r, video, suite, nom, ensuite)
+            }
+        }
+    }
+
+    /** Les erreurs de yt-dlp sont en anglais : on les dit en français. */
+    fun traduire(err: String): String {
+        val e = err.lowercase()
+        return when {
+            e.contains("not a bot") || e.contains("sign in to confirm") ->
+                "YouTube bloque pour l'instant (vérification anti-robot). Réessaie dans 10 à 30 minutes, ou choisis un autre résultat."
+            e.contains("http error 403") -> "YouTube a refusé le téléchargement (403). Réessaie un peu plus tard."
+            e.contains("video unavailable") || e.contains("private video") -> "Cette vidéo n'est pas disponible (supprimée ou privée). Choisis un autre résultat."
+            e.contains("age") && e.contains("confirm") -> "Vidéo réservée aux adultes : YouTube demande un compte. Choisis un autre résultat."
+            e.contains("not available in your country") || e.contains("geo") -> "Vidéo bloquée dans ton pays. Choisis un autre résultat."
+            e.contains("unable to download") || e.contains("timed out") || e.contains("network") || e.contains("resolve") ->
+                "Problème d'internet sur la tablette pendant le téléchargement. Réessaie."
+            e.contains("no space") -> "Plus assez de place sur la tablette."
+            e.contains("permission denied") -> "Termux n'a pas l'accès aux fichiers : dans Termux, tape termux-setup-storage puis Autoriser."
+            e.contains("ffmpeg") -> "Il manque ffmpeg dans Termux : refais l'étape 2 de l'Aide."
+            else -> "Téléchargement impossible. Réessaie, ou choisis un autre résultat."
         }
     }
 
@@ -77,8 +118,7 @@ object Telechargements {
     ) {
         val chemin = r.sortie.lines().map { it.trim() }.lastOrNull { it.startsWith("/") }
         if (r.probleme != null || chemin == null) {
-            val raison = r.probleme ?: r.erreurs.lines().lastOrNull { it.contains("ERROR") }?.substringAfter("ERROR:")?.trim()?.take(140)
-                ?: "Termux n'a pas pu télécharger (internet ? code ${r.code})"
+            val raison = r.probleme ?: traduire(r.erreurs)
             echec(t, raison); return
         }
         // Android range le nouveau fichier (et ses paroles) pour que le Lecteur le voie
