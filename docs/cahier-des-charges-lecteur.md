@@ -294,6 +294,9 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 
+- **Mode télé (Android TV, ex. TCL)** — présenté le 05/12/2026, « plus tard » : icône sur l'accueil de la télé, ouverture directe sur le QR de la télécommande, navigation avec les flèches de la télécommande de la télé. La télé joue (karaoké sur grand écran), les téléphones pilotent.
+- **Aperçu des résultats YouTube** — présenté le 05/12/2026 : miniature de chaque résultat, « 👁 Aperçu » lu sur le téléphone (internet du téléphone, karaoké de la tablette pas dérangé ; sinon ouvre l'appli YouTube), vues et date.
+- **Cacher Termux** quand il n'est pas installé sur l'appareil qui joue (bouton 🔎 et section de l'Aide), pour les personnes qui n'en ont pas besoin.
 - **Karaoké à plusieurs** : la tablette joue le karaoké et affiche la file d'attente (« Prochain : prénom — titre ») ; le téléphone passe de main en main pour choisir son morceau, ou chaque invité scanne un QR code (page dans son navigateur, rien à installer). Même Wi-Fi ou point d'accès, sans internet. Deux QR (1 : Wi-Fi, 2 : choisir sa chanson), imprimables (bouton « 🖨️ Imprimer les QR codes »), l'appli vérifie que le QR 2 imprimé est toujours bon.
 - **Transfert téléphone ↔ tablette** : par le Wi-Fi ou le point d'accès, jumelage une fois par QR, puis « Envoyer vers Tablette » ; doublons sautés, détail de ce qui a été ajouté.
 
