@@ -45,13 +45,21 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
 #voile{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;z-index:9}
 #feuille{position:fixed;left:0;right:0;bottom:0;background:var(--carte);border-radius:18px 18px 0 0;padding:14px 12px 22px;z-index:10;transform:translateY(110%);transition:transform .18s}
 #feuille.on{transform:none}
-#feuille h3{margin:4px 8px 10px;font-size:16px;line-height:1.3}
+#feuille h3{margin:4px 8px 10px;font-size:16px;line-height:1.3;white-space:pre-line}
 #taches{display:none;margin-top:8px}
 #taches div{background:var(--pale);border-radius:10px;padding:8px 10px;font-size:13px;margin-top:4px}
 .yt{display:block;width:100%;margin-top:10px;padding:13px;border-radius:12px;background:var(--pale);color:var(--accent);font-weight:700;text-align:center}
 #feuille button{display:block;width:100%;text-align:left;padding:14px 12px;border-radius:12px;font-size:17px}
 #feuille button:active{background:var(--pale)}
 #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1A1C20;color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;opacity:0;transition:opacity .2s;z-index:20;max-width:90%;text-align:center}
+#proch{display:none;margin-top:8px;background:var(--carte);border-radius:12px;box-shadow:0 1px 2px rgba(0,0,0,.05);overflow:hidden}
+#prochTete{display:block;width:100%;text-align:left;padding:10px 12px;font-weight:700;font-size:15px}
+#prochListe{max-height:40vh;overflow-y:auto}
+.pc{display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid var(--trait);font-size:14px}
+.pc .n{flex:1;min-width:0;overflow-wrap:anywhere}
+.pc .q{color:var(--gris);font-weight:700;min-width:22px}
+.pc button{font-size:19px;padding:4px 8px;border-radius:8px}
+.pc button:active{background:var(--pale)}
 #hors{display:none;background:#FDECEC;color:#B42318;border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:14px}
 </style>
 </head>
@@ -74,6 +82,7 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
     <button class="rond petit" id="rep" title="Répéter">🔁</button>
   </div>
   <div id="volume">🔈<input id="vol" type="range" min="0" max="100" value="50">🔊</div>
+  <div id="proch"><button id="prochTete"></button><div id="prochListe"></div></div>
   <div id="onglets">
     <button data-o="titres" class="on">Titres</button>
     <button data-o="karaoke">🎤</button>
@@ -98,6 +107,9 @@ input[type=range]{flex:1;accent-color:var(--accent);height:28px;margin:0}
 <div id="toast"></div>
 <script>
 const K = new URLSearchParams(location.search).get('k') || '';
+// Identifiant de ce téléphone (gardé) : la tablette reconnaît ainsi les chansons qu'il a mises (pour pouvoir les retirer)
+let MOI = '';
+try { MOI = localStorage.getItem('moi') || ''; if(!MOI){ MOI = Math.random().toString(36).slice(2,12) + Date.now().toString(36); localStorage.setItem('moi', MOI); } } catch(e){}
 const $ = id => document.getElementById(id);
 let pistes = [], videos = [], playlists = [], parId = {}, etat = {}, onglet = 'titres', filtre = '', alpha = false, limite = 150;
 let plOuverte = null, glisse = false, dernierMedia = null, echecs = 0;
@@ -110,7 +122,7 @@ function esc(t){ return (t||'').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;'
 function toast(t){ if(!t) return; const e=$('toast'); e.textContent=t; e.style.opacity=1; clearTimeout(e._t); e._t=setTimeout(()=>e.style.opacity=0, 2200); }
 
 async function api(chemin, q){
-  const p = new URLSearchParams(Object.assign({k:K}, q||{}));
+  const p = new URLSearchParams(Object.assign({k:K, moi:MOI}, q||{}));
   const r = await fetch(chemin+'?'+p, {cache:'no-store'});
   if(r.status===403){ document.body.innerHTML='<div class="vide"><h2>🔒 Code périmé</h2>Scanne à nouveau le QR code de la tablette.</div>'; throw 'refus'; }
   return r.json();
@@ -137,7 +149,41 @@ function majEtat(e){
   tz.innerHTML = ta.map(t => '<div>'+(t.s===0 ? '⬇️ '+esc(t.t)+' · '+t.sec+' s'+(t.m?'<br>⏳ '+esc(t.m):'') : esc(t.m)+' — '+esc(t.t))+'</div>').join('');
   if(finisVus===null) finisVus = e.fini||0;
   else if((e.fini||0) !== finisVus){ finisVus = e.fini||0; chargerBiblio(); }
+  majProchains();
   if(onglet==='file') afficher();
+}
+
+// ----- 🎤 Prochains chanteurs (liste à dérouler / enrouler) -----
+let prochOuvert = false, prochVu = '';
+try { prochOuvert = localStorage.getItem('prochOuvert') === '1'; } catch(e){}
+function prochainsListe(){
+  const f = etat.file || [], l = [];
+  for(let i = (etat.index||0) + 1; i < f.length; i++) if(f[i][2]) l.push({i, x:f[i]});
+  return l;
+}
+function majProchains(){
+  const l = prochainsListe(), z = $('proch');
+  const cle = prochOuvert + '|' + JSON.stringify(l);
+  if(cle === prochVu) return;            // rien n'a changé : pas de nouvel affichage (pas de clignotement)
+  prochVu = cle;
+  if(!l.length){ z.style.display = 'none'; return; }
+  z.style.display = 'block';
+  $('prochTete').textContent = prochOuvert ? '🎤 Prochains chanteurs ('+l.length+')  ▴'
+    : '🎤 Prochain : '+l[0].x[2]+(l.length>1 ? '  (+'+(l.length-1)+')' : '')+'  ▾';
+  $('prochListe').style.display = prochOuvert ? 'block' : 'none';
+  $('prochListe').innerHTML = prochOuvert ? l.map((p,n)=>'<div class="pc"><span class="q">'+(n+1)+'.</span><div class="n"><b>'+esc(p.x[2])+'</b> — '+esc(p.x[0])+'</div>'
+    + (p.x[3] ? '<button data-r="'+p.i+'" title="Retirer">🗑</button>' : '') + '</div>').join('') : '';
+}
+$('prochTete').onclick = () => { prochOuvert = !prochOuvert; try { localStorage.setItem('prochOuvert', prochOuvert?'1':'0'); } catch(e){} majProchains(); };
+$('prochListe').addEventListener('click', ev => {
+  const b = ev.target.closest('button[data-r]'); if(!b) return;
+  demanderRetrait(+b.dataset.r);
+});
+// 🗑 Retirer : avec confirmation (une erreur de doigt est vite arrivée)
+function demanderRetrait(i){
+  const x = (etat.file||[])[i]; if(!x) return;
+  const media = x[4];   // le titre attendu : si la file bouge entre-temps, la tablette ne retire pas le mauvais
+  feuille('Retirer de la file ?\n'+(x[2] ? '🎤 '+x[2]+' — ' : '')+x[0], [['🗑 Oui, retirer', ()=>cmd('retirer', media ? {v:i, m:media} : {v:i})]]);
 }
 
 async function suivre(){
@@ -264,7 +310,9 @@ $('liste').addEventListener('click', async ev => {
   if(l.dataset.f!==undefined){
     const i = +l.dataset.f, x = etat.file[i];
     if(i===etat.index) return;
-    feuille(x[0], [['▶ Lire maintenant', ()=>cmd('aller',{v:i})], ['🗑 Retirer de la file', ()=>cmd('retirer',{v:i})]]);
+    const choix = [['▶ Lire maintenant', ()=>cmd('aller',{v:i})]];
+    if(x[3]) choix.push(['🗑 Retirer de la file', ()=>demanderRetrait(i)]);
+    feuille((x[2] ? '🎤 '+x[2]+' — ' : '')+x[0], choix);
     return;
   }
   if(l.dataset.p){

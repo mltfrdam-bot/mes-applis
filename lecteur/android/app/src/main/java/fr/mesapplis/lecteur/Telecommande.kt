@@ -171,7 +171,11 @@ object Telecommande {
                 entree.reset()
                 demandes++
                 val ligne = lireLigne(entree) ?: return
-                while (true) { val h = lireLigne(entree) ?: break; if (h.isEmpty()) break }
+                var navigateur = ""
+                while (true) {
+                    val h = lireLigne(entree) ?: break; if (h.isEmpty()) break
+                    if (h.startsWith("User-Agent:", ignoreCase = true)) navigateur = h
+                }
                 val chemin = ligne.split(' ').getOrNull(1) ?: "/"
                 val route = chemin.substringBefore('?')
                 val params = chemin.substringAfter('?', "").split('&').filter { it.contains('=') }
@@ -185,13 +189,18 @@ object Telecommande {
                 }
                 so.inetAddress?.takeIf { !it.isLoopbackAddress }?.hostAddress?.let { vus[it] = System.currentTimeMillis() }
                 if (ctrl == null) connecter(c)
+                // 👑 Organisateur : cet appareil lui-même, ou le téléphone qui pilote depuis le Lecteur (🎮). Les autres = invités.
+                val qui = Demandeur(
+                    admin = so.inetAddress?.isLoopbackAddress == true || navigateur.contains(MARQUE_ORGANISATEUR),
+                    moi = (params["moi"] ?: "").trim().take(40),
+                )
                 when (route) {
                     "/" -> repondre(sortie, 200, "text/html; charset=utf-8", c.resources.openRawResource(R.raw.telecommande).use { it.readBytes() })
-                    "/etat" -> json(sortie, etat(c))
+                    "/etat" -> json(sortie, etat(c, qui))
                     "/info" -> json(sortie, JSONObject().put("nom", nomAppareil(c)))
                     "/biblio" -> json(sortie, biblio(c))
                     "/playlist" -> json(sortie, playlist(c, params["id"] ?: ""))
-                    "/cmd" -> { commandes++; json(sortie, commande(c, params)) }
+                    "/cmd" -> { commandes++; json(sortie, commande(c, params, qui)) }
                     "/youtube" -> json(sortie, chercherYoutube(c, params["v"] ?: "", params["t"] == "video"))
                     "/pochette" -> pochette(c, sortie)
                     else -> repondre(sortie, 404, "text/plain", "?".toByteArray())
@@ -280,9 +289,24 @@ object Telecommande {
     private fun playlist(c: Context, id: String): JSONObject =
         JSONObject().put("ids", JSONArray(idsPlaylist(c, id).map { idPage(it) }))
 
+    // ----- Qui demande -----
+
+    /** Ajouté au navigateur intégré du Lecteur (🎮 Piloter un autre appareil) : c'est l'organisateur. */
+    const val MARQUE_ORGANISATEUR = "LecteurPilote/1"
+
+    /** [moi] : identifiant gardé par le téléphone de l'invité (page Chrome), pour reconnaître ses chansons. */
+    class Demandeur(val admin: Boolean, val moi: String)
+
+    /** L'organisateur retire ce qu'il veut ; un invité, seulement les chansons qu'il a mises lui-même. */
+    private fun peutRetirer(qui: Demandeur, p: Player, i: Int): Boolean {
+        if (i !in 0 until p.mediaItemCount || i == p.currentMediaItemIndex) return false
+        if (qui.admin) return true
+        return qui.moi.isNotEmpty() && Karaoke.auteur(p.getMediaItemAt(i)) == qui.moi
+    }
+
     // ----- État du lecteur -----
 
-    private fun etat(c: Context): JSONObject {
+    private fun etat(c: Context, qui: Demandeur): JSONObject {
         val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
         val volMax = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
         val vol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
@@ -303,9 +327,13 @@ object Telecommande {
                 for (i in 0 until p.mediaItemCount) {
                     val it = p.getMediaItemAt(i)
                     val m = it.mediaMetadata
-                    file.put(JSONArray().put(m.title?.toString() ?: "").put(m.artist?.toString() ?: "").put(Karaoke.chanteur(it) ?: ""))
+                    // [titre, artiste, chanteur, 1 = ce téléphone peut le retirer, (identifiant du titre, pour retirer le bon)]
+                    val retirable = peutRetirer(qui, p, i)
+                    file.put(JSONArray().put(m.title?.toString() ?: "").put(m.artist?.toString() ?: "").put(Karaoke.chanteur(it) ?: "")
+                        .put(if (retirable) 1 else 0).apply { if (retirable) put(it.mediaId) })
                 }
                 put("file", file)
+                put("admin", qui.admin)
             }
         } ?: JSONObject().put("pret", false)
         // ⬇️ Téléchargements en cours ou finis depuis peu (affichés sur la télécommande)
@@ -366,7 +394,7 @@ object Telecommande {
 
     // ----- Commandes -----
 
-    private fun commande(c: Context, q: Map<String, String>): JSONObject {
+    private fun commande(c: Context, q: Map<String, String>, qui: Demandeur): JSONObject {
         val a = q["a"] ?: ""
         val v = q["v"] ?: ""
         var message = ""
@@ -408,7 +436,7 @@ object Telecommande {
                 if (piste == null) message = "Titre introuvable sur l'appareil"
                 else if (nom.isEmpty()) message = "Écris ton prénom d'abord"
                 else message = surPrincipal { p ->
-                    when (val place = Karaoke.inscrire(p, piste.versMediaItem(), nom)) {
+                    when (val place = Karaoke.inscrire(p, piste.versMediaItem(), nom, qui.moi)) {
                         0 -> "🎤 $nom : c'est à toi !"
                         1 -> "🎤 $nom : tu chantes juste après"
                         else -> "🎤 $nom : ${place}e dans la file"
@@ -420,7 +448,7 @@ object Telecommande {
                 message = Telechargements.lancer(c, v, q["titre"] ?: v, q["t"] == "video", q["suite"] ?: "garder", (q["nom"] ?: "").trim().take(30)) { item, nom, suite ->
                     surPrincipal { p ->
                         when (suite) {
-                            "chanter" -> if (nom.isNotEmpty()) Karaoke.inscrire(p, item, nom) else Unit
+                            "chanter" -> if (nom.isNotEmpty()) Karaoke.inscrire(p, item, nom, qui.moi) else Unit
                             "ensuite" -> if (p.mediaItemCount == 0) { p.setMediaItem(item); p.prepare(); p.play() } else p.addMediaItem(p.currentMediaItemIndex + 1, item)
                             else -> Unit
                         }
@@ -446,6 +474,24 @@ object Telecommande {
                     } else { p.addMediaItem(item); "➕ « ${piste.titre} » ajouté à la fin" }
                 } ?: ""
             }
+            "retirer" -> {
+                // 🗑 Organisateur : n'importe quel titre. Invité : seulement ses chansons (vérifié ici, pas seulement sur la page).
+                // Le titre attendu est vérifié aussi : si la file a bougé entre-temps, on ne retire pas le mauvais.
+                message = surPrincipal { p ->
+                    val i = v.toIntOrNull() ?: -1
+                    val attendu = q["m"]
+                    when {
+                        i !in 0 until p.mediaItemCount -> "Ce titre n'est plus dans la file"
+                        attendu != null && p.getMediaItemAt(i).mediaId != attendu -> "La file a bougé : réessaie"
+                        !peutRetirer(qui, p, i) -> if (i == p.currentMediaItemIndex) "Ce titre est en cours" else "🔒 Seule la personne qui l'a mise (ou l'organisateur) peut la retirer"
+                        else -> {
+                            val t = p.getMediaItemAt(i)
+                            p.removeMediaItem(i)
+                            "🗑 Retiré : " + (Karaoke.chanteur(t)?.let { n -> "$n — " } ?: "") + (t.mediaMetadata.title ?: "")
+                        }
+                    }
+                } ?: ""
+            }
             else -> surPrincipal { p ->
                 when (a) {
                     "lecture" -> { if (p.playbackState == Player.STATE_IDLE) p.prepare(); p.play() }
@@ -454,7 +500,6 @@ object Telecommande {
                     "precedent" -> if (p.currentPosition > 4000 || !p.hasPreviousMediaItem()) p.seekTo(0) else p.seekToPreviousMediaItem()
                     "pos" -> p.seekTo(v.toLongOrNull() ?: 0L)
                     "aller" -> v.toIntOrNull()?.takeIf { it in 0 until p.mediaItemCount }?.let { dejaEnsuite.clear(); p.seekTo(it, 0L); p.play() }
-                    "retirer" -> v.toIntOrNull()?.takeIf { it in 0 until p.mediaItemCount && it != p.currentMediaItemIndex }?.let { p.removeMediaItem(it) }
                     "alea" -> p.shuffleModeEnabled = !p.shuffleModeEnabled
                     "repete" -> p.repeatMode = when (p.repeatMode) { Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL; Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE; else -> Player.REPEAT_MODE_OFF }
                 }
@@ -462,7 +507,7 @@ object Telecommande {
             }
         }
         if (a != "vol" && a != "pos") montrerVideo(c)
-        return etat(c).put("msg", message)
+        return etat(c, qui).put("msg", message)
     }
 
     /** Titres mis « ensuite » depuis la télécommande (pour garder l'ordre du choix). */

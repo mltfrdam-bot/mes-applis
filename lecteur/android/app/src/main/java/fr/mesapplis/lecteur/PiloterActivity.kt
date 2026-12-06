@@ -73,6 +73,8 @@ class PiloterActivity : Activity() {
         web = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
+            // 👑 Reconnu comme organisateur par l'autre appareil : il peut retirer n'importe quelle chanson de la file
+            settings.userAgentString = settings.userAgentString + " " + Telecommande.MARQUE_ORGANISATEUR
             setBackgroundColor(couleur(R.color.fond))
             webViewClient = object : WebViewClient() {
                 override fun onReceivedError(view: WebView, req: WebResourceRequest, err: WebResourceError) {

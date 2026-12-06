@@ -19,9 +19,12 @@ object Karaoke {
 
     fun chanteur(item: MediaItem?): String? = item?.mediaMetadata?.extras?.getString("chanteur")?.takeIf { it.isNotBlank() }
 
-    fun avecChanteur(item: MediaItem, nom: String): MediaItem {
+    /** Téléphone (ou page Chrome) qui a inscrit la chanson : lui seul (et l'organisateur) peut la retirer. */
+    fun auteur(item: MediaItem?): String? = item?.mediaMetadata?.extras?.getString("auteur")?.takeIf { it.isNotBlank() }
+
+    fun avecChanteur(item: MediaItem, nom: String, auteur: String? = null): MediaItem {
         val md = item.mediaMetadata
-        val ex = Bundle(md.extras ?: Bundle()).apply { putString("chanteur", nom) }
+        val ex = Bundle(md.extras ?: Bundle()).apply { putString("chanteur", nom); if (!auteur.isNullOrBlank()) putString("auteur", auteur) }
         return item.buildUpon().setMediaMetadata(md.buildUpon().setExtras(ex).build()).build()
     }
 
@@ -32,8 +35,8 @@ object Karaoke {
      * dès que d'autres chanteurs s'inscrivent, chacun son tour (celui qui vient de chanter passe en dernier).
      * Retourne la place dans la file (1 = juste après le titre en cours).
      */
-    fun inscrire(p: Player, item: MediaItem, nom: String): Int {
-        val nouveau = avecChanteur(item, nom)
+    fun inscrire(p: Player, item: MediaItem, nom: String, auteur: String? = null): Int {
+        val nouveau = avecChanteur(item, nom, auteur)
         if (p.mediaItemCount == 0) {
             p.setMediaItem(nouveau); p.prepare(); p.play(); return 0
         }
@@ -58,6 +61,12 @@ object Karaoke {
         val res = ArrayList<MediaItem>(items.size)
         while (res.size < items.size) for (n in noms) parChanteur[n]?.removeFirstOrNull()?.let { res += it }
         return res
+    }
+
+    /** Les prochains chanteurs (après le titre en cours), dans l'ordre de passage : index dans la file → titre. */
+    fun prochains(p: Player): List<Pair<Int, MediaItem>> {
+        if (p.mediaItemCount == 0) return emptyList()
+        return (p.currentMediaItemIndex + 1 until p.mediaItemCount).map { it to p.getMediaItemAt(it) }.filter { chanteur(it.second) != null }
     }
 
     // ----- Historique -----

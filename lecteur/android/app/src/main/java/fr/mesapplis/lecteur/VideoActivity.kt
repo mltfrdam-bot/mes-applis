@@ -56,6 +56,10 @@ class VideoActivity : Activity() {
     private lateinit var sousTitre: TextView
     private lateinit var info: TextView
     private lateinit var bandeau: TextView
+    /** 🎤 Liste des prochains chanteurs : une ligne fermée, la liste ouverte (un appui). */
+    private lateinit var prochains: TextView
+    private var prochainsOuvert = false
+    private val fermerProchains = Runnable { prochainsOuvert = false; connexion.ctrl?.let { majProchains(it) } }
     private lateinit var connexion: Connexion
 
     private val principal = Handler(Looper.getMainLooper())
@@ -182,6 +186,18 @@ class VideoActivity : Activity() {
         }
         racine.addView(bandeau, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(72) })
 
+        // 🎤 Prochains chanteurs, en haut à droite : « Prochain : Sophie (+6) » ; un appui ouvre la liste (fermée toute seule après 10 s)
+        prochains = TextView(this).apply {
+            textSize = 17f; setTextColor(Color.WHITE); setLineSpacing(0f, 1.15f)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0xB3000000.toInt()) }
+            visibility = View.GONE
+            setOnClickListener { ouvrirProchains(!prochainsOuvert) }
+        }
+        racine.addView(prochains, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END).apply {
+            topMargin = dp(64); rightMargin = dp(12); leftMargin = dp(12)
+        })
+
         val gestes = GestureDetector(this, Gestes())
         racine.setOnTouchListener { _, e ->
             gestes.onTouchEvent(e)
@@ -218,9 +234,12 @@ class VideoActivity : Activity() {
         titre.text = Traduction.titre(t) + (Traduction.fr(t)?.takeIf { Traduction.dessous }?.let { "\n🌐 $it" } ?: "")
         btnLecture.text = if (c.playWhenReady) "⏸" else "▶"
         if (afficheId != item.mediaId) {
+            // Entre deux chansons : la liste s'ouvre 10 s (l'écran est libre), puis se referme
+            if (afficheId != null && Karaoke.prochains(c).isNotEmpty()) ouvrirProchains(true)
             afficheId = item.mediaId
             chargerSousTitres(item)
         }
+        majProchains(c)
         majProgression()
     }
 
@@ -236,6 +255,29 @@ class VideoActivity : Activity() {
         }
         if (texte == null || enPip()) bandeau.visibility = View.GONE
         else { if (bandeau.text.toString() != texte) bandeau.text = texte; bandeau.visibility = View.VISIBLE }
+    }
+
+    private fun ouvrirProchains(oui: Boolean) {
+        prochainsOuvert = oui
+        principal.removeCallbacks(fermerProchains)
+        if (oui) principal.postDelayed(fermerProchains, 10_000)
+        connexion.ctrl?.let { majProchains(it) }
+    }
+
+    private fun majProchains(c: androidx.media3.session.MediaController) {
+        val l = Karaoke.prochains(c)
+        if (l.isEmpty() || enPip()) { prochains.visibility = View.GONE; return }
+        fun titre(m: androidx.media3.common.MediaItem) = Traduction.titre(m.mediaMetadata.title?.toString() ?: "")
+        val texte = if (!prochainsOuvert) {
+            "🎤 Prochain : ${Karaoke.chanteur(l[0].second)}" + (if (l.size > 1) "  (+${l.size - 1})" else "") + "  ▾"
+        } else buildString {
+            append("🎤 Prochains chanteurs  ▴")
+            l.take(8).forEachIndexed { n, (_, m) -> append("\n${n + 1}. ${Karaoke.chanteur(m)} — ${titre(m)}") }
+            if (l.size > 8) append("\n… et ${l.size - 8} autre(s)")
+        }
+        prochains.maxWidth = (resources.displayMetrics.widthPixels * 0.55).toInt()
+        if (prochains.text.toString() != texte) prochains.text = texte
+        prochains.visibility = View.VISIBLE
     }
 
     private fun majProgression() {
@@ -337,6 +379,7 @@ class VideoActivity : Activity() {
         haut.visibility = if (enPip) View.GONE else View.VISIBLE
         commandes.visibility = if (enPip) View.GONE else View.VISIBLE
         sousTitre.textSize = if (enPip) 11f else 18f
+        connexion.ctrl?.let { majProchains(it) }
     }
 
     private fun enPip() = Build.VERSION.SDK_INT >= 24 && isInPictureInPictureMode
@@ -476,6 +519,7 @@ class VideoActivity : Activity() {
     override fun onStop() {
         principal.removeCallbacks(tic)
         principal.removeCallbacks(cacher)
+        principal.removeCallbacks(fermerProchains); prochainsOuvert = false
         // Écran éteint ou appli quittée : l'image s'arrête, le son continue
         detacher()
         connexion.ctrl?.removeListener(ecouteur)

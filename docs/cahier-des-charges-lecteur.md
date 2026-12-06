@@ -300,6 +300,12 @@ Les fonctions de la section 13 (doublons, traduction) s'intercalent après l'ét
 - La télécommande de l'appareil piloté s'ouvre sur 🎤 : une seule chanson trouvée → « 🎤 Je chante ça (Marie) » directement ; aucune → recherche YouTube lancée toute seule ; un lien → « Télécharger et Marie chante » (ou en musique, ou garder).
 - Étape suivante validée : playlists partagées (YouTube), comparaison avec la bibliothèque, téléchargement des manquants, playlist « Soirée – prénom ».
 
+### 13.20 🎤 Liste des prochains chanteurs (à dérouler / enrouler) — *validé le 06/12/2026, livré le 06/12/2026 (version 2.11)*
+
+- Tablette (vidéo karaoké), en haut à droite : fermée, une ligne « 🎤 Prochain : Sophie (+6) » ; un appui ouvre la liste des 8 prochains (« 1. Sophie — titre », « … et N autres »). Se referme toute seule après 10 s (les paroles restent visibles) ; s'ouvre toute seule 10 s entre deux chansons. Cachée en petite fenêtre flottante.
+- Télécommande (🎮 dans le Lecteur du téléphone) et page Chrome des invités : même liste sous le volume, un appui pour ouvrir / fermer (choix retenu par le téléphone, pas de fermeture automatique : rien à cacher sur un téléphone).
+- 🗑 Retirer, avec confirmation « Retirer de la file ? → Oui / Annuler » : l'organisateur (🎮 dans le Lecteur, ou l'appareil qui joue) retire n'importe quelle chanson ; un invité (page Chrome) seulement les chansons qu'il a mises lui-même (chaque téléphone a un identifiant gardé ; vérifié par la tablette, pas seulement par la page). Même règle dans l'onglet File. Le titre est vérifié au moment de retirer : si la file a bougé, rien n'est retiré par erreur.
+
 ### 13.13 Idées pour plus tard (présentées le 04/12/2026, pas encore validées)
 
 - **Mode télé (Android TV, ex. TCL)** — présenté le 05/12/2026, « plus tard » : icône sur l'accueil de la télé, ouverture directe sur le QR de la télécommande, navigation avec les flèches de la télécommande de la télé. La télé joue (karaoké sur grand écran), les téléphones pilotent.
