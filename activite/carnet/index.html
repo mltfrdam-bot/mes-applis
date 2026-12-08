@@ -7756,7 +7756,11 @@ table.pa td.ac { color: var(--accent); }
       /* 🍽️ essai 58 : ce qui a été mangé et bu aujourd'hui, pour l'accueil du Journal */
       var fe = asEau(), td = j[0].date, alim = (state.alimentation || []).filter(function (e) { return e && e.date === td; }).map(function (e) { var eau = !!((fe && e.fav === fe.id) || /^eau( |$)/.test(normTxt(e.description))); return { h: String(e.heure || "").slice(0, 5), d: e.description || "", k: Math.round(num(e.kcal) || 0), r: e.repas || "", eau: eau }; }).sort(function (a, b) { return a.h.localeCompare(b.h); });
       var dl = (pains || []).map(function (p) { var ep = episodesOf(p), der = ep[ep.length - 1] || {}; return { id: p.id, zone: p.zone, intensite: p.intensite || "", cause: p.cause || "", debut: p.debut || der.debut || "", fin: der.fin || p.fin || null, note: p.note || "", suivi: (p.suivi || []).filter(function (x) { return x.date >= lim; }) }; });
-      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl, alim: alim, alimJour: td });
+      /* ⚡ essai 60 : favoris les plus utilisés (60 derniers jours) pour les boutons rapides de l'accueil du Journal */
+      var lim60 = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), cpt = {}; (state.alimentation || []).forEach(function (e) { if (e && e.fav && e.date >= lim60) cpt[e.fav] = (cpt[e.fav] || 0) + 1; });
+      var ftop = (favs || []).filter(function (x) { return x && x.nom && !(fe && x.id === fe.id); }).map(function (x) { var q = qVoix(x); return { id: x.id, nom: x.nom, u: x.unite || "portion", q: q, lib: descFor(x, q), n: cpt[x.id] || 0 }; })
+        .sort(function (a, b) { return b.n - a.n || a.nom.localeCompare(b.nom, "fr"); });
+      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl, alim: alim, alimJour: td, favs: ftop });
       if (t !== dernierSante) { dernierSante = t; A.santeEtat(t); } } catch (e) {} }
     async function rangerSante(x) { var d = x.date, h = x.t;
       if (x.type === "tension") { var ref = db.collection("sante").doc(dayId(d)), snap = await ref.get(), cur = snap.exists ? Object.assign({}, snap.data()) : { date: d };
