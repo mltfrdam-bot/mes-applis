@@ -944,6 +944,49 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
     if (sj && sj.siestes && sj.siestes.length) T.push("- 😴 Sieste : " + sj.siestes.map(m => m + " min").join(", ")); });
   return T.join("\n"); }
 
+/* ===== 📊 Tableau de bord façon COROS (essai 61, validé le 08/12) =====
+   Fatigue = charge des 7 derniers jours ; forme de fond = moyenne d'une semaine sur les 4 dernières (comme le 📋 rapport) ; rapport = fatigue ÷ fond.
+   Récupération (estimation) : charge des 3 derniers jours qui s'efface de moitié en ~17 h, comparée à 3 jours « habituels ».
+   Zones : % de la FC max du profil (1 < 60 %, 2 < 70 %, 3 < 80 %, 4 < 90 %, 5 au-dessus). */
+const ZONES = [[0, "Récup"], [0.6, "Facile"], [0.7, "Tempo"], [0.8, "Dur"], [0.9, "À fond"]];
+function tableauBord(base, sante, maintenant) { const now = maintenant || Date.now(), S = sante || {}, P = fcProfil(base), toutes = lignesHistorique(base), parJour = {};
+  toutes.forEach(x => { const d = isoJour(x.t); parJour[d] = (parJour[d] || 0) + chargeLigne(x); });
+  const somme = (de, a) => { let c = 0; for (let k = de; k < a; k++) c += parJour[isoJour(now - k * 864e5)] || 0; return c; };
+  /* mêmes calculs que le 📋 rapport : fatigue = charge des 7 derniers jours, fond = moyenne d'une semaine sur les 4 dernières */
+  const fatigue = somme(0, 7), fond = Math.round(somme(0, 28) / 4), fondAvant = Math.round(somme(7, 35) / 4), rapport = fond > 0 ? fatigue / fond : null;
+  const jour = Math.max(1, fond / 7), reste = toutes.filter(x => now - x.t < 72 * 3600e3 && x.t <= now).reduce((a, x) => a + chargeLigne(x) * Math.exp(-(now - x.t) / 3600e3 / 24), 0), cap = Math.max(100, 3 * jour);
+  const recup = Math.max(0, Math.min(100, Math.round(100 * (1 - reste / (cap * 1.5)))));
+  const L7 = toutes.filter(x => now - x.t < 7 * 864e5), sports = {};
+  L7.forEach(x => { const s = sports[x.act] = sports[x.act] || { act: x.act, n: 0, duree: 0, charge: 0 }; s.n++; s.duree += x.duree || 0; s.charge += chargeLigne(x); });
+  const jours = []; for (let k = 6; k >= 0; k--) { const d = isoJour(now - k * 864e5); jours.push({ date: d, charge: parJour[d] || 0 }); }
+  const zones = ZONES.map((z, i) => ({ n: i + 1, nom: z[1], bas: Math.round(P.max * z[0]), haut: i < 4 ? Math.round(P.max * ZONES[i + 1][0]) - 1 : null, sec: 0 }));
+  L7.forEach(x => { const R = x.ref && x.ref.n && x.ref.n.h10rec; if (!R || R.importe) return; let prec = null; (R.l || []).forEach(y => { const fc = y[1]; if (prec != null && fc > 0) { const dt = y[0] - prec; if (dt > 0 && dt <= 10) { const f = fc / P.max; let z = 0; while (z < 4 && f >= ZONES[z + 1][0]) z++; zones[z].sec += dt; } } prec = y[0]; }); });
+  const totZ = zones.reduce((a, z) => a + z.sec, 0); zones.forEach(z => z.part = totZ ? Math.round(100 * z.sec / totZ) : 0);
+  /* sommeil, café, eau face aux séances (7 jours) */
+  const NU = nuits(S), J = S.jours || [], PREVU = ["plus", "comme prévu", "moins"], lignes = [];
+  for (let k = 6; k >= 0; k--) { const d = isoJour(now - k * 864e5), n = NU.find(v => v.date === d), e = J.find(v => v.date === d), se = toutes.filter(x => isoJour(x.t) === d).sort((a, b) => a.t - b.t);
+    if (!n && !se.length && !(e && e.eau)) continue;
+    lignes.push({ date: d, qualite: n ? n.qualite : null, cafes: n ? n.cafes : null, eau: e ? e.eau : null, seances: se.map(x => { const rs = x.ressenti || {}; return actNom(x.act).replace(/^\S+\s/, "") + (rs.prevu != null ? " · " + PREVU[rs.prevu] + (Array.isArray(rs.pourquoi) && rs.pourquoi.length ? " (" + rs.pourquoi.join(", ").toLowerCase() + ")" : "") : ""); }).join(" + ") }); }
+  /* lien nuit ↔ ressenti, sur 60 jours */
+  const grp = { plus: [], moins: [] }; toutes.filter(x => now - x.t < 60 * 864e5).forEach(x => { const rs = x.ressenti || {}, n = NU.find(v => v.date === isoJour(x.t)); if (!n || n.qualite == null) return; if (rs.prevu === 0) grp.plus.push(n.qualite); if (rs.prevu === 2) grp.moins.push(n.qualite); });
+  const moy = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length * 10) / 10 : null, lien = { plus: moy(grp.plus), moins: moy(grp.moins), nPlus: grp.plus.length, nMoins: grp.moins.length, nuits: NU.filter(n => now - Date.parse(n.date) < 60 * 864e5).length };
+  /* conseil du jour */
+  const nuitAuj = NU.find(v => v.date === isoJour(now)), mauvaise = nuitAuj && nuitAuj.qualite != null && nuitAuj.qualite <= 3; let conseil;
+  if (!fond && !fatigue) conseil = "Pas encore assez de séances avec la ceinture pour juger : continue à enregistrer.";
+  else if (recup < 50 || (rapport != null && rapport > 1.5)) conseil = "Ton corps n'a pas fini d'encaisser" + (mauvaise ? " et ta nuit était mauvaise" : "") + " : repos ou séance très facile aujourd'hui.";
+  else if (mauvaise || (rapport != null && rapport > 1.3)) conseil = (mauvaise ? "Nuit notée " + nuitAuj.qualite + "/10" : "Fatigue plus haute que d'habitude") + " : séance facile aujourd'hui (zones 1-2). Si la nuit prochaine est bonne, tu pourras reprendre fort.";
+  else if (rapport != null && rapport < 0.8 && recup >= 80) conseil = "Tu es reposé et ta charge baisse : bonne journée pour une séance intense.";
+  else conseil = "Tout est dans la normale : séance comme prévu.";
+  return { profil: P, fond, fatigue, rapport, recup, tendance: fond - fondAvant, sports: Object.values(sports).sort((a, b) => b.charge - a.charge), jours, zones, totZ, lignes, lien, conseil }; }
+function tableauBordTxt(TB, maintenant) { const T = ["📊 TABLEAU DE BORD — " + jourTxt(isoJour(maintenant || Date.now())) + " — Journal d'activité", "", "Conseil du jour : " + TB.conseil,
+  "Forme de fond (moyenne d'une semaine sur 4) : " + TB.fond + " (" + (TB.tendance >= 0 ? "+" : "") + TB.tendance + " en 7 j) · Fatigue (charge des 7 j) : " + TB.fatigue + " · Rapport : " + (TB.rapport != null ? TB.rapport.toFixed(2).replace(".", ",") : "–") + " (0,8 à 1,3 = normal) · Récupération estimée : " + TB.recup + " %",
+  "", "Charge des 7 jours par sport :", "Sport | Séances | Durée | Charge"]; TB.sports.forEach(s => T.push(actNom(s.act) + " | " + s.n + " | " + dureeCourte(s.duree) + " | " + s.charge));
+  T.push("Charge par jour : " + TB.jours.map(j => jourTxt(j.date).slice(0, 4) + " " + j.charge).join(" · "), "", "Zones de cardio sur 7 jours (FC max " + TB.profil.max + ") :", "Zone | FC | Temps | Part");
+  TB.zones.forEach(z => T.push(z.n + " " + z.nom + " | " + (z.haut ? z.bas + "-" + z.haut : "≥ " + z.bas) + " | " + dureeCourte(z.sec) + " | " + z.part + " %"));
+  if (TB.lignes.length) { T.push("", "Sommeil, café, eau et séances :", "Jour | Nuit /10 | Cafés | Eau | Séances (ressenti)"); TB.lignes.forEach(l => T.push(jourTxt(l.date) + " | " + (l.qualite ?? "–") + " | " + (l.cafes ?? "–") + " | " + (l.eau ? (l.eau / 1000).toFixed(1).replace(".", ",") + " L" : "–") + " | " + (l.seances || "–"))); }
+  const K = TB.lien; if (K.nPlus || K.nMoins) T.push("Nuit moyenne avant une séance « plus que prévu » : " + (K.plus ?? "–") + "/10 (" + K.nPlus + ") · « moins » : " + (K.moins ?? "–") + "/10 (" + K.nMoins + ")");
+  return T.join("\n"); }
+
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
 const VELO_MODES = ["libre", "ERG", "pente", "résistance", "VTT"];
 /* code du rapport de Mon VTT : 302106 = 30×21 vitesse 6 (essai 42) ; ancien format 3021 = 30×21 */
@@ -1054,7 +1097,7 @@ function fitImporter(base, octets, nom) { const R = fitEnregistrement(fitLire(oc
 const N = { FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
-  tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
+  tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,

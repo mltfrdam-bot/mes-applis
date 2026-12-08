@@ -63,6 +63,12 @@
   .rapEau button, .rapFav button { min-height: 46px; font-size: 16px; padding: 4px 6px; margin: 0; width: 100%; }
   #rapToast { position: fixed; left: 10px; right: 10px; bottom: 74px; z-index: 50; background: #1c2128; color: #fff; border-radius: 12px; padding: 8px 10px; display: none; align-items: center; gap: 8px; font-size: 16px; }
   #favListe td { padding: 12px 8px; font-size: 17px; }
+  .tbConseil { background: #fff4ec; border: 2px solid #a8431a; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; } .tbConseil b { color: #7a2f12; font-size: 17px; }
+  .pt { font-size: 13px; color: #5b6470; } tr.total td { background: #eef1f4; }
+  .tbJauge { background: #fff; border: 1px solid #d5d9de; padding: 8px; margin-top: 6px; } .tbJauge .barre { position: relative; height: 16px; display: flex; border-radius: 4px; overflow: visible; } .tbJauge .barre b { position: absolute; top: -3px; width: 4px; height: 22px; background: #1c2128; border-radius: 2px; } .tbJauge .mots { display: flex; justify-content: space-between; font-size: 12px; color: #4a525c; }
+  .tbBarres { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; align-items: end; background: #fff; border: 1px solid #d5d9de; padding: 8px; margin-top: 6px; } .tbBarres div { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px; font-size: 12px; } .tbBarres i { width: 100%; background: #a8431a; border-radius: 3px 3px 0 0; } .tbBarres small { color: #4a525c; }
+  .tbPart { display: flex; align-items: center; gap: 4px; font-size: 13px; } .tbPart i { height: 10px; min-width: 1px; }
+  .tbLien { background: #e8f5ec; border: 1px solid #1f6b43; border-radius: 10px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; margin-top: 8px; } .tbLien > b { color: #1f6b43; } .tbLien small { color: #3d4550; }
   #rapToast.vu { display: flex; } #rapToast span { flex: 1 1 auto; } #rapToast button { min-height: 42px; background: transparent; color: #fff; border: 1px solid #fff; border-radius: 8px; padding: 0 10px; font-size: 15px; }
   .tuile[aria-pressed="true"] { border: 4px solid #B5451B; background: #fdf1ec; } .tuile[aria-pressed="true"] .nom { font-weight: 900; }
   .tuile.plus { border-style: dashed; border-color: #8a929c; background: #f6f7f9; }
@@ -917,9 +923,35 @@ function vueHistorique() { const tous = N.lignesHistorique(BASE), tt = N.totaux(
   $("#vue").innerHTML = h; }
 
 /* ===== 📊 Bilans (les vrais bilans arrivent avec les pompes, étape 3) ===== */
+/* ===== 📊 Tableau de bord (essai 61) : en haut de Bilans, calculé sur les vraies séances (noyau : tableauBord) ===== */
+let TB = null;
+function htmlTableauBord() { const T = TB = N.tableauBord(BASE, Pont.santeLire(), Date.now()), v2 = (x) => x == null ? "–" : x.toFixed(2).replace(".", ","), J = (d) => N.jourTxt(d);
+  const r = T.rapport, rCoul = r == null ? "" : r < 0.8 ? "#1f4f8a" : r <= 1.3 ? "#1f6b43" : r <= 1.5 ? "#8a5a00" : "#b71c1c", rMot = r == null ? "–" : r < 0.8 ? "charge en baisse" : r <= 1.3 ? "normal" : r <= 1.5 ? "attention" : "trop d'un coup";
+  const rec = T.recup, recMot = rec >= 80 ? "bonne" : rec >= 50 ? "moyenne" : "faible", recCoul = rec >= 80 ? "#1f6b43" : rec >= 50 ? "#8a5a00" : "#b71c1c";
+  let h = '<div class="tbConseil"><b>Conseil du jour</b><span>' + esc(T.conseil) + '</span></div>';
+  h += '<h2>État de forme</h2><table><thead><tr><th>Mesure</th><th class="n">Valeur</th><th>Lecture</th></tr></thead><tbody>' +
+    '<tr><td>Forme de fond<br><span class="pt">moyenne d\'une semaine sur 4</span></td><td class="n"><b>' + T.fond + '</b></td><td class="pt">' + (T.tendance > 0 ? "en hausse (+" + T.tendance + " en 7 j)" : T.tendance < 0 ? "en baisse (" + T.tendance + " en 7 j)" : "stable") + '</td></tr>' +
+    '<tr><td>Fatigue<br><span class="pt">charge des 7 derniers jours</span></td><td class="n"><b>' + T.fatigue + '</b></td><td class="pt">' + (T.fatigue > T.fond ? "plus haute que le fond" : "sous le fond") + '</td></tr>' +
+    '<tr><td>Rapport fatigue / fond</td><td class="n"><b>' + v2(r) + '</b></td><td class="pt" style="color:' + rCoul + '"><b>' + rMot + '</b> (0,8 à 1,3)</td></tr>' +
+    '<tr><td>Récupération<br><span class="pt">estimation</span></td><td class="n"><b>' + rec + ' %</b></td><td class="pt" style="color:' + recCoul + '"><b>' + recMot + '</b></td></tr></tbody></table>';
+  if (r != null) h += '<div class="tbJauge"><div class="barre"><i style="flex:0 0 23%;background:#cfe0f5"></i><i style="flex:0 0 38%;background:#cfe9d8"></i><i style="flex:0 0 15%;background:#fbe6c2"></i><i style="flex:1 1 auto;background:#f6cfc4"></i><b style="left:' + Math.max(1, Math.min(98, r / 2 * 100)) + '%"></b></div><div class="mots"><span>baisse</span><span>normal</span><span>attention</span><span>trop</span></div></div>';
+  h += '<h2>Charge des 7 jours, par sport</h2>' + (T.sports.length ? '<table><thead><tr><th>Sport</th><th class="n">Séances</th><th class="n">Durée</th><th class="n">Charge</th></tr></thead><tbody>' +
+    T.sports.map(x => '<tr><td>' + esc(N.actNom(x.act)) + '</td><td class="n">' + x.n + '</td><td class="n">' + N.dureeCourte(x.duree) + '</td><td class="n"><b>' + x.charge + '</b></td></tr>').join("") +
+    '<tr class="total"><td><b>Total</b></td><td class="n"><b>' + T.sports.reduce((a, x) => a + x.n, 0) + '</b></td><td class="n"><b>' + N.dureeCourte(T.sports.reduce((a, x) => a + x.duree, 0)) + '</b></td><td class="n"><b>' + T.fatigue + '</b></td></tr></tbody></table>' : '<p class="gris">Aucune séance ces 7 derniers jours.</p>');
+  const mx = Math.max(1, ...T.jours.map(j => j.charge));
+  h += '<div class="tbBarres">' + T.jours.map(j => '<div><span>' + j.charge + '</span><i style="height:' + Math.max(1, Math.round(70 * j.charge / mx)) + 'px"></i><small>' + J(j.date).slice(0, 4) + '</small></div>').join("") + '</div>';
+  const coulZ = ["#8fb3e0", "#6fb08a", "#e0b54d", "#d9824a", "#b8432f"];
+  h += '<h2>Temps par zone de cardio (7 jours)</h2>' + (T.totZ ? '<table><thead><tr><th>Zone (FC max ' + T.profil.max + ')</th><th class="n">Temps</th><th style="width:36%">Part</th></tr></thead><tbody>' +
+    T.zones.map((z, i) => '<tr><td>' + z.n + ' · ' + z.nom + ' <span class="pt">' + (z.haut ? z.bas + "–" + z.haut : "≥ " + z.bas) + '</span></td><td class="n">' + N.dureeCourte(z.sec) + '</td><td><div class="tbPart"><i style="width:' + z.part + '%;background:' + coulZ[i] + '"></i><span>' + z.part + ' %</span></div></td></tr>').join("") + '</tbody></table>' +
+    (T.zones[2].part >= 35 ? '<p class="aide">Beaucoup de « tempo » (zone 3) : pour progresser, plus de vraiment facile et des moments vraiment durs.</p>' : "") : '<p class="gris">Pas de cardio de ceinture ces 7 derniers jours.</p>');
+  if (T.lignes.length) h += '<h2>Sommeil, café, eau et séances</h2><table style="font-size:15px"><thead><tr><th>Jour</th><th class="n">Nuit</th><th class="n">☕</th><th class="n">Eau</th><th>Séance · ressenti</th></tr></thead><tbody>' +
+    T.lignes.map(l => '<tr><td>' + J(l.date) + '</td><td class="n">' + (l.qualite ?? "–") + '</td><td class="n">' + (l.cafes ?? "–") + '</td><td class="n">' + (l.eau ? (l.eau / 1000).toFixed(1).replace(".", ",") : "–") + '</td><td>' + esc(l.seances || "–") + '</td></tr>').join("") + '</tbody></table>';
+  const K = T.lien; h += '<div class="tbLien"><b>Ce que tes données montrent</b><span>' + (K.nPlus && K.nMoins ? 'Séances « plus que prévu » : nuit moyenne <b>' + String(K.plus).replace(".", ",") + '/10</b> (' + K.nPlus + '). Séances « moins » : <b>' + String(K.moins).replace(".", ",") + '/10</b> (' + K.nMoins + ').' : 'Note tes nuits (😴 Ma nuit) et ton ressenti après chaque séance : le lien entre les deux apparaîtra ici.') + '</span><small>' + K.nuits + ' nuit' + (K.nuits > 1 ? "s" : "") + ' notée' + (K.nuits > 1 ? "s" : "") + ' sur 60 jours · fiable à partir de ~10.</small></div>';
+  return h + '<div class="ligne"><button class="main" data-do="tbCopier">📋 Copier pour Claude</button></div>'; }
+function tbCopier() { copie(N.tableauBordTxt(TB || N.tableauBord(BASE, Pont.santeLire(), Date.now()), Date.now()), "Tableau de bord"); }
 function vueBilans() { const lg = N.lignesHistorique(BASE), par = {}; lg.forEach(x => { const p = par[x.act] = par[x.act] || { n: 0, pompes: 0, der: 0 }; p.n++; p.pompes += x.pompes || 0; if (x.t > p.der) p.der = x.t; });
-  titre("📊 Bilans", "résumé par activité");
-  $("#vue").innerHTML = '<table><thead><tr><th>Activité</th><th class="n">Lignes</th><th class="n">Pompes</th><th>Dernière</th></tr></thead><tbody>' +
+  titre("📊 Bilans", "tableau de bord et résumé par activité");
+  $("#vue").innerHTML = htmlTableauBord() + '<h2>Par activité</h2><table><thead><tr><th>Activité</th><th class="n">Lignes</th><th class="n">Pompes</th><th>Dernière</th></tr></thead><tbody>' +
     Object.keys(par).map(a => '<tr><td>' + esc(N.actNom(a)) + '</td><td class="n">' + par[a].n + '</td><td class="n">' + (par[a].pompes ? N.nb(par[a].pompes) : "") + '</td><td>' + esc(N.jourCourt(par[a].der)) + '</td></tr>').join("") + '</tbody></table>' +
     '<p class="aide">Les bilans complets (records, séances comparables, chaque repos en couleur) arrivent avec les pompes, à l\'étape 3. Rien n\'est perdu : ils seront calculés sur tout ton historique.</p>'; }
 
@@ -1569,7 +1601,7 @@ const ACTIONS = {
   noteFait: (b) => { const ts = Number(b.dataset.t), n = N.notesLire(BASE).find(x => x.ts === ts); if (n) { N.noteRegler(BASE, ts, { fait: !n.fait }); sauver(); dessiner(); } },
   noteSuppr: (b) => { const ts = Number(b.dataset.t); N.noteRegler(BASE, ts, { suppr: true }); sauver(); dessiner(); toast("🗑 Note supprimée"); },
   teleBasculer: () => { try { const on = AndroidApp.telecommandeActive(); AndroidApp.telecommande(!on); toast(on ? "🎮 Télécommande arrêtée" : "🎮 Télécommande allumée : réveille la manette", 2500); setTimeout(dessiner, 600); } catch (e) { toast("Seulement dans l'APK."); } },
-  sante: () => aller("sante"), rapport: () => aller("rapport"), tensionNoter: () => { TEDIT = null; tensionNoter(); }, tensionOk, tensionEditer, tensionSuppr, douleurNoter, douleurOk, douleurFinie, fcOui, fcNon, fcPlusTard, sommeilNoter, sommeilOk, somQ: (b) => somPuce(b, "q"), somC: (b) => somPuce(b, "c"), alimAjouter, alimDicter, eauVite, eauAutre, eauAutreV: (b) => eauAutreNoter(Number(b.dataset.v)), eauAutreOk: () => eauAutreNoter(Number(String($("#eauQ").value).replace(",", "."))), favVite, favAutres, favListeNoter, rapAnnuler, rapQte, rapQteOk,
+  sante: () => aller("sante"), rapport: () => aller("rapport"), tensionNoter: () => { TEDIT = null; tensionNoter(); }, tensionOk, tensionEditer, tensionSuppr, douleurNoter, douleurOk, douleurFinie, tbCopier, fcOui, fcNon, fcPlusTard, sommeilNoter, sommeilOk, somQ: (b) => somPuce(b, "q"), somC: (b) => somPuce(b, "c"), alimAjouter, alimDicter, eauVite, eauAutre, eauAutreV: (b) => eauAutreNoter(Number(b.dataset.v)), eauAutreOk: () => eauAutreNoter(Number(String($("#eauQ").value).replace(",", "."))), favVite, favAutres, favListeNoter, rapAnnuler, rapQte, rapQteOk,
   doulZone: (b) => { $("#dZone").value = b.dataset.v; document.querySelectorAll('[data-do="doulZone"]').forEach(x => x.setAttribute("aria-pressed", x === b)); },
   doulNiv: (b) => { DOUL.niv = Number(b.dataset.v); document.querySelectorAll('[data-do="doulNiv"]').forEach(x => x.setAttribute("aria-pressed", x === b)); },
   rapportNb: (b) => { RAPPORT_NB = Number(b.dataset.v) || 7; dessiner(); },
