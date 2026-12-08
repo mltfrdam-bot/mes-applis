@@ -3730,7 +3730,7 @@ table.pa td.ac { color: var(--accent); }
         return o;
       });
       renderTab(name);
-      if (name === "alimentation") { try { asFoodWatch(); } catch (e) {} }
+      if (name === "alimentation") { try { asFoodWatch(); } catch (e) {} if (window.__apkPublier) setTimeout(window.__apkPublier, 400); }
       try { asTick(); } catch (e) {}
     }, function () {
       state[name] = [];
@@ -7752,9 +7752,11 @@ table.pa td.ac { color: var(--accent); }
     function publierSante() { try { if (!A.santeEtat || !db) return; var j = [], now = new Date();
       for (var k = 0; k < 30; k++) { var dt = new Date(now.getTime() - k * 86400000), ds = dt.getFullYear() + "-" + String(dt.getMonth() + 1).padStart(2, "0") + "-" + String(dt.getDate()).padStart(2, "0"); j.push({ date: ds, eau: waterToday(ds), objectif: waterGoal(ds) }); }
       var lim = j[j.length - 1].date;
-      var sa = (state.sante || []).filter(function (e) { return e && e.date >= lim; }).map(function (e) { return { date: e.date, mesures: e.mesures_tension || (e.tension_sys ? [{ heure: "", sys: e.tension_sys, dia: e.tension_dia, pouls: e.pouls_soir || null }] : []), poids: e.poids_kg || null, siestes: (e.siestes || []).map(function (x) { return x.duree_min; }) }; });
+      var sa = (state.sante || []).filter(function (e) { return e && e.date >= lim; }).map(function (e) { return { date: e.date, mesures: e.mesures_tension || (e.tension_sys ? [{ heure: "", sys: e.tension_sys, dia: e.tension_dia, pouls: e.pouls_soir || null }] : []), poids: e.poids_kg || null, siestes: (e.siestes || []).map(function (x) { return x.duree_min; }), sommeil: e.sommeil || null }; });
+      /* 🍽️ essai 58 : ce qui a été mangé et bu aujourd'hui, pour l'accueil du Journal */
+      var fe = asEau(), td = j[0].date, alim = (state.alimentation || []).filter(function (e) { return e && e.date === td; }).map(function (e) { var eau = !!((fe && e.fav === fe.id) || /^eau( |$)/.test(normTxt(e.description))); return { h: String(e.heure || "").slice(0, 5), d: e.description || "", k: Math.round(num(e.kcal) || 0), r: e.repas || "", eau: eau }; }).sort(function (a, b) { return a.h.localeCompare(b.h); });
       var dl = (pains || []).map(function (p) { var ep = episodesOf(p), der = ep[ep.length - 1] || {}; return { id: p.id, zone: p.zone, intensite: p.intensite || "", cause: p.cause || "", debut: p.debut || der.debut || "", fin: der.fin || p.fin || null, note: p.note || "", suivi: (p.suivi || []).filter(function (x) { return x.date >= lim; }) }; });
-      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl });
+      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl, alim: alim, alimJour: td });
       if (t !== dernierSante) { dernierSante = t; A.santeEtat(t); } } catch (e) {} }
     async function rangerSante(x) { var d = x.date, h = x.t;
       if (x.type === "tension") { var ref = db.collection("sante").doc(dayId(d)), snap = await ref.get(), cur = snap.exists ? Object.assign({}, snap.data()) : { date: d };
@@ -7773,6 +7775,10 @@ table.pa td.ac { color: var(--accent); }
       if (x.type === "poids") { var kg = Number(x.kg); if (!(kg > 20 && kg < 300)) return;   /* ⚖️ essai 34 : poids dicté, comme la pesée du matin */
         var sx = (state.sante || []).find(function (e) { return e && e.date === d; }), rp = db.collection("sante").doc(sx ? sx.id : dayId(d)), sp = await rp.get(), cp = sp.exists ? Object.assign({}, sp.data()) : { date: d };
         cp.poids_kg = kg; cp.poids_heure = h; await rp.set(cp); try { if (d === todayStr()) asSet("as-pesee-" + d, "1"); } catch (e3) {} return; }
+      if (x.type === "sommeil") {   /* 😴 essai 58 : la nuit est rangée au jour du réveil */
+        var sy = (state.sante || []).find(function (e) { return e && e.date === d; }), rs = db.collection("sante").doc(sy ? sy.id : dayId(d)), ss = await rs.get(), cs = ss.exists ? Object.assign({}, ss.data()) : { date: d };
+        var nuit = { coucher: x.coucher || null, lever: x.lever || null, qualite: x.qualite == null ? null : Number(x.qualite), cafes: x.cafes == null ? null : Number(x.cafes), dernierCafe: x.dernierCafe || null, note: x.note || null, saisi: Date.now() };
+        cs.sommeil = nuit; await rs.set(cs); return; }
       if (x.type === "douleur") { var niv = Number(x.niveau) || 0, intens = niv >= 7 ? "Forte" : niv >= 4 ? "Moyenne" : "Légère", ligne = { date: d, heure: h, niveau: niv, note: x.note || null };
         var p = x.id ? (pains || []).find(function (q) { return q.id === x.id; }) : null;
         if (!p && !x.id && x.zone) { var zn = normTxt(x.zone);   /* 🎙️ essai 34 : douleur dictée → même zone qu'une douleur en cours = son suivi */
@@ -7794,7 +7800,7 @@ table.pa td.ac { color: var(--accent); }
     async function ranger() { if (enCours || !db || state.alimentation === null) return; enCours = true;
       try { var l = JSON.parse(A.eauEnAttente() || "[]"); if (l.length) { var f = asEau(), n = 0, nv = 0;
           for (var i = 0; i < l.length; i++) { var x = l[i], ty = x.type || "eau";
-            if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids") { try { await rangerSante(x); } catch (e) {} continue; }
+            if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids" || ty === "sommeil") { try { await rangerSante(x); } catch (e) {} continue; }
             if (ty === "fav") { var fv = (favs || []).find(function (z) { return z.id === x.fid; }) || (favs || []).find(function (z) { return normTxt(z.nom) === normTxt(x.nom || ""); }), qv = Number(x.q) || 0;
               if (!fv || !(qv > 0)) continue;
               var dv = Object.assign({ date: x.date, heure: x.t, repas: repasFor(fv, x.t), description: descFor(fv, qv), fav: fv.id, quantite: qv, unite: fv.unite }, calcFor(fv, qv));
@@ -7839,8 +7845,11 @@ table.pa td.ac { color: var(--accent); }
       t += "\nDétail :\n" + (lignes.length ? lignes.reverse().join("\n") : "- aucune dictée") + "\n";
       return t; }
     setInterval(function () { ranger(); publier(); publierFavs(); }, 60000);
-    document.addEventListener("visibilitychange", function () { if (!document.hidden) { ranger(); publier(); } });
-    window.addEventListener("apk-visible", function () { ranger(); publier(); publierFavs(); });   /* carnet remis à l'écran par l'APK */
+    document.addEventListener("visibilitychange", function () { ranger(); publier(); });
+    window.__apkPublier = publier;
+    function allerDemande() { try { var o = localStorage.getItem("carnet-aller"); if (o) { localStorage.removeItem("carnet-aller"); selectTab(o); window.scrollTo(0, 0); } } catch (e) {} }   /* 🍽️ essai 58 : « ➕ Ajouter » de l'accueil du Journal → onglet Alimentation */
+    allerDemande();
+    window.addEventListener("apk-visible", function () { allerDemande(); ranger(); publier(); publierFavs(); });   /* carnet remis à l'écran par l'APK */
     setTimeout(function () { ranger(); publier(); publierFavs(); }, 3000);
   })();
 })();

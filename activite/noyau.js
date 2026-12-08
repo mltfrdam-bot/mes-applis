@@ -875,6 +875,12 @@ function hhmm(ms) { const d = new Date(ms); return String(d.getHours()).padStart
 function santeMesures(sante, jours) { const l = []; ((sante && sante.sante) || []).forEach(e => { if (jours && !jours.includes(e.date)) return; (e.mesures || []).forEach(m => { if (m && m.sys) l.push({ date: e.date, heure: m.heure || "", sys: m.sys, dia: m.dia, pouls: m.pouls || null, niv: tensionNiveau(m.sys, m.dia) }); }); });
   return l.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)); }
 function douleursActives(sante) { return ((sante && sante.douleurs) || []).filter(d => !d.fin).map(d => { const s = (d.suivi || []).slice().sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure)), der = s[s.length - 1]; return Object.assign({}, d, { dernier: der || null }); }); }
+/* 😴 essai 58 : nuits notées dans le carnet (une par jour de réveil) */
+function hMin(t) { const m = /^(\d{1,2}):(\d{2})/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
+function dureeNuit(coucher, lever) { const a = hMin(coucher), b = hMin(lever); if (a == null || b == null) return null; let d = b - a; if (d <= 0) d += 1440; return d > 0 && d < 1080 ? d : null; }
+function nuits(sante) { return ((sante && sante.sante) || []).filter(e => e && e.sommeil).map(e => Object.assign({ date: e.date }, e.sommeil, { duree: dureeNuit(e.sommeil.coucher, e.sommeil.lever) })).sort((a, b) => b.date.localeCompare(a.date)); }
+function nuitTxt(n) { return [(n.coucher || "?") + " → " + (n.lever || "?") + (n.duree ? " (" + hm(n.duree * 60) + ")" : ""), n.qualite != null ? "qualité " + n.qualite + "/10" : "", n.cafes != null ? "☕ " + n.cafes + " café" + (n.cafes > 1 ? "s" : "") + " la veille" + (n.dernierCafe ? ", dernier à " + n.dernierCafe : "") : "", n.note || ""].filter(Boolean).join(" · "); }
+function moyHeure(l) { const v = l.map(hMin).filter(x => x != null).map(x => x < 720 ? x + 1440 : x); if (!v.length) return null; const m = Math.round(v.reduce((a, x) => a + x, 0) / v.length) % 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
 function chargeLigne(x) { const R = x && x.ref && x.ref.n && x.ref.n.h10rec; const c = R ? chargeR(R) : null; return c == null ? 0 : Math.round(c); }
 function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant || Date.now(), jours = []; for (let k = 0; k < nb; k++) jours.push(isoJour(now - k * 86400000));
   const S = sante || {}, toutes = lignesHistorique(base), L = toutes.filter(x => jours.includes(isoJour(x.t))), T = [];
@@ -888,14 +894,17 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
   if (J.length) { const ok = J.filter(j => j.objectif && j.eau >= j.objectif).length; T.push("Eau : objectif atteint " + ok + " jour" + (ok > 1 ? "s" : "") + " sur " + J.length + " · moyenne " + (J.reduce((a, j) => a + j.eau, 0) / J.length / 1000).toFixed(2).replace(".", ",") + " L/jour"); }
   const M = santeMesures(S, jours); if (M.length) { const ms = Math.round(M.reduce((a, m) => a + m.sys, 0) / M.length), md = Math.round(M.reduce((a, m) => a + m.dia, 0) / M.length), hautes = M.filter(m => m.niv.n >= 2).length;
     T.push("Tension : " + M.length + " mesure" + (M.length > 1 ? "s" : "") + " · moyenne " + ms + "/" + md + " (" + tensionNiveau(ms, md).t + ")" + (hautes ? " · " + hautes + " élevée" + (hautes > 1 ? "s" : "") : "")); }
+  { const NU = nuits(S).filter(n => jours.includes(n.date)); if (NU.length) { const q = NU.filter(n => n.qualite != null), du = NU.filter(n => n.duree), c = NU.filter(n => n.cafes != null), co = moyHeure(NU.map(n => n.coucher));
+      T.push("Sommeil : " + NU.length + " nuit" + (NU.length > 1 ? "s" : "") + " notée" + (NU.length > 1 ? "s" : "") + (q.length ? " · qualité moyenne " + (q.reduce((a, n) => a + n.qualite, 0) / q.length).toFixed(1).replace(".", ",") + "/10" : "") + (du.length ? " · durée moyenne " + hm(du.reduce((a, n) => a + n.duree, 0) / du.length * 60) : "") + (co ? " · coucher moyen " + co : "") + (c.length ? " · café " + (c.reduce((a, n) => a + n.cafes, 0) / c.length).toFixed(1).replace(".", ",") + "/jour" : "")); } }
   const DA = douleursActives(S); if (DA.length) T.push("Douleurs en cours : " + DA.map(d => d.zone + (d.dernier ? " " + d.dernier.niveau + "/10 (" + jourTxt(d.dernier.date) + ")" : d.intensite ? " (" + d.intensite.toLowerCase() + ")" : "")).join(" · "));
   { const P = ((S.sante) || []).filter(e => e.poids && jours.includes(e.date)).sort((a, b) => a.date.localeCompare(b.date)); if (P.length) T.push("Poids : " + P.map(e => jourTxt(e.date) + " " + String(e.poids).replace(".", ",") + " kg").join(" · ")); }
   { const NL = notesLire(base).filter(n => jours.includes(isoJour(n.ts)) && !n.fait && n.cat !== "btp"); if (NL.length) T.push("📝 Notes « à regarder plus tard » : " + NL.length + " (rapport à part, dans 📝)"); }
   /* Jour par jour */
   jours.forEach(d => { const lj = L.filter(x => isoJour(x.t) === d).sort((a, b) => a.t - b.t), jj = J.find(j => j.date === d), mj = M.filter(m => m.date === d).reverse(),
       dj = ((S.douleurs) || []).map(x => ({ zone: x.zone, s: (x.suivi || []).filter(v => v.date === d) })).filter(x => x.s.length), sj = ((S.sante) || []).find(e => e.date === d);
-    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau)) return;
+    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau) && !(sj && sj.sommeil)) return;
     T.push("", "▸ " + jourTxt(d).toUpperCase());
+    if (sj && sj.sommeil) T.push("- 😴 Nuit : " + nuitTxt(Object.assign({}, sj.sommeil, { duree: dureeNuit(sj.sommeil.coucher, sj.sommeil.lever) })));
     lj.forEach(x => { T.push("- " + hhmm(x.t) + " " + actNom(x.act) + " · " + dureeCourte(x.duree || 0) + " · " + x.resultat); const rs = x.ref && x.ref.n && x.ref.n.ressenti; if (rs) T.push("  Ressenti : " + ressentiTxt(rs));
       (x.evts || []).filter(e => e.k === "vnote").forEach(e => T.push("  🎙️ " + hhmm(e.ts) + (e.ctx ? " (" + e.ctx + ")" : "") + " : « " + e.t + " »")); });
     if (jj) T.push("- 💧 Eau : " + (jj.eau / 1000).toFixed(2).replace(".", ",") + " L / " + (jj.objectif / 1000).toFixed(1).replace(".", ",") + " L (" + Math.round(jj.eau / Math.max(1, jj.objectif) * 100) + " %)");
@@ -1014,7 +1023,7 @@ function fitImporter(base, octets, nom) { const R = fitEnregistrement(fitLire(oc
 const N = { FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
-  tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode,
+  tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
