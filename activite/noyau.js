@@ -726,6 +726,37 @@ function fcProfilEcrire(base, repos, max) { base.reglages["fc-profil"] = { repos
 function chargeTrimp(L, profil) { const P = profil || FC_PROFIL, R = P.repos, M = P.max; let t = 0, prec = null;
   (L || []).forEach(x => { const fc = x[1]; if (prec != null && fc > 0) { const dt = x[0] - prec; if (dt > 0 && dt <= 10) { const B = Math.max(0, (fc - R) / (M - R)); t += dt / 60 * B * 0.2445 * Math.exp(3.411 * B); } } prec = x[0]; });
   return Math.round(t); }
+/* ===== ❤️ FC max tenue (essai 59) =====
+   Palier = la FC la plus haute tenue au moins `duree` secondes d'affilée (chaque seconde ≥ cette valeur),
+   sans compter les 3 premières minutes (électrodes encore sèches) ni un trou de plus de 2 s entre deux mesures. */
+const FC_PALIER_S = 5, FC_PALIER_DEBUT = 180;
+function fcPalier(L, duree, debut) { const D = duree || FC_PALIER_S, T0 = debut == null ? FC_PALIER_DEBUT : debut; let best = null, run = [];
+  (L || []).forEach(x => { const t = x[0], fc = x[1]; if (t < T0 || !(fc >= 60 && fc <= 240)) { run = []; return; }
+    if (run.length && t - run[run.length - 1][0] > 2) run = []; run.push([t, fc]); if (run.length > D) run.shift();
+    if (run.length === D) { const v = Math.min(...run.map(y => y[1])); if (!best || v > best.fc) best = { fc: v, t: run[0][0], pic: Math.max(...run.map(y => y[1])) }; } });
+  return best; }
+/* le meilleur palier des séances ceinture depuis `depuis` (ms) */
+function fcPalierPeriode(base, depuis) { let best = null;
+  (base.courses || []).forEach(c => (c.notes || []).forEach(n => { const R = n.h10rec; if (!R || R.importe || !(R.debut >= depuis) || !(R.l || []).length) return; const p = fcPalier(R.l);
+    if (p && (!best || p.fc > best.fc)) best = Object.assign(p, { debut: R.debut, quand: R.debut + p.t * 1000, act: R.act }); }));
+  return best; }
+/* Ce que l'appli propose (rien n'est changé sans son accord) :
+   - monter : un palier de 5 s au-dessus du réglage (et au-dessus d'une valeur déjà refusée) ;
+   - une fois par an : baisser au meilleur palier des 12 derniers mois s'il est plus bas que le réglage. */
+function fcSuivi(base) { let o = {}; try { o = JSON.parse(base.reglages["fc-suivi"] || "{}") || {}; } catch (e) {} return o; }
+function fcSuiviEcrire(base, o) { base.reglages["fc-suivi"] = JSON.stringify(o); }
+function fcProposition(base, maintenant) { const now = maintenant || Date.now(), P = fcProfil(base), S = fcSuivi(base), an = 365 * 864e5, best = fcPalierPeriode(base, now - an);
+  if (best && best.fc > P.max && best.fc > (S.refus || 0)) return { type: "monter", fc: best.fc, ancien: P.max, palier: best };
+  if (!S.verif) return null;   /* le compte d'une année part du premier réglage ou de la première vérification */
+  /* une fois par an : si le réglage a été atteint dans l'année on le garde ; sinon on retire 1 battement (≈ 0,7 par an avec l'âge),
+     jamais plus bas d'un coup : une année sans séance à fond ne veut pas dire que le cœur a perdu 10 battements */
+  if (now - S.verif >= an && (!S.reporte || now - S.reporte >= 7 * 864e5)) return { type: "annuel", garder: !!(best && best.fc >= P.max), fc: best && best.fc >= P.max ? P.max : P.max - 1, ancien: P.max, palier: best };
+  return null; }
+function fcAccepter(base, fc, maintenant) { const P = fcProfil(base), S = fcSuivi(base), now = maintenant || Date.now(); fcProfilEcrire(base, P.repos, fc);
+  S.verif = now; S.refus = 0; S.reporte = 0; S.histo = (S.histo || []).concat([{ t: now, de: P.max, a: Math.round(fc) }]).slice(-20); fcSuiviEcrire(base, S); return fcProfil(base); }
+function fcRefuser(base, prop, maintenant) { const S = fcSuivi(base), now = maintenant || Date.now();
+  if (prop.type === "monter") S.refus = prop.fc; else { S.verif = now; S.reporte = 0; } if (!S.verif) S.verif = now; fcSuiviEcrire(base, S); }
+function fcReporter(base, maintenant) { const S = fcSuivi(base); S.reporte = maintenant || Date.now(); fcSuiviEcrire(base, S); }
 function chargeR(R) { return R && (R.l || []).length > 1 ? chargeTrimp(R.l) : null; }
 function chargeEntTxt(c) { return c == null ? "" : "charge " + c; }
 /* ===== Ressenti après la séance (1.16) : 5 questions, une touche chacune =====
@@ -1023,7 +1054,7 @@ function fitImporter(base, octets, nom) { const R = fitEnregistrement(fitLire(oc
 const N = { FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
-  tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, dureeNuit, nuits, nuitTxt, moyHeure,
+  tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
