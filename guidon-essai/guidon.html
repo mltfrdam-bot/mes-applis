@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Essai Guidon</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #f6f3ee; color: #222; font-size: 17px; }
+  header { display: flex; align-items: center; gap: 10px; padding: 8px 12px; background: #fff; border-bottom: 1px solid #ddd; }
+  header h1 { font-size: 20px; margin: 0; color: #a33f0b; flex: 1; }
+  .etat { font-size: 14px; padding: 4px 10px; border-radius: 20px; background: #eee; white-space: nowrap; }
+  .etat.ok { background: #d6f5e0; color: #135c2c; } .etat.ko { background: #fde2e2; color: #8a1c1c; }
+  .cache { display: none !important; }
+  button { font: inherit; border-radius: 12px; border: 1px solid #bbb; background: #fff; padding: 10px 14px; min-height: 48px; }
+  button.main { background: #a33f0b; color: #fff; border-color: #a33f0b; font-weight: bold; }
+  .gros { font-size: 22px; min-height: 90px; width: 100%; margin: 10px 0; }
+  .boite { background: #fff; border: 1px solid #ddd; border-radius: 12px; padding: 10px 12px; margin: 10px 12px; }
+  .info { background: #fff6d6; border: 2px solid #8a5a00; border-radius: 12px; padding: 8px 10px; margin: 10px 12px; font-size: 15px; }
+  .ligne { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+  .ligne > button { flex: 1; }
+  table { border-collapse: collapse; width: 100%; font-size: 15px; }
+  td { border: 1px solid #ddd; padding: 4px 8px; } td:first-child { color: #555; width: 45%; }
+  /* manette */
+  #mAngle { font-size: 84px; font-weight: bold; text-align: center; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+  #mSens { text-align: center; font-size: 22px; color: #555; min-height: 30px; }
+  #mJauge { display: block; margin: 0 auto; }
+  /* écran */
+  #eZone { display: flex; flex-wrap: wrap; gap: 0; }
+  #eCarte { flex: 1 1 520px; min-width: 300px; position: relative; }
+  #eCan { width: 100%; display: block; background: #cfe5c0; touch-action: none; }
+  #eCote { flex: 0 1 330px; min-width: 260px; }
+  #eHors { position: absolute; top: 8px; left: 8px; font-size: 18px; font-weight: bold; padding: 4px 10px; border-radius: 10px; background: #fff; }
+  input[type=range] { width: 100%; height: 36px; }
+  .val { font-weight: bold; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header><h1>🎮 Essai Guidon</h1><span id="etat" class="etat ko">⏳ Connexion…</span></header>
+
+<!-- ===== Choix du rôle ===== -->
+<section id="vChoix">
+  <div class="boite">
+    <p style="margin-top:0">Ce téléphone ou cette tablette sert de :</p>
+    <button class="main gros" data-role="manette">🎮 Manette<br><small style="font-weight:normal;font-size:15px">le téléphone accroché au guidon</small></button>
+    <button class="gros" data-role="ecran">🖥️ Écran<br><small style="font-size:15px">la tablette (ou le PC, la télé) qui montre le circuit</small></button>
+  </div>
+  <div class="info">Les deux appareils doivent être sur le <b>même Wi-Fi</b>, avec le relais lancé sur la tablette (<b>node relais.js</b> dans Termux).</div>
+</section>
+
+<!-- ===== 🎮 Manette ===== -->
+<section id="vManette" class="cache">
+  <div id="mAngle">0°</div>
+  <div id="mSens">tout droit</div>
+  <canvas id="mJauge" width="320" height="170"></canvas>
+  <div class="boite">
+    <div class="ligne"><button class="main" id="mZero" style="min-height:70px;font-size:20px">⬆ Tout droit (recaler)</button></div>
+    <table>
+      <tr><td>Capteur</td><td id="mCapt" class="val">en attente…</td></tr>
+      <tr><td>Axe utilisé</td><td id="mAxe" class="val">–</td></tr>
+      <tr><td>Envois vers l'écran</td><td id="mEnv" class="val">–</td></tr>
+      <tr><td>Retard (aller simple)</td><td id="mLat" class="val">–</td></tr>
+    </table>
+    <p style="font-size:14px;color:#555">Accroche le téléphone au guidon, guidon bien droit, puis touche « ⬆ Tout droit ». Recommence si la bille dérive.</p>
+    <div class="ligne"><button id="mRetour">‹ Changer de rôle</button></div>
+  </div>
+</section>
+
+<!-- ===== 🖥️ Écran ===== -->
+<section id="vEcran" class="cache">
+  <div id="eZone">
+    <div id="eCarte"><canvas id="eCan"></canvas><div id="eHors">🟢 Sur la route</div></div>
+    <div id="eCote">
+      <div class="boite">
+        <div class="ligne"><button class="main" id="eGo">▶ Rouler</button><button id="eReset">↺ Au départ</button></div>
+        <div class="ligne"><button id="eVue">🔍 Vue : suit la bille</button></div>
+        <table>
+          <tr><td>Guidon</td><td class="val" id="eAng">–</td></tr>
+          <tr><td>Manette</td><td class="val" id="eMan">pas encore reçue</td></tr>
+          <tr><td>Messages / s</td><td class="val" id="eMps">–</td></tr>
+          <tr><td>Retard</td><td class="val" id="eLat">–</td></tr>
+          <tr><td>Temps · distance</td><td class="val" id="eTps">0:00 · 0 m</td></tr>
+          <tr><td>Sur la route</td><td class="val" id="eRoute">–</td></tr>
+        </table>
+        <p style="margin:10px 0 0">Vitesse : <span class="val" id="eVit">25 km/h</span></p>
+        <input type="range" id="eVitR" min="5" max="50" step="1" value="25">
+        <p style="margin:6px 0 0">Sensibilité du guidon : <span class="val" id="eGain">×2</span></p>
+        <input type="range" id="eGainR" min="0.5" max="8" step="0.5" value="2">
+        <p style="font-size:13px;color:#555;margin:0">Plus c'est haut, plus un petit mouvement de guidon fait tourner la bille.</p>
+        <details style="margin-top:8px"><summary>Sans téléphone (test)</summary>
+          <p style="font-size:14px;margin:6px 0">Guidon simulé (ou flèches ← → du clavier) :</p>
+          <input type="range" id="eSim" min="-30" max="30" step="0.5" value="0">
+        </details>
+        <div class="ligne"><button id="eCopier">📋 Copier le rapport</button></div>
+        <div class="ligne"><button id="eRetour">‹ Changer de rôle</button></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const deg = (r) => r * 180 / Math.PI, rad = (d) => d * Math.PI / 180;
+const enRange = (a) => { while (a > 180) a -= 360; while (a < -180) a += 360; return a; };
+function toast(t) { const e = $("#etat"); const avant = e.textContent; e.textContent = t; setTimeout(() => { if (e.textContent === t) majEtat(); }, 2500); }
+
+/* ===== Liaison par le relais (WebSocket sur la même adresse que la page) ===== */
+let WS = null, connecte = false, ROLE = null;
+function majEtat() { const e = $("#etat"); e.className = "etat " + (connecte ? "ok" : "ko"); e.textContent = connecte ? "✅ Relais connecté" : "⏳ Relais non joint…"; }
+function connecter() { try { WS = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws"); } catch (e) { setTimeout(connecter, 2000); return; }
+  WS.onopen = () => { connecte = true; majEtat(); };
+  WS.onclose = () => { connecte = false; majEtat(); setTimeout(connecter, 2000); };
+  WS.onerror = () => {};
+  WS.onmessage = (ev) => { let m; try { m = JSON.parse(ev.data); } catch (e) { return; } if (ROLE === "ecran") ecranRecoit(m); else if (ROLE === "manette") manetteRecoit(m); }; }
+const envoyer = (m) => { if (WS && WS.readyState === 1) { WS.send(JSON.stringify(m)); return true; } return false; };
+connecter();
+
+/* ===== Choix du rôle (gardé pour la prochaine fois) ===== */
+function choisir(r) { ROLE = r; try { localStorage.setItem("guidon-role", r); } catch (e) {}
+  $("#vChoix").classList.add("cache"); $("#vManette").classList.toggle("cache", r !== "manette"); $("#vEcran").classList.toggle("cache", r !== "ecran");
+  if (r === "manette") manetteDemarrer(); else ecranDemarrer(); }
+document.querySelectorAll("[data-role]").forEach(b => b.addEventListener("click", () => choisir(b.dataset.role)));
+const retourChoix = () => { try { localStorage.removeItem("guidon-role"); } catch (e) {} location.reload(); };
+$("#mRetour").onclick = retourChoix; $("#eRetour").onclick = retourChoix;
+
+/* ======================================================================
+   🎮 MANETTE : l'angle du guidon, mesuré par le capteur de mouvement
+   On prend l'axe du téléphone le plus proche de l'horizontale et on regarde
+   vers où il pointe (vu du dessus) : ça marche téléphone debout ou à plat.
+   ====================================================================== */
+const M = { brut: null, filtre: 0, zero: null, nEv: 0, evS: 0, nEnv: 0, envS: 0, rtt: null, seq: 0, wake: null, dernierEv: 0, axe: "" };
+function cap(a, b, g) { // orientation (alpha, beta, gamma) → direction horizontale du téléphone, en degrés
+  const cA = Math.cos(rad(a)), sA = Math.sin(rad(a)), cB = Math.cos(rad(b)), sB = Math.sin(rad(b)), cG = Math.cos(rad(g)), sG = Math.sin(rad(g));
+  const y = [-cB * sA, cA * cB, sB], z = [cA * sG + cG * sA * sB, sA * sG - cA * cG * sB, cB * cG];   // axes Y (haut de l'écran) et Z (sort de l'écran) dans le monde
+  const v = Math.abs(z[2]) < Math.abs(y[2]) ? (M.axe = "debout", z) : (M.axe = "à plat", y);
+  return deg(Math.atan2(v[0], v[1])); }
+function surOrientation(e) { if (e.alpha == null) return; const c = cap(e.alpha, e.beta, e.gamma); M.nEv++; M.dernierEv = performance.now();
+  if (M.zero == null) M.zero = c; const a = enRange(c - M.zero);
+  M.brut = a; M.filtre += enRange(a - M.filtre) * 0.35; }   // lissage contre les vibrations du pédalage
+function manetteDemarrer() {
+  window.addEventListener("deviceorientation", surOrientation);
+  if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") DeviceOrientationEvent.requestPermission().catch(() => {});
+  $("#mZero").onclick = () => { M.zero = null; M.filtre = 0; navigator.vibrate && navigator.vibrate(80); envoyer({ k: "z" }); };
+  garderAllume(); document.addEventListener("visibilitychange", () => { if (!document.hidden) garderAllume(); });
+  setInterval(() => { const a = Math.round(M.filtre * 10) / 10; if (envoyer({ k: "g", a, n: ++M.seq, r: M.rtt })) M.nEnv++; }, 33);   // 30 envois par seconde
+  setInterval(() => envoyer({ k: "p", t: performance.now() }), 1000);
+  setInterval(() => { M.evS = M.nEv; M.nEv = 0; M.envS = M.nEnv; M.nEnv = 0; }, 1000);
+  requestAnimationFrame(dessinManette); }
+function manetteRecoit(m) { if (m.k === "q" && typeof m.t === "number") M.rtt = Math.round(performance.now() - m.t); }
+async function garderAllume() { try { if ("wakeLock" in navigator) M.wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
+function dessinManette() { const a = M.filtre;
+  $("#mAngle").textContent = (a > 0.5 ? "+" : "") + a.toFixed(1).replace(".", ",") + "°";
+  $("#mSens").textContent = Math.abs(a) < 1 ? "tout droit" : a > 0 ? "→ à droite" : "← à gauche";
+  const muet = performance.now() - M.dernierEv > 1500;
+  $("#mCapt").textContent = M.dernierEv === 0 ? (isSecureContext ? "en attente…" : "⚠️ page non sécurisée : ouvre-la en https") : muet ? "⚠️ muet" : M.evS + " mesures / s";
+  $("#mAxe").textContent = M.axe ? "téléphone " + M.axe : "–"; $("#mEnv").textContent = connecte ? M.envS + " / s" : "relais non joint";
+  $("#mLat").textContent = M.rtt == null ? "écran pas encore vu" : Math.round(M.rtt / 2) + " ms";
+  const c = $("#mJauge"), x = c.getContext("2d"), W = c.width, H = c.height, cx = W / 2, cy = H - 10, R = 140; x.clearRect(0, 0, W, H);
+  x.lineWidth = 14; x.strokeStyle = "#e4ddd3"; x.beginPath(); x.arc(cx, cy, R, Math.PI, 2 * Math.PI); x.stroke();
+  x.fillStyle = "#555"; x.font = "14px system-ui"; x.textAlign = "center"; [-30, -15, 0, 15, 30].forEach(d => { const t = rad(d * 3) - Math.PI / 2; x.fillText(d + "°", cx + Math.sin(rad(d * 3)) * (R - 26), cy - Math.cos(rad(d * 3)) * (R - 26)); });
+  const t = rad(Math.max(-30, Math.min(30, a)) * 3); x.strokeStyle = "#a33f0b"; x.lineWidth = 6; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.sin(t) * (R - 4), cy - Math.cos(t) * (R - 4)); x.stroke();
+  requestAnimationFrame(dessinManette); }
+
+/* ======================================================================
+   🖥️ ÉCRAN : le circuit vu du dessus et la bille
+   Anneau de 150 m de rayon, 4 routes vers un rond-point central, 4 intersections.
+   ====================================================================== */
+const RAYON = 150, LARG = 10, RP = 24, L_ROUTE = LARG / 2, ILOT = RP - L_ROUTE;   // mètres
+const RMIN = 12, ANG_MAX = 30;   // à 30° (× sensibilité) la bille tourne sur un rayon de 12 m
+const E = { x: 0, y: 0, cap: 0, v: 25 / 3.6, roule: false, gain: 2, angle: 0, recu: 0, dernier: 0, nMsg: 0, mps: 0, lat: null, perdus: 0, seqPrec: 0,
+  t: 0, dist: 0, tRoute: 0, tHors: 0, suit: true, trace: [], sim: 0, simActif: false, maxG: 0, maxD: 0, recalages: 0, hist: [] };
+function depart() { const a = rad(-60); E.x = RAYON * Math.cos(a); E.y = RAYON * Math.sin(a); E.cap = a + Math.PI / 2; E.t = 0; E.dist = 0; E.tRoute = 0; E.tHors = 0; E.trace = []; }
+function distRoute(x, y) { const r = Math.hypot(x, y); let d = Math.abs(r - RAYON);
+  if (r >= RP) { if (Math.abs(x) <= RAYON) d = Math.min(d, Math.abs(y)); if (Math.abs(y) <= RAYON) d = Math.min(d, Math.abs(x)); }   // les 4 routes du milieu
+  if (r < ILOT) return 99; return Math.min(d, Math.abs(r - RP)); }
+const surRoute = (x, y) => distRoute(x, y) <= L_ROUTE;
+function ecranDemarrer() { depart(); const c = $("#eCan");
+  const taille = () => { const w = c.parentElement.clientWidth; c.width = w * devicePixelRatio; c.height = Math.min(w, innerHeight - 70) * devicePixelRatio; c.style.height = (c.height / devicePixelRatio) + "px"; };
+  taille(); addEventListener("resize", taille);
+  $("#eGo").onclick = () => { E.roule = !E.roule; $("#eGo").textContent = E.roule ? "⏸ Pause" : "▶ Rouler"; };
+  $("#eReset").onclick = () => { depart(); };
+  $("#eVue").onclick = () => { E.suit = !E.suit; $("#eVue").textContent = E.suit ? "🔍 Vue : suit la bille" : "🗺️ Vue : circuit entier"; };
+  $("#eVitR").oninput = (e) => { E.v = e.target.value / 3.6; $("#eVit").textContent = e.target.value + " km/h"; };
+  $("#eGainR").oninput = (e) => { E.gain = Number(e.target.value); $("#eGain").textContent = "×" + String(E.gain).replace(".", ","); };
+  $("#eSim").oninput = (e) => { E.sim = Number(e.target.value); E.simActif = true; };
+  addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") { E.sim = Math.max(-30, E.sim - 2); E.simActif = true; $("#eSim").value = E.sim; } if (e.key === "ArrowRight") { E.sim = Math.min(30, E.sim + 2); E.simActif = true; $("#eSim").value = E.sim; } if (e.key === " ") $("#eGo").click(); });
+  $("#eCopier").onclick = copierRapport;
+  try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch (e) {}
+  setInterval(() => { E.mps = E.nMsg; E.nMsg = 0; }, 1000);
+  let avant = performance.now(); const boucle = (now) => { const dt = Math.min(0.1, (now - avant) / 1000); avant = now; avancer(dt, now); dessinerEcran(); majInfos(now); requestAnimationFrame(boucle); }; requestAnimationFrame(boucle); }
+function ecranRecoit(m) { const now = performance.now();
+  if (m.k === "g" && typeof m.a === "number") { if (E.seqPrec && m.n > E.seqPrec + 1) E.perdus += m.n - E.seqPrec - 1; E.seqPrec = m.n; E.angle = m.a; E.recu = now; E.nMsg++; E.simActif = false; if (typeof m.r === "number") E.lat = Math.round(m.r / 2);
+    if (m.a < E.maxG) E.maxG = m.a; if (m.a > E.maxD) E.maxD = m.a; }
+  else if (m.k === "p") envoyer({ k: "q", t: m.t });
+  else if (m.k === "z") E.recalages++; }
+function angleGuidon(now) { if (E.simActif) return E.sim; return now - E.recu < 1000 ? E.angle : 0; }
+function avancer(dt, now) { if (!E.roule) return; const g = angleGuidon(now), a = Math.abs(g) < 0.5 ? 0 : g;   // petite zone morte
+  const k = Math.max(-1, Math.min(1, a * E.gain / ANG_MAX)) / RMIN;   // courbure (1/m), à droite = positif
+  E.cap -= E.v * k * dt; E.x += Math.cos(E.cap) * E.v * dt; E.y += Math.sin(E.cap) * E.v * dt; E.t += dt; E.dist += E.v * dt;
+  if (surRoute(E.x, E.y)) E.tRoute += dt; else E.tHors += dt;
+  const d = E.trace[E.trace.length - 1]; if (!d || Math.hypot(d[0] - E.x, d[1] - E.y) > 1.5) { E.trace.push([E.x, E.y]); if (E.trace.length > 600) E.trace.shift(); }
+  if (Math.hypot(E.x, E.y) > RAYON * 1.6) { depart(); } }
+function dessinerEcran() { const c = $("#eCan"), x = c.getContext("2d"), W = c.width, H = c.height;
+  x.setTransform(1, 0, 0, 1, 0, 0); x.fillStyle = "#cfe5c0"; x.fillRect(0, 0, W, H);
+  const ech = E.suit ? Math.min(W, H) / 90 : Math.min(W, H) / (RAYON * 2 + 40), cx = E.suit ? E.x : 0, cy = E.suit ? E.y : 0;
+  x.setTransform(ech, 0, 0, -ech, W / 2 - cx * ech, H / 2 + cy * ech);
+  const route = (trace) => { x.strokeStyle = "#8d8d8d"; x.lineWidth = LARG; x.lineCap = "butt"; x.beginPath(); trace(); x.stroke(); x.strokeStyle = "#fff"; x.lineWidth = 0.4; x.setLineDash([3, 4]); x.beginPath(); trace(); x.stroke(); x.setLineDash([]); };
+  route(() => { x.arc(0, 0, RAYON, 0, 2 * Math.PI); });
+  route(() => { x.moveTo(RP, 0); x.lineTo(RAYON, 0); x.moveTo(-RP, 0); x.lineTo(-RAYON, 0); x.moveTo(0, RP); x.lineTo(0, RAYON); x.moveTo(0, -RP); x.lineTo(0, -RAYON); });
+  route(() => { x.arc(0, 0, RP, 0, 2 * Math.PI); });
+  x.fillStyle = "#6fae5a"; x.beginPath(); x.arc(0, 0, ILOT, 0, 2 * Math.PI); x.fill();   // îlot du rond-point
+  if (E.trace.length > 1) { x.strokeStyle = "rgba(163,63,11,.55)"; x.lineWidth = Math.max(0.6, 2 / ech); x.beginPath(); x.moveTo(E.trace[0][0], E.trace[0][1]); E.trace.forEach(p => x.lineTo(p[0], p[1])); x.lineTo(E.x, E.y); x.stroke(); }
+  const r = Math.max(1.6, 7 / ech), ok = surRoute(E.x, E.y);
+  x.fillStyle = ok ? "#1565c0" : "#c62828"; x.beginPath(); x.arc(E.x, E.y, r, 0, 2 * Math.PI); x.fill();
+  x.strokeStyle = "#111"; x.lineWidth = Math.max(0.4, 2 / ech); x.beginPath(); x.moveTo(E.x, E.y); x.lineTo(E.x + Math.cos(E.cap) * r * 2.4, E.y + Math.sin(E.cap) * r * 2.4); x.stroke();
+  const h = $("#eHors"); h.textContent = ok ? "🟢 Sur la route" : "🔴 Hors de la route"; h.style.color = ok ? "#135c2c" : "#8a1c1c"; }
+const mm = (s) => Math.floor(s / 60) + ":" + String(Math.floor(s % 60)).padStart(2, "0");
+function majInfos(now) { const g = angleGuidon(now), vu = E.recu > 0, muet = vu && now - E.recu > 1000;
+  $("#eAng").textContent = (g > 0.5 ? "+" : "") + g.toFixed(1).replace(".", ",") + "°" + (Math.abs(g) < 0.5 ? " (tout droit)" : g > 0 ? " →" : " ←") + (E.simActif ? " (simulé)" : "");
+  $("#eMan").textContent = !vu ? "pas encore reçue" : muet ? "⚠️ muette depuis " + Math.round((now - E.recu) / 1000) + " s" : "✅ reçue";
+  $("#eMps").textContent = vu ? E.mps + (E.perdus ? " · " + E.perdus + " perdus" : "") : "–"; $("#eLat").textContent = E.lat == null ? "–" : E.lat + " ms";
+  $("#eTps").textContent = mm(E.t) + " · " + Math.round(E.dist) + " m"; const tot = E.tRoute + E.tHors; $("#eRoute").textContent = tot ? Math.round(E.tRoute / tot * 100) + " % du temps" : "–"; }
+function copierRapport() { const tot = E.tRoute + E.tHors, now = performance.now();
+  const t = ["🎮 Essai Guidon — " + new Date().toLocaleString("fr-FR"),
+    "Manette : " + (E.recu ? (now - E.recu < 1000 ? "reçue" : "muette") : "jamais reçue") + " · " + E.mps + " messages/s · " + E.perdus + " perdus · retard " + (E.lat == null ? "?" : E.lat + " ms"),
+    "Vitesse " + Math.round(E.v * 3.6) + " km/h · sensibilité ×" + E.gain + " · recalages « Tout droit » : " + E.recalages,
+    "Guidon le plus à gauche " + E.maxG.toFixed(1) + "° · le plus à droite +" + E.maxD.toFixed(1) + "°",
+    "Roulé " + mm(E.t) + " · " + Math.round(E.dist) + " m · sur la route " + (tot ? Math.round(E.tRoute / tot * 100) : 0) + " % du temps (hors route " + mm(E.tHors) + ")",
+    "Écran : " + navigator.userAgent].join("\n");
+  const ok = () => toast("📋 Rapport copié"), ko = () => { prompt("Copie ce texte :", t); };
+  if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(t).then(ok, ko); else ko(); }
+
+/* rôle gardé de la dernière fois, ou forcé par l'adresse (?manette / ?ecran) */
+(() => { const q = location.search; let r = /manette/.test(q) ? "manette" : /ecran/.test(q) ? "ecran" : null; if (!r) try { r = localStorage.getItem("guidon-role"); } catch (e) {} if (r === "manette" || r === "ecran") choisir(r); })();
+</script>
+</body>
+</html>
