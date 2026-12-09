@@ -535,7 +535,9 @@ const CHARGE_TYPES = ["kg", "elastique", "cm"];
 const EXO_COTES = { deux: "Les deux côtés ensemble", alterne: "Un côté à la fois (G puis D)" };
 function exoComplet(x, e) { e.icone = typeof x.icone === "string" && x.icone && x.icone.length <= 8 ? x.icone : (e.nom === "Pompes" ? "💪" : "🏋️");
   e.comptage = EXO_COMPTAGES[x.comptage] ? x.comptage : "toucher"; e.chargeType = CHARGE_TYPES.includes(x.chargeType) ? x.chargeType : "kg"; e.cote = EXO_COTES[x.cote] ? x.cote : "deux";
-  e.series = Number(x.series) > 0 ? Math.min(20, Math.round(x.series)) : 0; return e; }
+  e.series = Number(x.series) > 0 ? Math.min(20, Math.round(x.series)) : 0; e.conseils = conseilsPropres(x.conseils); return e; }
+/* ⚠️ (essai 68) les consignes « Attention » d'un exercice : quelques lignes courtes, montrées pendant la séance */
+function conseilsPropres(t) { return typeof t === "string" ? t.split(/\r?\n/).map(x => x.trim()).filter(Boolean).slice(0, 6).map(x => x.slice(0, 120)).join("\n") : ""; }
 function exoResume(e) { return [e.series ? pl(e.series, "série") : "séries libres", "objectif " + (e.obj || "libre"), e.charge ? chargeVal(e.charge, e.chargeType) : "sans charge", "repos " + (e.repos ? gm(e.repos) : "libre"), e.comptage === "total" ? "total en fin de série" : e.comptage === "duree" ? "en secondes" : "", e.cote === "alterne" ? "un côté à la fois" : ""].filter(Boolean).join(" · "); }
 function exosLire(base) { const vus = new Set(); let l = lireListe(base.reglages["exos"]).filter(x => x && typeof x.nom === "string" && x.nom && !vus.has(x.nom) && vus.add(x.nom)); if (!l.length) l = JSON.parse(JSON.stringify(EXOS_DEPART));
   let po = {}; try { po = JSON.parse(base.reglages["pompes-opt"] || "{}") || {}; } catch (e) {}
@@ -549,18 +551,64 @@ function exoRegler(base, nom, champs) { const l = exosLire(base); let e = l.find
   if (champs.chargeType != null && CHARGE_TYPES.includes(champs.chargeType)) { if (e.chargeType !== champs.chargeType) e.charge = champs.chargeType === "elastique" ? 1 : champs.chargeType === "cm" ? 40 : 0; e.chargeType = champs.chargeType; }
   if (champs.series != null) e.series = Math.min(20, Math.max(0, Math.round(champs.series)));
   if (champs.obj != null) e.obj = Math.min(2000, Math.max(0, Math.round(champs.obj))); if (champs.charge != null) e.charge = Math.min(500, Math.max(0, Math.round(champs.charge * 2) / 2)); if (champs.repos != null) e.repos = Math.min(900, Math.max(0, Math.round(champs.repos)));
+  if (champs.conseils != null) e.conseils = conseilsPropres(champs.conseils);
   exosEcrire(base, l); return e; }
 function exoAjouter(base, nom) { nom = String(nom || "").trim().slice(0, 30); if (!nom) return null; const l = exosLire(base), deja = l.find(x => x.nom.toLowerCase() === nom.toLowerCase()); if (deja) return deja; const e = exoComplet({}, { nom, obj: 30, charge: 0, repos: 90 }); l.push(e); exosEcrire(base, l); return e; }
 /* l'enchaînement de la tuile Muscu : la liste ordonnée des exercices */
 function programmeLire(base) { const ex = exosLire(base).map(x => x.nom); return lireListe(base.reglages["muscu-programme"]).filter(n => ex.includes(n)); }
 function programmeEcrire(base, l) { base.reglages["muscu-programme"] = JSON.stringify(l); }
+/* 📋 (essai 68) séances de muscu préparées : une liste d'exercices avec séries, objectif, charge, repos et consignes.
+   « Charger » une séance = elle devient l'enchaînement de la tuile Muscu et règle la fiche de chaque exercice.
+   Les consignes ⚠️ vont dans la fiche de l'exercice seulement si elle n'en a pas encore (on n'écrase jamais les tiennes).
+   Les réglages des Pompes ne sont jamais touchés (ils servent aussi à la tuile Pompes). */
+const mx = (nom, series, reps, charge, repos, conseils, o) => { o = o || {}; const k = o.cote === "alterne" ? 2 : 1;
+  return Object.assign({ nom, series: series * k, obj: reps ? series * reps * k : 0, charge, repos, comptage: "total", chargeType: "kg", cote: "deux", icone: "🏋️", conseils: conseils.join("\n") }, o); };
+const MUSCU_SEANCES_DEPART = [
+  { nom: "Séance A — jambes et pousser", exos: [
+    mx("Squat barre", 3, 8, 40, 90, ["Barres de sécurité à hauteur de hanche", "Genoux dans l'axe des pieds, ils ne rentrent pas vers l'intérieur", "Dos droit, regard devant, talons au sol"], { icone: "🦵" }),
+    mx("Développé couché", 3, 8, 40, 90, ["Barres de sécurité juste sous la poitrine", "Coudes pas trop écartés (environ 45°) pour protéger l'épaule", "Fesses et omoplates collées au banc, pas de rebond sur la poitrine"]),
+    mx("Tirage vertical", 3, 10, 20, 60, ["Tire vers le haut de la poitrine, jamais derrière la nuque", "Ne te penche pas en arrière pour tricher", "Remonte lentement, bras presque tendus"]),
+    mx("Fentes haltères", 2, 10, 5, 60, ["Un haltère de 5 kg dans chaque main", "Genou de devant au-dessus du pied, pas plus loin que les orteils", "Buste droit, le genou arrière descend sans taper le sol"], { cote: "alterne", icone: "🦵" }),
+    mx("Élévations latérales", 2, 12, 5, 60, ["Monte jusqu'à hauteur d'épaule, pas plus haut", "Coudes légèrement pliés, sans élan", "Arrête si l'épaule droite pince"]),
+    mx("Gainage", 3, 30, 0, 60, ["Fesses alignées avec le dos, ni en l'air ni creusé", "Serre le ventre et respire", "Coudes sous les épaules"], { comptage: "duree", icone: "🧘" })] },
+  { nom: "Séance B — dos et arrière des jambes", exos: [
+    mx("Soulevé de terre roumain", 3, 10, 40, 90, ["Dos plat du début à la fin, jamais rond", "La barre glisse le long des cuisses", "Genoux légèrement pliés : ce sont les hanches qui reculent"]),
+    mx("Tractions", 3, 0, 0, 120, ["Le maximum propre à chaque série", "Pas de balancier avec les jambes, descends sans te lâcher d'un coup", "Moins de 3 ? Saute en haut et redescends en 4 secondes"], { icone: "🤸" }),
+    mx("Hip thrust", 3, 10, 40, 90, ["Serviette ou mousse sous la barre", "Menton rentré, regard vers les genoux", "Serre les fesses en haut, ne creuse pas le bas du dos"]),
+    mx("Rowing un bras", 3, 10, 10, 60, ["Kettlebell 10 kg ; main et genou appuyés sur le banc", "Dos plat, tire le coude vers la hanche", "Ne tourne pas le buste"], { cote: "alterne" }),
+    mx("Face pull", 3, 15, 5, 60, ["Léger : c'est l'exercice qui protège l'épaule", "Tire vers le front, coudes hauts", "Tiens 1 seconde en arrière, omoplates serrées"]),
+    mx("Biceps barre", 2, 10, 20, 60, ["Barre seule (20 kg)", "Coudes collés au corps, pas d'élan avec le dos", "Redescends lentement jusqu'en bas"]),
+    mx("Relevés de jambes suspendu", 3, 8, 0, 60, ["Sans balancer : contrôle la descente", "Monter les genoux suffit", "Épaules actives, ne te laisse pas pendre"], { icone: "🤸" })] },
+  { nom: "Séance C — athlétique (tennis)", exos: [
+    mx("Goblet squat", 3, 12, 10, 60, ["Kettlebell contre la poitrine, coudes vers le bas", "Genoux dans l'axe des pieds", "Talons au sol, dos droit"], { icone: "🦵" }),
+    mx("Kettlebell swing", 3, 15, 10, 60, ["La force vient des hanches, pas des bras", "Dos plat, la kettlebell passe entre les cuisses", "Elle monte à hauteur de poitrine, pas au-dessus de la tête"], { icone: "🔥" }),
+    mx("Développé incliné", 3, 10, 30, 90, ["Barres de sécurité réglées", "Coudes à environ 45°", "Arrête si l'épaule droite tire"]),
+    mx("Tirage horizontal", 3, 12, 20, 60, ["Dos droit, ne te balance pas d'avant en arrière", "Tire vers le nombril, omoplates serrées à la fin", "Relâche lentement"]),
+    mx("Squat bulgare", 2, 8, 0, 60, ["Pied arrière posé sur le banc, pied avant assez loin", "Genou avant dans l'axe du pied", "Descends droit, sans te pencher en avant"], { cote: "alterne", icone: "🦵" }),
+    mx("Pompes", 3, 0, 0, 60, ["Corps gainé, fesses alignées", "Mains sous les épaules, coudes pas trop écartés", "Arrête 2 répétitions avant l'échec"], { comptage: "toucher", icone: "💪" }),
+    mx("Rotations à la poulie", 2, 12, 5, 60, ["Léger, mouvement contrôlé", "Le bassin tourne avec le buste, pas seulement les bras", "Pas de secousse en fin de rotation"], { cote: "alterne", icone: "🔥" })] }];
+function muscuSeancesLire(base) { const l = lireListe(base.reglages["muscu-seances"]).filter(x => x && typeof x.nom === "string" && Array.isArray(x.exos));
+  return l.length ? l : JSON.parse(JSON.stringify(MUSCU_SEANCES_DEPART)); }
+function muscuSeancesEcrire(base, l) { base.reglages["muscu-seances"] = JSON.stringify(l); }
+function muscuSeanceCharger(base, i) { const sc = muscuSeancesLire(base)[i]; if (!sc) return null; const avant = new Set(exosLire(base).map(x => x.nom)), noms = [];
+  sc.exos.forEach(x => { if (!x || !x.nom) return; const nouveau = !avant.has(x.nom), e = exoAjouter(base, x.nom); if (!e) return; noms.push(e.nom); const ch = {};
+    if (nouveau) { ch.comptage = x.comptage; ch.icone = x.icone; ch.chargeType = x.chargeType; }
+    if (e.nom !== "Pompes") { if (x.comptage) ch.comptage = x.comptage; if (x.cote) ch.cote = x.cote; ch.series = x.series; ch.obj = x.obj; ch.repos = x.repos; if (x.chargeType) ch.chargeType = x.chargeType; }
+    if (x.conseils && !e.conseils) ch.conseils = x.conseils; exoRegler(base, e.nom, ch);
+    if (e.nom !== "Pompes") exoRegler(base, e.nom, { charge: x.charge || 0 }); });
+  programmeEcrire(base, noms); base.reglages["muscu-seance-chargee"] = String(i); return sc; }
+/* 💾 l'enchaînement actuel (avec les réglages de chaque fiche) est gardé dans la séance i (ou une nouvelle si i < 0) */
+function muscuSeanceGarder(base, i, nom) { const l = muscuSeancesLire(base), ex = exosLire(base);
+  const exos = programmeLire(base).map(n => { const e = ex.find(x => x.nom === n); return { nom: e.nom, series: e.series, obj: e.obj, charge: e.charge, repos: e.repos, comptage: e.comptage, chargeType: e.chargeType, cote: e.cote, icone: e.icone, conseils: e.conseils }; });
+  if (!exos.length) return null; if (i >= 0 && l[i]) l[i].exos = exos; else { l.push({ nom: String(nom || "Ma séance " + (l.length + 1)).trim().slice(0, 40), exos }); i = l.length - 1; }
+  muscuSeancesEcrire(base, l); base.reglages["muscu-seance-chargee"] = String(i); return l[i]; }
 /* plus longue série déjà faite pour un exercice (pour l'annonce « record battu ») */
 function recordSerie(base, nom) { let r = 0; const vu = (n) => { if (n > r) r = n; };
   if (nom === "Pompes") { Integre.CARNET_POMPES.forEach(x => seriesDe(x.tl).forEach(vu)); seriesDe(Integre.JOUR_3008.tl).forEach(vu); }
   paires(base.courses).forEach(({ n }) => { if (nom === "Pompes") { if (n.pompes && n.pompes.series) n.pompes.series.forEach(vu); if (n.pjour && n.pjour.tl) seriesDe(n.pjour.tl).forEach(vu); } else if (n.reps && n.reps.exo === nom && n.reps.series) n.reps.series.forEach(vu); }); return r; }
 
 const r1 = (x) => Math.round(x * 10) / 10;
-function repsBloc(e, record, fant) { e = exoComplet(e, Object.assign({}, e)); return { fant: fant || null, exo: e.nom, icone: e.icone, comptage: e.comptage, chargeType: e.chargeType, cote: e.cote, seriesPrevues: e.series, obj: e.obj || 0, charge: e.charge || 0, repos: e.repos || 0, t0: null, series: [], cur: null, phase: "attente", debutRepos: 0, signal: 0, objAnnonce: false, record: record || 0, recordBattu: false, attendDiff: false, idees: [] }; }
+function repsBloc(e, record, fant) { e = exoComplet(e, Object.assign({}, e)); return { fant: fant || null, exo: e.nom, icone: e.icone, comptage: e.comptage, chargeType: e.chargeType, cote: e.cote, seriesPrevues: e.series, obj: e.obj || 0, charge: e.charge || 0, repos: e.repos || 0, t0: null, series: [], cur: null, phase: "attente", debutRepos: 0, signal: 0, objAnnonce: false, record: record || 0, recordBattu: false, attendDiff: false, idees: [], conseils: e.conseils || "" }; }
 function repsNouveau(base, act, noms, maintenant) { const ex = exosLire(base); return { v: 1, debut: maintenant, maj: maintenant, act, index: 0, dernierAppui: 0, blocs: noms.map(n => repsBloc(ex.find(x => x.nom === n) || { nom: n, obj: 0, charge: 0, repos: 90 }, recordSerie(base, n), fantRepsPour(base, n))) }; }
 const repsCourant = (st) => st.blocs[st.index];
 const repsT = (b, maintenant) => b.t0 == null ? 0 : (maintenant - b.t0) / 1000;
@@ -1184,7 +1232,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
-  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
+  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
