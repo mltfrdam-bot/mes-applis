@@ -24,6 +24,9 @@ test("nuits : 😴 noté à la main comparé à ⌚ COROS", () => { const b = N.
 test("liste des séances de muscu COROS", () => { const l = N.corosSeances(lire("seances.txt")); assert.strictEqual(l.length, 2);
   assert.deepStrictEqual([l[0].labelId, l[0].date, l[0].duree, l[0].series, l[0].fcMoy, l[0].debut], ["100000000000000001", "2026-01-05", 602, 4, 75, 1767600000000]); assert.strictEqual(l[1].duree, 4561); });
 
+test("liste des séances : lue même si COROS renvoie des morceaux collés (essai 65)", () => { const t = lire("seances.txt");
+  [t.replace(/\n\n/g, "\n"), t.replace(/\n\n/g, ""), t.replace(/\n/g, " ")].forEach(x => assert.deepStrictEqual(N.corosSeances(x).map(s => s.labelId), ["100000000000000001", "100000000000000002"])); });
+
 test("séance A : échauffement 20 s + 3 séries de 10 pompes, durées gardées telles quelles", () => { const e = N.corosSeries(lire("series-a.json")); assert.strictEqual(e.length, 2);
   assert.strictEqual(e[0].exo, "Échauffement au bâton 1"); assert.ok(e[0].duree); assert.deepStrictEqual(e[0].series.map(s => s.n), [20]);
   assert.strictEqual(e[1].exo, "Pompes"); assert.deepStrictEqual(e[1].series.map(s => [s.n, Math.round(s.duree), s.repos == null ? null : Math.round(s.repos)]), [[10, 31, 110], [10, 250, 116], [10, 2, 5]]); });

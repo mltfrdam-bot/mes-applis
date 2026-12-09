@@ -420,10 +420,11 @@ final class Coros {
             if (res == null) throw new Exception(nom + " : réponse sans résultat");
             StringBuilder sb = new StringBuilder();
             JSONArray ct = res.optJSONArray("content");
-            if (ct != null) for (int i = 0; i < ct.length(); i++) { JSONObject x = ct.getJSONObject(i); if ("text".equals(x.optString("type"))) sb.append(x.optString("text", "")); }
+            int morceaux = 0;
+            if (ct != null) for (int i = 0; i < ct.length(); i++) { JSONObject x = ct.getJSONObject(i); if ("text".equals(x.optString("type"))) { if (sb.length() > 0) sb.append("\n\n"); sb.append(x.optString("text", "")); morceaux++; } }
             if (sb.length() == 0 && res.has("structuredContent")) sb.append(res.get("structuredContent").toString());
             if (res.optBoolean("isError", false)) throw new Exception(nom + " : " + court(sb.toString()));
-            log(c, nom + " ✅ (" + sb.length() + " caractères)");
+            log(c, nom + " ✅ (" + sb.length() + " caractères" + (morceaux > 1 ? ", " + morceaux + " morceaux" : "") + ", arguments " + court(argsJson) + ")");
             return sb.toString();
         }
         throw new Exception(nom + " : COROS ne répond pas correctement (voir 📋 journal)");

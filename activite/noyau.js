@@ -1139,9 +1139,10 @@ function nuitsComparer(sante, base) { const moi = {}; nuits(sante).forEach(n => 
   return { date: n.date, src: n.src, moiDuree: a.duree, moiQualite: a.qualite, montreDuree: n.periode || n.dormi, montreDormi: n.dormi, score: n.score, ecart: a.duree != null && (n.periode || n.dormi) != null ? a.duree - (n.periode || n.dormi) : null }; }); }
 
 /* texte de l'outil COROS « querySportRecords » → séances (labelId, sportType, début, durée, séries, cardio) */
-function corosSeances(texte) { const r = []; String(texte || "").split(/\n\s*\n/).forEach(b => { const id = b.match(/LabelId:\s*(\d+)/), sp = b.match(/SportType:\s*(\d+)/), t0 = b.match(/startTimestamp=(\d+)/); if (!id || !t0) return;
+function corosSeances(texte) { const r = [], vus = new Set(); String(texte || "").split(/\n\s*\n|\n(?=\s*\d+\.\s)|(?=\b\d+\.\s+[A-Z][^\n—]*—\s*\d{4}-\d{2}-\d{2})/).forEach(b => { const id = b.match(/LabelId:\s*(\d+)/), sp = b.match(/SportType:\s*(\d+)/), t0 = b.match(/startTimestamp=(\d+)/); if (!id || !t0) return;
     const t1 = b.match(/endTimestamp=(\d+)/), tete = b.match(/^\s*\d+\.\s*([^\n—-]+?)\s*[—-]\s*(\d{4}-\d{2}-\d{2})/m), du = b.match(/Duration:\s*([\d:]+)/), se = b.match(/Sets:\s*(\d+)/), fc = b.match(/Avg HR:\s*(\d+)/), lieu = b.match(/Location:\s*([^\n]+)/);
     const sec = du ? du[1].split(":").map(Number).reduce((a, x) => a * 60 + x, 0) : null;
+    if (vus.has(id[1])) return; vus.add(id[1]);
     r.push({ labelId: id[1], sportType: sp ? Number(sp[1]) : 402, debut: Number(t0[1]) * 1000, fin: t1 ? Number(t1[1]) * 1000 : null, sport: tete ? tete[1].trim() : "", date: tete ? tete[2] : "", duree: sec, series: se ? Number(se[1]) : null, fcMoy: fc ? Number(fc[1]) : null, nom: lieu ? lieu[1].trim() : "" }); });
   return r.sort((a, b) => b.debut - a.debut); }
 /* réponse de l'outil COROS « queryActivityLapData » → exercices et séries.
