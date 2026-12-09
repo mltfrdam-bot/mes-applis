@@ -91,7 +91,7 @@
           <p style="font-size:14px;margin:6px 0">Guidon simulé (ou flèches ← → du clavier) :</p>
           <input type="range" id="eSim" min="-30" max="30" step="0.5" value="0">
         </details>
-        <div class="ligne"><button id="eCopier">📋 Copier le rapport</button></div>
+        <div class="ligne"><button id="eCopier">📋 Copier le rapport</button></div><textarea id="eTxt" class="cache" readonly style="width:100%;font-size:13px;font-family:monospace"></textarea>
         <div class="ligne"><button id="eRetour">‹ Changer de rôle</button></div>
       </div>
     </div>
@@ -228,8 +228,10 @@ function copierRapport() { const tot = E.tRoute + E.tHors, now = performance.now
     "Guidon le plus à gauche " + E.maxG.toFixed(1) + "° · le plus à droite +" + E.maxD.toFixed(1) + "°",
     "Roulé " + mm(E.t) + " · " + Math.round(E.dist) + " m · sur la route " + (tot ? Math.round(E.tRoute / tot * 100) : 0) + " % du temps (hors route " + mm(E.tHors) + ")",
     "Écran : " + navigator.userAgent].join("\n");
-  const ok = () => toast("📋 Rapport copié"), ko = () => { prompt("Copie ce texte :", t); };
-  if (navigator.clipboard && isSecureContext) navigator.clipboard.writeText(t).then(ok, ko); else ko(); }
+  /* le rapport s'affiche toujours sous le bouton (si la copie automatique échoue, appui long pour le sélectionner) */
+  const z = $("#eTxt"); z.value = t; z.classList.remove("cache"); z.style.height = "190px";
+  const ancien = () => { z.focus(); z.select(); z.setSelectionRange(0, t.length); let r = false; try { r = document.execCommand("copy"); } catch (e) {} toast(r ? "📋 Rapport copié" : "Copie : appui long dans le cadre → Tout sélectionner → Copier"); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast("📋 Rapport copié"), ancien); else ancien(); }
 
 /* rôle gardé de la dernière fois, ou forcé par l'adresse (?manette / ?ecran) */
 (() => { const q = location.search; let r = /manette/.test(q) ? "manette" : /ecran/.test(q) ? "ecran" : null; if (!r) try { r = localStorage.getItem("guidon-role"); } catch (e) {} if (r === "manette" || r === "ecran") choisir(r); })();
