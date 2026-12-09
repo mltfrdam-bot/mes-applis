@@ -55,13 +55,16 @@
   <canvas id="mJauge" width="320" height="170"></canvas>
   <div class="boite">
     <div class="ligne"><button class="main" id="mZero" style="min-height:70px;font-size:20px">⬆ Tout droit (recaler)</button></div>
+    <div class="ligne"><button id="mKickr" style="min-height:60px">🚲 Connecter le KICKR</button></div>
+    <div id="mKickrVal" class="cache" style="text-align:center;font-size:24px;font-weight:bold;margin:4px 0 8px"></div>
     <table>
       <tr><td>Capteur</td><td id="mCapt" class="val">en attente…</td></tr>
       <tr><td>Axe utilisé</td><td id="mAxe" class="val">–</td></tr>
       <tr><td>Envois vers l'écran</td><td id="mEnv" class="val">–</td></tr>
       <tr><td>Retard (aller simple)</td><td id="mLat" class="val">–</td></tr>
+      <tr><td>KICKR</td><td id="mKickrEtat" class="val">pas connecté</td></tr>
     </table>
-    <p style="font-size:14px;color:#555">Accroche le téléphone au guidon, guidon bien droit, puis touche « ⬆ Tout droit ». Recommence si la bille dérive.</p>
+    <p style="font-size:14px;color:#555">Accroche le téléphone au guidon, guidon bien droit, puis touche « ⬆ Tout droit ». Recommence si la bille dérive.<br>KICKR : Bluetooth du téléphone allumé ; si l'APK Journal est connectée au KICKR, ferme-la d'abord. Dans la liste, choisis « KICKR CORE ».</p>
     <div class="ligne"><button id="mRetour">‹ Changer de rôle</button></div>
   </div>
 </section>
@@ -79,19 +82,20 @@
           <tr><td>Manette</td><td class="val" id="eMan">pas encore reçue</td></tr>
           <tr><td>Messages / s</td><td class="val" id="eMps">–</td></tr>
           <tr><td>Retard</td><td class="val" id="eLat">–</td></tr>
+          <tr><td>🚲 KICKR</td><td class="val" id="eKickr">pas connecté (vitesse du curseur)</td></tr>
           <tr><td>Temps · distance</td><td class="val" id="eTps">0:00 · 0 m</td></tr>
           <tr><td>Sur la route</td><td class="val" id="eRoute">–</td></tr>
         </table>
-        <p style="margin:10px 0 0">Vitesse : <span class="val" id="eVit">25 km/h</span></p>
+        <p style="margin:10px 0 0">Vitesse sans KICKR : <span class="val" id="eVit">25 km/h</span></p>
         <input type="range" id="eVitR" min="5" max="50" step="1" value="25">
-        <p style="margin:6px 0 0">Sensibilité du guidon : <span class="val" id="eGain">×2</span></p>
-        <input type="range" id="eGainR" min="0.5" max="8" step="0.5" value="2">
+        <p style="margin:6px 0 0">Sensibilité du guidon : <span class="val" id="eGain">×1,5</span></p>
+        <input type="range" id="eGainR" min="0.5" max="8" step="0.5" value="1.5">
         <p style="font-size:13px;color:#555;margin:0">Plus c'est haut, plus un petit mouvement de guidon fait tourner la bille.</p>
         <details style="margin-top:8px"><summary>Sans téléphone (test)</summary>
           <p style="font-size:14px;margin:6px 0">Guidon simulé (ou flèches ← → du clavier) :</p>
           <input type="range" id="eSim" min="-30" max="30" step="0.5" value="0">
         </details>
-        <div class="ligne"><button id="eCopier">📋 Copier le rapport</button></div><textarea id="eTxt" class="cache" readonly style="width:100%;font-size:13px;font-family:monospace"></textarea>
+        <div class="ligne"><button class="main" id="eCopier">📋 Copier pour Claude</button><button id="eRaz" style="flex:0 0 auto">🗑 Remettre à zéro</button></div><textarea id="eTxt" class="cache" style="width:100%;font-size:13px;font-family:monospace"></textarea>
         <div class="ligne"><button id="eRetour">‹ Changer de rôle</button></div>
       </div>
     </div>
@@ -141,12 +145,28 @@ function surOrientation(e) { if (e.alpha == null) return; const c = cap(e.alpha,
 function manetteDemarrer() {
   window.addEventListener("deviceorientation", surOrientation);
   if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") DeviceOrientationEvent.requestPermission().catch(() => {});
+  $("#mKickr").onclick = kickrConnecter;
   $("#mZero").onclick = () => { M.zero = null; M.filtre = 0; navigator.vibrate && navigator.vibrate(80); envoyer({ k: "z" }); };
   garderAllume(); document.addEventListener("visibilitychange", () => { if (!document.hidden) garderAllume(); });
   setInterval(() => { const a = Math.round(M.filtre * 10) / 10; if (envoyer({ k: "g", a, n: ++M.seq, r: M.rtt })) M.nEnv++; }, 33);   // 30 envois par seconde
   setInterval(() => envoyer({ k: "p", t: performance.now() }), 1000);
   setInterval(() => { M.evS = M.nEv; M.nEv = 0; M.envS = M.nEnv; M.nEnv = 0; }, 1000);
   requestAnimationFrame(dessinManette); }
+/* 🚲 KICKR par le Bluetooth de Chrome (FTMS, « Indoor Bike Data » 0x2AD2) : vitesse, cadence, watts → envoyés à l'écran */
+const K = { dev: null, v: null, cad: null, w: null, dernier: 0, nTr: 0 };
+function lireFtms(dv) { if (dv.byteLength < 2) return; const f = dv.getUint16(0, true); let i = 2;
+  try { if (!(f & 1)) { K.v = dv.getUint16(i, true) / 100; i += 2; } if (f & 2) i += 2; if (f & 4) { K.cad = dv.getUint16(i, true) / 2; i += 2; } if (f & 8) i += 2;
+    if (f & 16) i += 3; if (f & 32) i += 2; if (f & 64) { K.w = dv.getInt16(i, true); i += 2; } } catch (e) { return; }
+  K.dernier = performance.now(); K.nTr++; envoyer({ k: "h", v: K.v, c: K.cad, w: K.w }); }
+async function kickrConnecter() { const et = $("#mKickrEtat");
+  if (!navigator.bluetooth) { et.textContent = "⚠️ Bluetooth non disponible dans ce navigateur"; return; }
+  try { et.textContent = "choisis le KICKR dans la liste…";
+    const d = await navigator.bluetooth.requestDevice({ filters: [{ services: [0x1826] }] }); K.dev = d; et.textContent = "connexion à " + (d.name || "home-trainer") + "…";
+    d.addEventListener("gattserverdisconnected", () => { et.textContent = "⚠️ déconnecté — touche 🚲 pour reconnecter"; envoyer({ k: "h", v: null, c: null, w: null, off: 1 }); $("#mKickrVal").classList.add("cache"); });
+    const g = await d.gatt.connect(), sv = await g.getPrimaryService(0x1826), ch = await sv.getCharacteristic(0x2ad2);
+    ch.addEventListener("characteristicvaluechanged", (e) => lireFtms(e.target.value)); await ch.startNotifications();
+    et.textContent = "✅ " + (d.name || "home-trainer"); $("#mKickrVal").classList.remove("cache"); navigator.vibrate && navigator.vibrate(120); }
+  catch (e) { et.textContent = "⚠️ " + (e && e.name === "NotFoundError" ? "aucun choisi" : (e && e.message) || "échec"); } }
 function manetteRecoit(m) { if (m.k === "q" && typeof m.t === "number") M.rtt = Math.round(performance.now() - m.t); }
 async function garderAllume() { try { if ("wakeLock" in navigator) M.wake = await navigator.wakeLock.request("screen"); } catch (e) {} }
 function dessinManette() { const a = M.filtre;
@@ -156,6 +176,7 @@ function dessinManette() { const a = M.filtre;
   $("#mCapt").textContent = M.dernierEv === 0 ? (isSecureContext ? "en attente…" : "⚠️ page non sécurisée : ouvre-la en https") : muet ? "⚠️ muet" : M.evS + " mesures / s";
   $("#mAxe").textContent = M.axe ? "téléphone " + M.axe : "–"; $("#mEnv").textContent = connecte ? M.envS + " / s" : "relais non joint";
   $("#mLat").textContent = M.rtt == null ? "écran pas encore vu" : Math.round(M.rtt / 2) + " ms";
+  if (K.dev) $("#mKickrVal").textContent = (K.v == null ? "–" : K.v.toFixed(1).replace(".", ",")) + " km/h · " + (K.w == null ? "–" : K.w) + " W · " + (K.cad == null ? "–" : Math.round(K.cad)) + " tr/min";
   const c = $("#mJauge"), x = c.getContext("2d"), W = c.width, H = c.height, cx = W / 2, cy = H - 10, R = 140; x.clearRect(0, 0, W, H);
   x.lineWidth = 14; x.strokeStyle = "#e4ddd3"; x.beginPath(); x.arc(cx, cy, R, Math.PI, 2 * Math.PI); x.stroke();
   x.fillStyle = "#555"; x.font = "14px system-ui"; x.textAlign = "center"; [-30, -15, 0, 15, 30].forEach(d => { const t = rad(d * 3) - Math.PI / 2; x.fillText(d + "°", cx + Math.sin(rad(d * 3)) * (R - 26), cy - Math.cos(rad(d * 3)) * (R - 26)); });
@@ -168,9 +189,13 @@ function dessinManette() { const a = M.filtre;
    ====================================================================== */
 const RAYON = 150, LARG = 10, RP = 24, L_ROUTE = LARG / 2, ILOT = RP - L_ROUTE;   // mètres
 const RMIN = 12, ANG_MAX = 30;   // à 30° (× sensibilité) la bille tourne sur un rayon de 12 m
-const E = { x: 0, y: 0, cap: 0, v: 25 / 3.6, roule: false, gain: 2, angle: 0, recu: 0, dernier: 0, nMsg: 0, mps: 0, lat: null, perdus: 0, seqPrec: 0,
-  t: 0, dist: 0, tRoute: 0, tHors: 0, suit: true, trace: [], sim: 0, simActif: false, maxG: 0, maxD: 0, recalages: 0, hist: [] };
-function depart() { const a = rad(-60); E.x = RAYON * Math.cos(a); E.y = RAYON * Math.sin(a); E.cap = a + Math.PI / 2; E.t = 0; E.dist = 0; E.tRoute = 0; E.tHors = 0; E.trace = []; }
+const E = { x: 0, y: 0, cap: 0, v: 25 / 3.6, roule: false, gain: 1.5, angle: 0, recu: 0, dernier: 0, nMsg: 0, mps: 0, lat: null, perdus: 0, seqPrec: 0,
+  t: 0, dist: 0, tRoute: 0, tHors: 0, suit: true, trace: [], sim: 0, simActif: false, maxG: 0, maxD: 0, recalages: 0, hist: [],
+  kv: null, kw: null, kc: null, krecu: 0, kOff: false, sW: 0, sC: 0, sV: 0, nK: 0, maxW: 0, tK: 0 };
+/* 🗑 remise à zéro du rapport (la bille reste où elle est) */
+function razRapport() { Object.assign(E, { t: 0, dist: 0, tRoute: 0, tHors: 0, maxG: 0, maxD: 0, recalages: 0, perdus: 0, sW: 0, sC: 0, sV: 0, nK: 0, maxW: 0, tK: 0, trace: [] }); const z = $("#eTxt"); z.classList.add("cache"); z.value = ""; toast("🗑 Rapport remis à zéro"); }
+const kickrActif = (now) => E.krecu && !E.kOff && now - E.krecu < 3000 && E.kv != null;
+function depart() { const a = rad(-60); E.krecu = E.krecu || 0; E.x = RAYON * Math.cos(a); E.y = RAYON * Math.sin(a); E.cap = a + Math.PI / 2; E.t = 0; E.dist = 0; E.tRoute = 0; E.tHors = 0; E.trace = []; }
 function distRoute(x, y) { const r = Math.hypot(x, y); let d = Math.abs(r - RAYON);
   if (r >= RP) { if (Math.abs(x) <= RAYON) d = Math.min(d, Math.abs(y)); if (Math.abs(y) <= RAYON) d = Math.min(d, Math.abs(x)); }   // les 4 routes du milieu
   if (r < ILOT) return 99; return Math.min(d, Math.abs(r - RP)); }
@@ -181,11 +206,12 @@ function ecranDemarrer() { depart(); const c = $("#eCan");
   $("#eGo").onclick = () => { E.roule = !E.roule; $("#eGo").textContent = E.roule ? "⏸ Pause" : "▶ Rouler"; };
   $("#eReset").onclick = () => { depart(); };
   $("#eVue").onclick = () => { E.suit = !E.suit; $("#eVue").textContent = E.suit ? "🔍 Vue : suit la bille" : "🗺️ Vue : circuit entier"; };
-  $("#eVitR").oninput = (e) => { E.v = e.target.value / 3.6; $("#eVit").textContent = e.target.value + " km/h"; };
-  $("#eGainR").oninput = (e) => { E.gain = Number(e.target.value); $("#eGain").textContent = "×" + String(E.gain).replace(".", ","); };
+  $("#eVitR").oninput = (e) => { E.v = e.target.value / 3.6; $("#eVit").textContent = e.target.value + " km/h"; try { localStorage.setItem("guidon-vit", e.target.value); } catch (x) {} };
+  $("#eGainR").oninput = (e) => { E.gain = Number(e.target.value); $("#eGain").textContent = "×" + String(E.gain).replace(".", ","); try { localStorage.setItem("guidon-gain", e.target.value); } catch (x) {} };
   $("#eSim").oninput = (e) => { E.sim = Number(e.target.value); E.simActif = true; };
   addEventListener("keydown", (e) => { if (e.key === "ArrowLeft") { E.sim = Math.max(-30, E.sim - 2); E.simActif = true; $("#eSim").value = E.sim; } if (e.key === "ArrowRight") { E.sim = Math.min(30, E.sim + 2); E.simActif = true; $("#eSim").value = E.sim; } if (e.key === " ") $("#eGo").click(); });
-  $("#eCopier").onclick = copierRapport;
+  $("#eCopier").onclick = copierRapport; $("#eRaz").onclick = razRapport;
+  try { const g = localStorage.getItem("guidon-gain"), v = localStorage.getItem("guidon-vit"); if (g) { $("#eGainR").value = g; E.gain = Number(g); $("#eGain").textContent = "×" + g.replace(".", ","); } if (v) { $("#eVitR").value = v; $("#eVit").textContent = v + " km/h"; } } catch (e) {}
   try { navigator.wakeLock && navigator.wakeLock.request("screen").catch(() => {}); } catch (e) {}
   setInterval(() => { E.mps = E.nMsg; E.nMsg = 0; }, 1000);
   let avant = performance.now(); const boucle = (now) => { const dt = Math.min(0.1, (now - avant) / 1000); avant = now; avancer(dt, now); dessinerEcran(); majInfos(now); requestAnimationFrame(boucle); }; requestAnimationFrame(boucle); }
@@ -193,9 +219,11 @@ function ecranRecoit(m) { const now = performance.now();
   if (m.k === "g" && typeof m.a === "number") { if (E.seqPrec && m.n > E.seqPrec + 1) E.perdus += m.n - E.seqPrec - 1; E.seqPrec = m.n; E.angle = m.a; E.recu = now; E.nMsg++; E.simActif = false; if (typeof m.r === "number") E.lat = Math.round(m.r / 2);
     if (m.a < E.maxG) E.maxG = m.a; if (m.a > E.maxD) E.maxD = m.a; }
   else if (m.k === "p") envoyer({ k: "q", t: m.t });
-  else if (m.k === "z") E.recalages++; }
+  else if (m.k === "z") E.recalages++;
+  else if (m.k === "h") { E.kOff = !!m.off; if (!m.off) { E.kv = m.v; E.kw = m.w; E.kc = m.c; E.krecu = now; } } }
 function angleGuidon(now) { if (E.simActif) return E.sim; return now - E.recu < 1000 ? E.angle : 0; }
-function avancer(dt, now) { if (!E.roule) return; const g = angleGuidon(now), a = Math.abs(g) < 0.5 ? 0 : g;   // petite zone morte
+function avancer(dt, now) { if (!E.roule) return; const kA = kickrActif(now); E.v = kA ? Math.max(0, E.kv) / 3.6 : $("#eVitR").value / 3.6;
+  if (kA) { E.tK += dt; E.sV += E.kv * dt; if (E.kw != null) { E.sW += E.kw * dt; if (E.kw > E.maxW) E.maxW = E.kw; } if (E.kc != null) E.sC += E.kc * dt; } const g = angleGuidon(now), a = Math.abs(g) < 0.5 ? 0 : g;   // petite zone morte
   const k = Math.max(-1, Math.min(1, a * E.gain / ANG_MAX)) / RMIN;   // courbure (1/m), à droite = positif
   E.cap -= E.v * k * dt; E.x += Math.cos(E.cap) * E.v * dt; E.y += Math.sin(E.cap) * E.v * dt; E.t += dt; E.dist += E.v * dt;
   if (surRoute(E.x, E.y)) E.tRoute += dt; else E.tHors += dt;
@@ -220,18 +248,24 @@ function majInfos(now) { const g = angleGuidon(now), vu = E.recu > 0, muet = vu 
   $("#eAng").textContent = (g > 0.5 ? "+" : "") + g.toFixed(1).replace(".", ",") + "°" + (Math.abs(g) < 0.5 ? " (tout droit)" : g > 0 ? " →" : " ←") + (E.simActif ? " (simulé)" : "");
   $("#eMan").textContent = !vu ? "pas encore reçue" : muet ? "⚠️ muette depuis " + Math.round((now - E.recu) / 1000) + " s" : "✅ reçue";
   $("#eMps").textContent = vu ? E.mps + (E.perdus ? " · " + E.perdus + " perdus" : "") : "–"; $("#eLat").textContent = E.lat == null ? "–" : E.lat + " ms";
+  const kA = kickrActif(now); $("#eKickr").textContent = kA ? E.kv.toFixed(1).replace(".", ",") + " km/h · " + (E.kw == null ? "–" : E.kw) + " W · " + (E.kc == null ? "–" : Math.round(E.kc)) + " tr/min" : E.krecu ? "⚠️ muet (vitesse du curseur)" : "pas connecté (vitesse du curseur)";
   $("#eTps").textContent = mm(E.t) + " · " + Math.round(E.dist) + " m"; const tot = E.tRoute + E.tHors; $("#eRoute").textContent = tot ? Math.round(E.tRoute / tot * 100) + " % du temps" : "–"; }
 function copierRapport() { const tot = E.tRoute + E.tHors, now = performance.now();
   const t = ["🎮 Essai Guidon — " + new Date().toLocaleString("fr-FR"),
     "Manette : " + (E.recu ? (now - E.recu < 1000 ? "reçue" : "muette") : "jamais reçue") + " · " + E.mps + " messages/s · " + E.perdus + " perdus · retard " + (E.lat == null ? "?" : E.lat + " ms"),
-    "Vitesse " + Math.round(E.v * 3.6) + " km/h · sensibilité ×" + E.gain + " · recalages « Tout droit » : " + E.recalages,
+    (E.tK > 1 ? "KICKR : " + mm(E.tK) + " · moyenne " + (E.sV / E.tK).toFixed(1) + " km/h · " + Math.round(E.sW / E.tK) + " W (max " + E.maxW + " W) · " + Math.round(E.sC / E.tK) + " tr/min" : "KICKR : pas utilisé (vitesse fixe " + $("#eVitR").value + " km/h)"),
+    "Sensibilité ×" + E.gain + " · recalages « Tout droit » : " + E.recalages,
     "Guidon le plus à gauche " + E.maxG.toFixed(1) + "° · le plus à droite +" + E.maxD.toFixed(1) + "°",
     "Roulé " + mm(E.t) + " · " + Math.round(E.dist) + " m · sur la route " + (tot ? Math.round(E.tRoute / tot * 100) : 0) + " % du temps (hors route " + mm(E.tHors) + ")",
     "Écran : " + navigator.userAgent].join("\n");
   /* le rapport s'affiche toujours sous le bouton (si la copie automatique échoue, appui long pour le sélectionner) */
-  const z = $("#eTxt"); z.value = t; z.classList.remove("cache"); z.style.height = "190px";
-  const ancien = () => { z.focus(); z.select(); z.setSelectionRange(0, t.length); let r = false; try { r = document.execCommand("copy"); } catch (e) {} toast(r ? "📋 Rapport copié" : "Copie : appui long dans le cadre → Tout sélectionner → Copier"); };
-  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast("📋 Rapport copié"), ancien); else ancien(); }
+  const z = $("#eTxt"); z.value = t; z.classList.remove("cache"); z.style.height = "210px";
+  /* copie à l'ancienne d'abord (marche aussi avec le certificat d'essai), puis la copie moderne */
+  const ancien = () => { const tmp = document.createElement("textarea"); tmp.value = t; tmp.style.cssText = "position:fixed;top:0;left:0;width:2px;height:2px;opacity:0"; document.body.appendChild(tmp);
+    tmp.focus(); tmp.select(); tmp.setSelectionRange(0, t.length); let r = false; try { r = document.execCommand("copy"); } catch (e) {} tmp.remove(); return r; };
+  if (ancien()) { toast("📋 Copié : colle-le dans Claude"); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(t).then(() => toast("📋 Copié : colle-le dans Claude"), () => { z.focus(); z.select(); toast("Appui long dans le cadre → Copier"); });
+  else { z.focus(); z.select(); toast("Appui long dans le cadre → Copier"); } }
 
 /* rôle gardé de la dernière fois, ou forcé par l'adresse (?manette / ?ecran) */
 (() => { const q = location.search; let r = /manette/.test(q) ? "manette" : /ecran/.test(q) ? "ecran" : null; if (!r) try { r = localStorage.getItem("guidon-role"); } catch (e) {} if (r === "manette" || r === "ecran") choisir(r); })();

@@ -12,6 +12,8 @@ curl -LO https://raw.githubusercontent.com/mltfrdam-bot/mes-applis/apk-activite-
 node relais.js
 ```
 
+Sur le téléphone (Manette) : « 🚲 Connecter le KICKR » (Bluetooth de Chrome) ; la bille roule alors à la vitesse du KICKR.
+
 Le relais affiche les deux adresses à ouvrir dans Chrome (tablette : https://localhost:8443 ; téléphone : https://<adresse Wi-Fi de la tablette>:8443).
 Chrome dit « Connexion non privée » : « Paramètres avancés » → « Continuer » (certificat d'essai : le https est obligatoire pour que Chrome donne le capteur de mouvement).
 
