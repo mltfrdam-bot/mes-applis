@@ -1,0 +1,16 @@
+Sport Records — 2025-12-01 to 2026-01-12 (2 records)
+========================
+
+1. Strength — 2026-01-05
+   Location: Musculation
+   Time Window: startTimestamp=1767600000 | endTimestamp=1767600602
+   Duration: 10:02 | Sets: 4
+ | Avg HR: 75 bpm | Calories: 40 kcal
+   LabelId: 100000000000000001 | SportType: 402
+
+2. Strength — 2025-12-21
+   Location: Musculation
+   Time Window: startTimestamp=1766300000 | endTimestamp=1766304561
+   Duration: 1:16:01 | Sets: 21
+ | Avg HR: 96 bpm | Calories: 154 kcal
+   LabelId: 100000000000000002 | SportType: 402

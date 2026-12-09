@@ -208,6 +208,8 @@ public class MainActivity extends Activity {
         setContentView(cadre);
         web.loadUrl(URL_JOURNAL);
         if ("carnet".equals(getIntent().getStringExtra("page"))) montrerCarnet();
+        Coros.surConnexion = (ok, txt) -> { MainActivity m = courante.get(); if (m != null) m.js("window.corosFin && window.corosFin(" + ok + "," + Json.texte(txt) + ")"); };
+        corosRetourNavigateur(getIntent());
     }
 
     /** Une page web de l'appli : réglages, fichiers de l'appli, liens externes, choix de fichier, pont « AndroidApp ». */
@@ -387,6 +389,34 @@ public class MainActivity extends Activity {
 
     class Pont {
         @JavascriptInterface public boolean estAppli() { return true; }
+
+        // ⌚ COROS en direct et interrupteur Internet (essai 62)
+        @JavascriptInterface public boolean internetEtat() { return Coros.internet(MainActivity.this); }
+        @JavascriptInterface public void internetRegler(boolean oui) { Coros.internetRegler(MainActivity.this, oui); }
+        @JavascriptInterface public String corosEtat() { return Coros.etat(MainActivity.this); }
+        @JavascriptInterface public String corosJournal() { return Coros.journal(MainActivity.this); }
+        @JavascriptInterface public void corosDeconnecter() { Coros.deconnecter(MainActivity.this); }
+        @JavascriptInterface public void corosConnecter() {
+            Coros.connecter(MainActivity.this, (ok, txt) -> {
+                if (ok) {
+                    try {
+                        JSONObject o = new JSONObject(txt);
+                        String url = o.optString("url", "");
+                        if (!url.isEmpty()) runOnUiThread(() -> { try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { Toast.makeText(MainActivity.this, "Aucun navigateur pour ouvrir la page COROS.", Toast.LENGTH_LONG).show(); } });
+                    } catch (Exception ignored) {}
+                }
+                js("window.corosEtape && window.corosEtape(" + ok + "," + Json.texte(txt) + ")");
+            });
+        }
+        /** Appelle un outil COROS en arrière-plan ; la réponse arrive dans window.corosRetour(id, ok, texte). */
+        @JavascriptInterface public void corosAppel(final String id, final String outil, final String args) {
+            new Thread(() -> {
+                boolean ok; String t;
+                try { t = Coros.outil(MainActivity.this, outil, args); ok = true; }
+                catch (Exception e) { ok = false; t = e.getMessage() == null ? e.toString() : e.getMessage(); Coros.log(MainActivity.this, outil + " : " + t); }
+                js("window.corosRetour && window.corosRetour(" + Json.texte(id) + "," + ok + "," + Json.texte(t) + ")");
+            }).start();
+        }
 
         @JavascriptInterface public String version() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
@@ -1147,6 +1177,17 @@ public class MainActivity extends Activity {
         super.onNewIntent(i);
         setIntent(i);
         if ("carnet".equals(i.getStringExtra("page"))) montrerCarnet();
+        corosRetourNavigateur(i);
+    }
+
+    /** ⌚ Retour de la page de connexion COROS (adresse « <id de l'appli>:/coros?code=… »). */
+    private void corosRetourNavigateur(Intent i) {
+        Uri u = i == null ? null : i.getData();
+        if (!Coros.estRetour(this, u)) return;
+        i.setData(null);
+        montrerJournal();
+        js("window.corosEtape && window.corosEtape(true," + Json.texte("{\"etape\":\"retour\"}") + ")");
+        Coros.retour(this, u);
     }
 
     @Override

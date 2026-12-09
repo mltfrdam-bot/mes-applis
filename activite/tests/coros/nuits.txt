@@ -1,0 +1,49 @@
+Sleep Overview
+========================
+Note: each record below is dated by its wake-up day.
+
+2026-01-10
+Sleep Score: 60
+Daily Sleep: 9h 40min (incl. naps)
+Main Sleep (asleep): 9h 40min
+Main Sleep Period (incl. awake): 11h 10min
+Sleep metrics scope: daily
+Deep Sleep Ratio: 20%
+Light Sleep Ratio: 58%
+REM Ratio: 9%
+Awake Ratio: 13%
+Awake Time: 1h 30min
+Awake Count (>5 min): 3
+Main Sleep Window: 2026-01-09 18:10 - 2026-01-10 05:20
+Naps Total: 0 min
+
+2026-01-11
+Sleep Score: 85
+Daily Sleep: 7h 30min (incl. naps)
+Main Sleep (asleep): 7h 30min
+Main Sleep Period (incl. awake): 8h 05min
+Sleep metrics scope: daily
+Deep Sleep Ratio: 17%
+Light Sleep Ratio: 56%
+REM Ratio: 20%
+Awake Ratio: 7%
+Awake Time: 35 min
+Awake Count (>5 min): 1
+Main Sleep Window: 2026-01-10 21:30 - 2026-01-11 05:35
+Naps Total: 15 min (includes legacy reported durations)
+Nap Window: 2026-01-11 15:40 - 2026-01-11 15:55
+
+2026-01-12
+Sleep Score: 70
+Daily Sleep: 7h 00min (incl. naps)
+Main Sleep (asleep): 7h 00min
+Main Sleep Period (incl. awake): 7h 20min
+Sleep metrics scope: daily
+Deep Sleep Ratio: 30%
+Light Sleep Ratio: 57%
+REM Ratio: 8%
+Awake Ratio: 5%
+Awake Time: 20 min
+Awake Count (>5 min): 1
+Main Sleep Window: 2026-01-11 21:10 - 2026-01-12 04:30
+Naps Total: 0 min

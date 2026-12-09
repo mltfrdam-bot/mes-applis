@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -242,7 +242,7 @@ function ligneSeance(c, notes) { const act = c.act || "footing", t = c.debut || 
   if (X.length) { /* séance de plusieurs exercices (enchaînement) : un résumé par exercice, dans l'ordre */
     const E = notes.filter(n => n.reps || n.pompes).map(n => n.reps || Object.assign({ exo: "Pompes" }, n.pompes)); pompes = P.reduce((a, n) => a + (n.pompes.total || 0), 0);
     const fin = notes[notes.length - 1].t, fcs = [].concat(...E.map(e => (e.fcs || []).map(x => x[1]).filter(Boolean)));
-    return avecRessenti({ id: "s" + idSeance(c), t, act, duree: Math.max(0, (fin - t) / 1000), pompes, resultat: E.map(e => e.exo + " " + nb(e.total) + chargeTxt(e, " (", ")")).join(" · ") + (fcs.length ? " · ❤️ max " + Math.max(...fcs) : ""), alerte: "", source: "", detail: notes.map(detailNote), ref: { c, notes } }, notes.find(n => n.ressenti)); }
+    return avecRessenti({ id: "s" + idSeance(c), t, act, duree: Math.max(0, (fin - t) / 1000), pompes, resultat: E.map(e => e.exo + " " + nb(e.total) + chargeTxt(e, " (", ")")).join(" · ") + (fcs.length ? " · ❤️ max " + Math.max(...fcs) : ""), alerte: "", source: c.importe ? "montre " + c.importe.montre : "", detail: notes.map(detailNote), ref: { c, notes } }, notes.find(n => n.ressenti)); }
   if (J.length) { const j = J[0].pjour; pompes = J.reduce((a, n) => a + (n.pjour.total || 0), 0) + P.reduce((a, n) => a + (n.pompes.total || 0), 0);
     duree = (j.tl && j.tl.length) ? j.tl[j.tl.length - 1] : duree; res = nb(pompes) + " · " + pl((j.seances || j.offs || []).length, "séance") + " (journée)"; }
   else if (P.length) { pompes = P.reduce((a, n) => a + (n.pompes.total || 0), 0); duree = P.reduce((a, n) => a + (n.pompes.temps || 0), 0);
@@ -251,7 +251,7 @@ function ligneSeance(c, notes) { const act = c.act || "footing", t = c.debut || 
     if (fcs.length) m.push("❤️ max " + Math.max(...fcs)); res = m.join(" · "); }
   else if (G.length) { duree = G.reduce((a, n) => a + (n.ghost.temps || 0), 0); res = "👻 " + G[0].ghost.res; }
   else res = pl(notes.length, "note") + " · " + libelle(notes[0]);
-  return avecRessenti({ id: "s" + idSeance(c), t, act, duree, pompes, resultat: res, alerte: "", source: "", detail: notes.map(detailNote), ref: { c, notes } }, notes.find(n => n.ressenti)); }
+  return avecRessenti({ id: "s" + idSeance(c), t, act, duree, pompes, resultat: res, alerte: "", source: c.importe ? "montre " + c.importe.montre : "", detail: notes.map(detailNote), ref: { c, notes } }, notes.find(n => n.ressenti)); }
 function lignesHistorique(base) { fcProfil(base); const l = [];
   const ech = lireListe(base.reglages["echauffements"]);
   base.courses.forEach(c => { const reste = []; (c.notes || []).forEach(n => { if (n.h10rec) { const R = n.h10rec, fin = R.debut + ((R.l || []).length ? R.l[R.l.length - 1][0] * 1000 : 0); l.push(avecRavito(avecEchauffement(ligneH10(c, n), echauffementPour(ech, R)), evtsSeance(base, R.debut, fin))); } else reste.push(n); }); if (reste.length) l.push(ligneSeance(c, reste)); });
@@ -678,7 +678,7 @@ function detailLigne(base, idLigne, version) { const x = lignesHistorique(base).
    d'où on peut la remettre. Une fusion ou un nouvel import ne la fait pas revenir. Les lignes intégrées (Carnet, 30/08/2025) ne se suppriment pas. */
 const cleCorbeille = (idS, n) => idS + "|" + n.t + "|" + typeNote(n);
 function clesCorbeille(base) { const s = new Set(); (base.corbeille || []).forEach(e => (e.notes || []).forEach(n => s.add(cleCorbeille(idSeance(e.seance), n)))); return s; }
-function supprimable(ligne) { return !!ligne && !ligne.source && !!ligne.ref && !!ligne.ref.c; }
+function supprimable(ligne) { return !!ligne && (!ligne.source || !!(ligne.ref && ligne.ref.c && ligne.ref.c.importe)) && !!ligne.ref && !!ligne.ref.c; }
 function supprimerLigne(base, idLigne, maintenant) { const x = lignesHistorique(base).find(l => l.id === idLigne); if (!supprimable(x)) return null; const c = x.ref.c, otees = x.ref.n ? [x.ref.n] : x.ref.notes;
   if (!otees || !otees.length) return null; c.notes = c.notes.filter(n => !otees.includes(n)); if (!c.notes.length) base.courses.splice(base.courses.indexOf(c), 1);
   const e = { t: maintenant, id: idLigne, seance: { id: c.id, debut: c.debut, act: c.act, close: c.close, actOrigine: c.actOrigine }, notes: otees, ligne: { t: x.t, act: x.act, duree: x.duree, pompes: x.pompes, resultat: x.resultat, journee: !!x.journee } };
@@ -927,15 +927,19 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
     T.push("Tension : " + M.length + " mesure" + (M.length > 1 ? "s" : "") + " · moyenne " + ms + "/" + md + " (" + tensionNiveau(ms, md).t + ")" + (hautes ? " · " + hautes + " élevée" + (hautes > 1 ? "s" : "") : "")); }
   { const NU = nuits(S).filter(n => jours.includes(n.date)); if (NU.length) { const q = NU.filter(n => n.qualite != null), du = NU.filter(n => n.duree), c = NU.filter(n => n.cafes != null), co = moyHeure(NU.map(n => n.coucher));
       T.push("Sommeil : " + NU.length + " nuit" + (NU.length > 1 ? "s" : "") + " notée" + (NU.length > 1 ? "s" : "") + (q.length ? " · qualité moyenne " + (q.reduce((a, n) => a + n.qualite, 0) / q.length).toFixed(1).replace(".", ",") + "/10" : "") + (du.length ? " · durée moyenne " + hm(du.reduce((a, n) => a + n.duree, 0) / du.length * 60) : "") + (co ? " · coucher moyen " + co : "") + (c.length ? " · café " + (c.reduce((a, n) => a + n.cafes, 0) / c.length).toFixed(1).replace(".", ",") + "/jour" : "")); } }
+  const NM = {}; nuitsMontre(base).forEach(n => { if (!NM[n.date]) NM[n.date] = n; });
+  { const W = jours.map(d => NM[d]).filter(Boolean); if (W.length) { const sc = W.filter(n => n.score != null), dm = W.filter(n => n.dormi != null);
+      T.push("Sommeil ⌚ COROS : " + pl(W.length, "nuit") + (dm.length ? " · dormi en moyenne " + hm(dm.reduce((a, n) => a + n.dormi, 0) / dm.length * 60) : "") + (sc.length ? " · note moyenne " + Math.round(sc.reduce((a, n) => a + n.score, 0) / sc.length) + "/100" : "")); } }
   const DA = douleursActives(S); if (DA.length) T.push("Douleurs en cours : " + DA.map(d => d.zone + (d.dernier ? " " + d.dernier.niveau + "/10 (" + jourTxt(d.dernier.date) + ")" : d.intensite ? " (" + d.intensite.toLowerCase() + ")" : "")).join(" · "));
   { const P = ((S.sante) || []).filter(e => e.poids && jours.includes(e.date)).sort((a, b) => a.date.localeCompare(b.date)); if (P.length) T.push("Poids : " + P.map(e => jourTxt(e.date) + " " + String(e.poids).replace(".", ",") + " kg").join(" · ")); }
   { const NL = notesLire(base).filter(n => jours.includes(isoJour(n.ts)) && !n.fait && n.cat !== "btp"); if (NL.length) T.push("📝 Notes « à regarder plus tard » : " + NL.length + " (rapport à part, dans 📝)"); }
   /* Jour par jour */
   jours.forEach(d => { const lj = L.filter(x => isoJour(x.t) === d).sort((a, b) => a.t - b.t), jj = J.find(j => j.date === d), mj = M.filter(m => m.date === d).reverse(),
       dj = ((S.douleurs) || []).map(x => ({ zone: x.zone, s: (x.suivi || []).filter(v => v.date === d) })).filter(x => x.s.length), sj = ((S.sante) || []).find(e => e.date === d);
-    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau) && !(sj && sj.sommeil)) return;
+    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau) && !(sj && sj.sommeil) && !NM[d]) return;
     T.push("", "▸ " + jourTxt(d).toUpperCase());
     if (sj && sj.sommeil) T.push("- 😴 Nuit : " + nuitTxt(Object.assign({}, sj.sommeil, { duree: dureeNuit(sj.sommeil.coucher, sj.sommeil.lever) })));
+    if (NM[d]) T.push("- ⌚ Nuit COROS : " + nuitMontreTxt(NM[d]));
     lj.forEach(x => { T.push("- " + hhmm(x.t) + " " + actNom(x.act) + " · " + dureeCourte(x.duree || 0) + " · " + x.resultat); const rs = x.ref && x.ref.n && x.ref.n.ressenti; if (rs) T.push("  Ressenti : " + ressentiTxt(rs));
       (x.evts || []).filter(e => e.k === "vnote").forEach(e => T.push("  🎙️ " + hhmm(e.ts) + (e.ctx ? " (" + e.ctx + ")" : "") + " : « " + e.t + " »")); });
     if (jj) T.push("- 💧 Eau : " + (jj.eau / 1000).toFixed(2).replace(".", ",") + " L / " + (jj.objectif / 1000).toFixed(1).replace(".", ",") + " L (" + Math.round(jj.eau / Math.max(1, jj.objectif) * 100) + " %)");
@@ -1094,7 +1098,82 @@ function fitEnregistrement(fit, nom) { const P = fit.pts, t0 = P[0].t, duree = M
 function fitImporter(base, octets, nom) { const R = fitEnregistrement(fitLire(octets), nom), ajoute = ajouterEnregistrement(base, R), g = gpsBilan(R);
   return { ajoute, R, resume: actInfo(R.act).nom + " du " + dateHeure(R.debut) + " (" + R.importe.montre + ") : " + kmTxt(g.dist) + " en " + chrono(g.temps) + " · allure " + g.allure + (R.res.fcMoy ? " · ❤️ " + R.res.fcMoy + " / " + R.res.fcMax : "") + " · " + nb(R.gps.points) + " points" }; }
 
-const N = { FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+/* ===== ⌚ COROS en direct (essai 62) =====
+   L'APK lit le compte COROS de Frédéric par le serveur officiel de COROS (Internet seulement si l'interrupteur ⚙️ est allumé).
+   Règle des sources (décision du 09/12/2026) : chaque donnée garde son origine (📱 APK, ⌚ COROS, ⌚ Amazfit plus tard) ;
+   rien n'est mélangé ni écrasé, les doublons sont comparés côte à côte.
+   - Nuits COROS : réglage « coros-nuits » (liste, complétée par les fusions), une entrée par jour de réveil, à côté de « 😴 Ma nuit ».
+   - Séances de muscu COROS : importées dans l'Historique comme une séance Muscu (c.importe = {montre: "COROS", labelId}),
+     un exercice par note (pompes ou reps, avec l'heure de chaque répétition répartie dans la série) : elles servent de 👻 fantôme. */
+const EXO_FR = { "push-ups": "Pompes", "push-up": "Pompes", "pushups": "Pompes", "push ups": "Pompes", "squats": "Squats", "squat": "Squats", "air squat": "Squats", "sumo squat": "Squat sumo", "goblet squat": "Squat goblet",
+  "bench press": "Développé couché", "overhead press": "Développé militaire", "military press": "Développé militaire", "shoulder press": "Développé épaules", "dumbbell shoulder press": "Développé haltères",
+  "barbell curl": "Biceps barre", "biceps curl": "Curl biceps", "dumbbell curl": "Curl haltères", "hammer curl": "Curl marteau", "triceps extension": "Extension triceps", "tricep extension": "Extension triceps",
+  "plank": "Gainage", "side plank": "Gainage latéral", "lunges": "Fentes", "lunge": "Fentes", "pull-ups": "Tractions", "pull-up": "Tractions", "chin-ups": "Tractions supination", "dips": "Dips", "bench dips": "Dips sur banc",
+  "crunches": "Crunchs", "crunch": "Crunchs", "sit-ups": "Relevés de buste", "sit-up": "Relevés de buste", "deadlift": "Soulevé de terre", "romanian deadlift": "Soulevé de terre roumain",
+  "lateral raise": "Élévations latérales", "front raise": "Élévations frontales", "bent over row": "Rowing buste penché", "dumbbell row": "Rowing haltère", "burpees": "Burpees", "burpee": "Burpees",
+  "mountain climbers": "Grimpeur", "jumping jacks": "Jumping jacks", "glute bridge": "Pont fessier", "hip thrust": "Hip thrust", "calf raise": "Mollets", "leg raise": "Relevés de jambes", "russian twist": "Rotations russes",
+  "stick warmup": "Échauffement au bâton", "warmup": "Échauffement", "warm up": "Échauffement", "stretch": "Étirement", "stretching": "Étirements", "rest": "Repos" };
+/* nom français d'un exercice COROS (« Stick Warmup 1 » → « Échauffement au bâton 1 ») ; inconnu : le nom COROS est gardé */
+function exoFr(en) { const s = String(en || "").trim(); if (!s) return "Exercice COROS"; if (/^T\d+$/.test(s)) return "Exercice COROS " + s;
+  const m = s.match(/^(.*?)(\s+\d+)?$/), k = m[1].toLowerCase().replace(/\s+/g, " "); return (EXO_FR[k] ? EXO_FR[k] + (m[2] || "") : s).slice(0, 30); }
+const minTxt = (s) => { if (!s) return null; const h = s.match(/(\d+)\s*h/), mi = s.match(/(\d+)\s*min/); return h || mi ? (h ? Number(h[1]) * 60 : 0) + (mi ? Number(mi[1]) : 0) : null; };
+/* texte de l'outil COROS « querySleepOverview » → nuits (date = jour du réveil) */
+function corosNuits(texte) { const r = []; String(texte || "").split(/\n\s*\n/).forEach(b => { const d = b.match(/^\s*(\d{4}-\d{2}-\d{2})\s*$/m); if (!d) return;
+    const g = (re) => { const x = b.match(re); return x ? x[1].trim() : null; }, nbr = (re) => { const v = g(re); return v == null ? null : Number(v); }, fen = b.match(/Main Sleep Window:\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})\s*-\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/);
+    const n = { src: "COROS", date: d[1], score: nbr(/Sleep Score:\s*(\d+)/), dormi: minTxt(g(/Main Sleep \(asleep\):\s*([^\n]+)/)), periode: minTxt(g(/Main Sleep Period[^:]*:\s*([^\n]+)/)), total: minTxt(g(/Daily Sleep:\s*([^\n(]+)/)),
+      profond: nbr(/Deep Sleep Ratio:\s*(\d+)/), leger: nbr(/Light Sleep Ratio:\s*(\d+)/), paradoxal: nbr(/REM Ratio:\s*(\d+)/), eveille: nbr(/Awake Ratio:\s*(\d+)/), eveilMin: minTxt(g(/Awake Time:\s*([^\n]+)/)), reveils: nbr(/Awake Count[^:]*:\s*(\d+)/),
+      coucher: fen ? fen[2] : null, lever: fen ? fen[4] : null, coucherJour: fen ? fen[1] : null, sieste: minTxt(g(/Naps Total:\s*([^\n(]+)/)) || 0 };
+    if (n.dormi != null || n.score != null) r.push(n); }); return r; }
+/* les nuits d'une montre gardées dans l'appli (une par jour : la dernière reçue), de la plus récente à la plus ancienne */
+function nuitsMontre(base, src) { const par = {}; lireListe(base.reglages["coros-nuits"]).forEach(n => { if (n && n.date && (!src || n.src === src)) par[n.src + n.date] = n; });
+  return Object.keys(par).map(k => par[k]).sort((a, b) => b.date.localeCompare(a.date) || a.src.localeCompare(b.src)); }
+/* range des nuits reçues : une nouvelle date est ajoutée, une date déjà là est mise à jour si COROS a changé ses chiffres */
+function nuitsMontreRanger(base, liste, quand) { const l = lireListe(base.reglages["coros-nuits"]).filter(Boolean), r = { aj: [], maj: [], pres: 0 };
+  (liste || []).forEach(n => { const i = l.findIndex(x => x.src === n.src && x.date === n.date), nv = Object.assign({}, n, { recu: quand || 0 });
+    if (i < 0) { l.push(nv); r.aj.push(n.date); } else { const a = Object.assign({}, l[i]); delete a.recu; if (stable(a) === stable(n)) r.pres++; else { l[i] = nv; r.maj.push(n.date); } } });
+  l.sort((a, b) => a.date.localeCompare(b.date)); base.reglages["coros-nuits"] = JSON.stringify(l); return r; }
+function nuitMontreTxt(n) { return [n.dormi != null ? hm(n.dormi * 60) + " dormi" : "", n.score != null ? "note " + n.score + "/100" : "", n.profond != null ? "profond " + n.profond + " %" : "", n.paradoxal != null ? "paradoxal " + n.paradoxal + " %" : "",
+  n.reveils != null ? pl(n.reveils, "réveil") : "", n.coucher ? n.coucher + " → " + (n.lever || "?") : "", n.sieste ? "sieste " + hm(n.sieste * 60) : ""].filter(Boolean).join(" · "); }
+/* 😴 noté à la main face à ⌚ montre, jour par jour (seulement les jours où les deux existent) */
+function nuitsComparer(sante, base) { const moi = {}; nuits(sante).forEach(n => moi[n.date] = n); return nuitsMontre(base).filter(n => moi[n.date]).map(n => { const a = moi[n.date];
+  return { date: n.date, src: n.src, moiDuree: a.duree, moiQualite: a.qualite, montreDuree: n.periode || n.dormi, montreDormi: n.dormi, score: n.score, ecart: a.duree != null && (n.periode || n.dormi) != null ? a.duree - (n.periode || n.dormi) : null }; }); }
+
+/* texte de l'outil COROS « querySportRecords » → séances (labelId, sportType, début, durée, séries, cardio) */
+function corosSeances(texte) { const r = []; String(texte || "").split(/\n\s*\n/).forEach(b => { const id = b.match(/LabelId:\s*(\d+)/), sp = b.match(/SportType:\s*(\d+)/), t0 = b.match(/startTimestamp=(\d+)/); if (!id || !t0) return;
+    const t1 = b.match(/endTimestamp=(\d+)/), tete = b.match(/^\s*\d+\.\s*([^\n—-]+?)\s*[—-]\s*(\d{4}-\d{2}-\d{2})/m), du = b.match(/Duration:\s*([\d:]+)/), se = b.match(/Sets:\s*(\d+)/), fc = b.match(/Avg HR:\s*(\d+)/), lieu = b.match(/Location:\s*([^\n]+)/);
+    const sec = du ? du[1].split(":").map(Number).reduce((a, x) => a * 60 + x, 0) : null;
+    r.push({ labelId: id[1], sportType: sp ? Number(sp[1]) : 402, debut: Number(t0[1]) * 1000, fin: t1 ? Number(t1[1]) * 1000 : null, sport: tete ? tete[1].trim() : "", date: tete ? tete[2] : "", duree: sec, series: se ? Number(se[1]) : null, fcMoy: fc ? Number(fc[1]) : null, nom: lieu ? lieu[1].trim() : "" }); });
+  return r.sort((a, b) => b.debut - a.debut); }
+/* réponse de l'outil COROS « queryActivityLapData » → exercices et séries.
+   COROS donne une ligne par série (répétitions > 0) puis une ligne de repos (0 répétition, même exercice), et une ligne « résumé » par exercice (sets > 0) :
+   les résumés sont ignorés, sauf pour savoir si un exercice sans répétitions (échauffement, étirement) n'a que des séries tenues en secondes. */
+function corosSeries(texte) { let o; try { o = typeof texte === "string" ? JSON.parse(texte) : texte; } catch (e) { return null; } if (!o || !Array.isArray(o.lapGroups)) return null;
+  const laps = [].concat(...o.lapGroups.map(g => g.laps || [])).sort((a, b) => a.lapIndex - b.lapIndex), exos = []; let paquet = [], t = 0;
+  const finir = (resume) => { const nom = String(resume.exerciseNameKey || ""); if (/^rest$/i.test(nom)) { paquet = []; return; } const lignes = paquet.filter(x => x.nom === nom); paquet = paquet.filter(x => x.nom !== nom); if (!lignes.length) return;
+    const nb = Number(resume.sets) || 0, toutes = lignes.length <= nb, duree = !(Number(resume.reps) > 0), series = [];
+    lignes.forEach((x, i) => { const estSerie = toutes || i % 2 === 0; if (estSerie) series.push({ n: duree ? Math.round(x.time) : Number(x.reps) || 0, debut: x.t, duree: x.time, kg: x.weight > 0 ? Math.round(x.weight / 100) / 10 : 0, fcMoy: x.avgHr || null, fcMax: x.maxHr || null, repos: null });
+      else if (series.length) series[series.length - 1].repos = x.time; });
+    exos.push({ nomCoros: nom, exo: exoFr(nom), duree, series: series.filter(s => s.n > 0) }); };
+  laps.forEach(l => { if (Number(l.sets) > 0) finir(l); else { paquet.push({ nom: String(l.exerciseNameKey || ""), t, time: Number(l.time) || 0, reps: l.reps, weight: Number(l.weight) || 0, avgHr: l.avgHr, maxHr: l.maxHr }); t += Number(l.time) || 0; } });
+  return exos.filter(e => e.series.length); }
+/* une séance COROS (corosSeances) + ses exercices (corosSeries) → séance de l'Historique (Muscu), prête pour la fusion */
+function corosCourse(s, exos) { const notes = [], r2 = (x) => Math.round(x * 100) / 100;
+  exos.forEach(e => { const s0 = e.series[0].debut, tl = [], series = [], charges = [], fcs = [], repos = [];
+    e.series.forEach((x, i) => { const a = x.debut - s0, n = x.n; for (let k = 0; k < n; k++) tl.push(r2(a + (n > 1 ? k * x.duree / (n - 1) : 0)));   /* 1re répétition au début de la série, dernière à la fin : les repos tombent juste */ series.push(n); charges.push(x.kg || 0); fcs.push([null, x.fcMax, null]); if (i < e.series.length - 1 && e.series[i + 1].debut > x.debut + x.duree) repos.push(Math.round(e.series[i + 1].debut - x.debut - x.duree)); });
+    const total = series.reduce((a, x) => a + x, 0), last = e.series[e.series.length - 1], temps = Math.round(last.debut + last.duree - s0), fin = s.debut + Math.round((last.debut + last.duree) * 1000);
+    const d = { obj: 0, total, temps, series, tl, fcs, reposMoy: repos.length ? Math.round(repos.reduce((a, x) => a + x, 0) / repos.length) : 0, res: (e.duree ? total + " s tenues" : nb(total)) + " en " + chrono(temps) + ", " + pl(series.length, "série"),
+      reglage: { comptage: e.duree ? "duree" : "toucher", cote: "deux", series: series.length, obj: 0, repos: 0, chargeType: "kg" }, coros: e.nomCoros };
+    if (charges.some(x => x > 0)) { d.charges = charges; d.chargeType = "kg"; d.res += ", charge " + Math.max(...charges).toString().replace(".", ",") + " kg"; }
+    let t = fin; while (notes.some(n => n.t === t)) t++; const fcMax = Math.max(0, ...e.series.map(x => x.fcMax || 0)), n = { t }; if (fcMax) n.fc = fcMax;
+    if (e.exo === "Pompes") n.pompes = d; else n.reps = Object.assign({ exo: e.exo }, d); notes.push(n); });
+  notes.sort((a, b) => a.t - b.t); return { id: "coros-" + s.labelId, debut: s.debut, act: "muscu", close: true, importe: { montre: "COROS", labelId: s.labelId }, notes }; }
+/* importe une séance COROS dans l'Historique (fusion : rien n'est écrasé, rejouable) et crée les exercices qui manquent */
+function corosImporter(base, s, exos) { const c = corosCourse(s, exos), avant = exosLire(base).map(x => x.nom), crees = [];
+  exos.forEach(e => { if (e.exo !== "Pompes" && !avant.some(n => n.toLowerCase() === e.exo.toLowerCase()) && !crees.includes(e.exo)) { exoAjouter(base, e.exo); crees.push(e.exo);
+      if (e.duree) { const l = exosLire(base), x = l.find(y => y.nom === e.exo); if (x) { x.comptage = "duree"; exosEcrire(base, l); } } } });
+  const b = fusionner(base, { courses: [c], reglages: {} }); return { course: c, ajoutee: b.seances.aj > 0, notesAj: b.notes.aj, crees }; }
+
+const N = { EXO_FR, exoFr, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,

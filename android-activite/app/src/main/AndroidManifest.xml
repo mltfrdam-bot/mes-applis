@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Pas d'accès internet. Étape 2 : Bluetooth (ceinture H10) et service permanent. Étape 4 : GPS pendant une course. -->
+    <!-- 🌐 Internet (essai 62) : seulement pour ⌚ COROS en direct, et seulement si l'interrupteur ⚙️ « Internet » est allumé (coupé par défaut). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Étape 2 : Bluetooth (ceinture H10) et service permanent. Étape 4 : GPS pendant une course. -->
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <!-- « Toujours autoriser » : facultatif, sert seulement à relancer le GPS si le téléphone a coupé l'appli pendant une séance -->
@@ -50,6 +52,13 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- ⌚ Retour de la page de connexion COROS : « <id de l'appli>:/coros?code=… » -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="${applicationId}" />
             </intent-filter>
         </activity>
 
