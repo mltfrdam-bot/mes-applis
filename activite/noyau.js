@@ -1116,9 +1116,14 @@ const EXO_FR = { "push-ups": "Pompes", "push-up": "Pompes", "pushups": "Pompes",
 /* nom français d'un exercice COROS (« Stick Warmup 1 » → « Échauffement au bâton 1 ») ; inconnu : le nom COROS est gardé */
 function exoFr(en) { const s = String(en || "").trim(); if (!s) return "Exercice COROS"; if (/^T\d+$/.test(s)) return "Exercice COROS " + s;
   const m = s.match(/^(.*?)(\s+\d+)?$/), k = m[1].toLowerCase().replace(/\s+/g, " "); return (EXO_FR[k] ? EXO_FR[k] + (m[2] || "") : s).slice(0, 30); }
+/* texte reçu de COROS : le serveur l'envoie parfois « emballé » (chaîne JSON entre guillemets, sauts de ligne écrits \n) — essai 66 */
+function corosTexte(t) { let x = typeof t === "string" ? t.trim() : JSON.stringify(t || "");
+  for (let k = 0; k < 2 && x.startsWith('"') && x.endsWith('"'); k++) { try { const v = JSON.parse(x); if (typeof v !== "string") break; x = v.trim(); } catch (e) { break; } }
+  if (!/\n/.test(x) && /\\n/.test(x)) x = x.replace(/\\r\\n|\\n/g, "\n").replace(/\\"/g, '"').replace(/\\u([0-9a-fA-F]{4})/g, (m, h) => String.fromCharCode(parseInt(h, 16)));
+  return x; }
 const minTxt = (s) => { if (!s) return null; const h = s.match(/(\d+)\s*h/), mi = s.match(/(\d+)\s*min/); return h || mi ? (h ? Number(h[1]) * 60 : 0) + (mi ? Number(mi[1]) : 0) : null; };
 /* texte de l'outil COROS « querySleepOverview » → nuits (date = jour du réveil) */
-function corosNuits(texte) { const r = []; String(texte || "").split(/\n\s*\n/).forEach(b => { const d = b.match(/^\s*(\d{4}-\d{2}-\d{2})\s*$/m); if (!d) return;
+function corosNuits(texte) { const r = []; corosTexte(texte).split(/\n\s*\n/).forEach(b => { const d = b.match(/^\s*(\d{4}-\d{2}-\d{2})\s*$/m); if (!d) return;
     const g = (re) => { const x = b.match(re); return x ? x[1].trim() : null; }, nbr = (re) => { const v = g(re); return v == null ? null : Number(v); }, fen = b.match(/Main Sleep Window:\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})\s*-\s*(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})/);
     const n = { src: "COROS", date: d[1], score: nbr(/Sleep Score:\s*(\d+)/), dormi: minTxt(g(/Main Sleep \(asleep\):\s*([^\n]+)/)), periode: minTxt(g(/Main Sleep Period[^:]*:\s*([^\n]+)/)), total: minTxt(g(/Daily Sleep:\s*([^\n(]+)/)),
       profond: nbr(/Deep Sleep Ratio:\s*(\d+)/), leger: nbr(/Light Sleep Ratio:\s*(\d+)/), paradoxal: nbr(/REM Ratio:\s*(\d+)/), eveille: nbr(/Awake Ratio:\s*(\d+)/), eveilMin: minTxt(g(/Awake Time:\s*([^\n]+)/)), reveils: nbr(/Awake Count[^:]*:\s*(\d+)/),
@@ -1139,7 +1144,7 @@ function nuitsComparer(sante, base) { const moi = {}; nuits(sante).forEach(n => 
   return { date: n.date, src: n.src, moiDuree: a.duree, moiQualite: a.qualite, montreDuree: n.periode || n.dormi, montreDormi: n.dormi, score: n.score, ecart: a.duree != null && (n.periode || n.dormi) != null ? a.duree - (n.periode || n.dormi) : null }; }); }
 
 /* texte de l'outil COROS « querySportRecords » → séances (labelId, sportType, début, durée, séries, cardio) */
-function corosSeances(texte) { const r = [], vus = new Set(); String(texte || "").split(/\n\s*\n|\n(?=\s*\d+\.\s)|(?=\b\d+\.\s+[A-Z][^\n—]*—\s*\d{4}-\d{2}-\d{2})/).forEach(b => { const id = b.match(/LabelId:\s*(\d+)/), sp = b.match(/SportType:\s*(\d+)/), t0 = b.match(/startTimestamp=(\d+)/); if (!id || !t0) return;
+function corosSeances(texte) { const r = [], vus = new Set(); corosTexte(texte).split(/\n\s*\n|\n(?=\s*\d+\.\s)|(?=\b\d+\.\s+[A-Z][^\n—]*—\s*\d{4}-\d{2}-\d{2})/).forEach(b => { const id = b.match(/LabelId:\s*(\d+)/), sp = b.match(/SportType:\s*(\d+)/), t0 = b.match(/startTimestamp=(\d+)/); if (!id || !t0) return;
     const t1 = b.match(/endTimestamp=(\d+)/), tete = b.match(/^\s*\d+\.\s*([^\n—-]+?)\s*[—-]\s*(\d{4}-\d{2}-\d{2})/m), du = b.match(/Duration:\s*([\d:]+)/), se = b.match(/Sets:\s*(\d+)/), fc = b.match(/Avg HR:\s*(\d+)/), lieu = b.match(/Location:\s*([^\n]+)/);
     const sec = du ? du[1].split(":").map(Number).reduce((a, x) => a * 60 + x, 0) : null;
     if (vus.has(id[1])) return; vus.add(id[1]);
@@ -1148,7 +1153,7 @@ function corosSeances(texte) { const r = [], vus = new Set(); String(texte || ""
 /* réponse de l'outil COROS « queryActivityLapData » → exercices et séries.
    COROS donne une ligne par série (répétitions > 0) puis une ligne de repos (0 répétition, même exercice), et une ligne « résumé » par exercice (sets > 0) :
    les résumés sont ignorés, sauf pour savoir si un exercice sans répétitions (échauffement, étirement) n'a que des séries tenues en secondes. */
-function corosSeries(texte) { let o; try { o = typeof texte === "string" ? JSON.parse(texte) : texte; } catch (e) { return null; } if (!o || !Array.isArray(o.lapGroups)) return null;
+function corosSeries(texte) { let o; try { o = typeof texte === "string" ? JSON.parse(texte) : texte; if (typeof o === "string") o = JSON.parse(o); } catch (e) { return null; } if (!o || !Array.isArray(o.lapGroups)) return null;
   const laps = [].concat(...o.lapGroups.map(g => g.laps || [])).sort((a, b) => a.lapIndex - b.lapIndex), exos = []; let paquet = [], t = 0;
   const finir = (resume) => { const nom = String(resume.exerciseNameKey || ""); if (/^rest$/i.test(nom)) { paquet = []; return; } const lignes = paquet.filter(x => x.nom === nom); paquet = paquet.filter(x => x.nom !== nom); if (!lignes.length) return;
     const nb = Number(resume.sets) || 0, toutes = lignes.length <= nb, duree = !(Number(resume.reps) > 0), series = [];
@@ -1174,7 +1179,7 @@ function corosImporter(base, s, exos) { const c = corosCourse(s, exos), avant = 
       if (e.duree) { const l = exosLire(base), x = l.find(y => y.nom === e.exo); if (x) { x.comptage = "duree"; exosEcrire(base, l); } } } });
   const b = fusionner(base, { courses: [c], reglages: {} }); return { course: c, ajoutee: b.seances.aj > 0, notesAj: b.notes.aj, crees }; }
 
-const N = { EXO_FR, exoFr, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
