@@ -26,4 +26,21 @@ test("💾 Garder : remplace la séance chargée, ou en crée une nouvelle", () 
   const B = base(); N.muscuSeanceCharger(B, 0); N.exoRegler(B, "Squat barre", { charge: 50 }); N.muscuSeanceGarder(B, 0);
   assert.strictEqual(N.muscuSeancesLire(B)[0].exos[0].charge, 50); N.muscuSeanceCharger(B, 0); assert.strictEqual(N.exosLire(B).find(x => x.nom === "Squat barre").charge, 50);
   const d = N.muscuSeanceGarder(B, -1, "Séance D"); assert.strictEqual(d.nom, "Séance D"); assert.strictEqual(N.muscuSeancesLire(B).length, 4); assert.strictEqual(B.reglages["muscu-seance-chargee"], "3"); });
+test("🗑 Supprimer une séance (la séance chargée suit) ; toutes supprimées = liste vide gardée", () => {
+  const B = base(); N.muscuSeanceCharger(B, 2); assert.ok(N.muscuSeanceSupprimer(B, 0)); assert.strictEqual(N.muscuSeancesLire(B).length, 2); assert.strictEqual(B.reglages["muscu-seance-chargee"], "1");
+  N.muscuSeanceSupprimer(B, 1); assert.strictEqual(B.reglages["muscu-seance-chargee"], undefined); N.muscuSeanceSupprimer(B, 0); assert.strictEqual(N.muscuSeancesLire(B).length, 0); });
+const tl = (series, rep, repos) => { const t = []; let x = 0; series.forEach(n => { for (let i = 0; i < n; i++) { t.push(x); x += 2; } x += repos; }); return t; };
+const ligne = { id: "coros-123", t: Date.UTC(2026, 11, 5, 13), ref: { notes: [
+  { t: 1, reps: { exo: "Échauffement au bâton 1", tl: tl([85], 0, 0), series: [85] } },
+  { t: 2, pompes: { tl: tl([20, 20, 20], 0, 240), series: [20, 20, 20] } },
+  { t: 3, reps: { exo: "Squat sumo", tl: tl([12, 12, 16], 0, 180), series: [12, 12, 16], charges: [20, 20, 20], chargeType: "kg" } }] } };
+test("👻 Toute la séance : enchaînement dans l'ordre, fantôme pour chaque exercice, séries/charge/repos repris, Pompes non touchées", () => {
+  const B = base(); N.exoRegler(B, "Pompes", { obj: 150 }); const noms = N.muscuDepuisLigne(B, ligne, true);
+  assert.deepStrictEqual(noms, ["Échauffement au bâton 1", "Pompes", "Squat sumo"]); assert.deepStrictEqual(N.programmeLire(B), noms);
+  const f = N.fantLire(B).reps; noms.forEach(n => assert.strictEqual(f[n].id, "coros-123"));
+  const e = N.exosLire(B).find(x => x.nom === "Squat sumo"); assert.strictEqual(e.series, 3); assert.strictEqual(e.obj, 40); assert.strictEqual(e.charge, 20); assert.ok(e.repos >= 165 && e.repos <= 210, e.repos);
+  assert.strictEqual(N.exosLire(B).find(x => x.nom === "Pompes").obj, 150); });
+test("📋 En faire une séance préparée (sans fantôme), puis la recharger", () => {
+  const B = base(); N.muscuDepuisLigne(B, ligne, false); assert.deepStrictEqual(N.fantLire(B).reps, {}); const sc = N.muscuSeanceGarder(B, -1, "Séance du 05/12");
+  assert.strictEqual(sc.exos.length, 3); assert.strictEqual(N.muscuSeancesLire(B).length, 4); N.programmeEcrire(B, []); N.muscuSeanceCharger(B, 3); assert.strictEqual(N.programmeLire(B).length, 3); });
 console.log("\n" + n + " tests réussis.");

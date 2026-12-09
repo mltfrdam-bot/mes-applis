@@ -587,8 +587,8 @@ const MUSCU_SEANCES_DEPART = [
     mx("Squat bulgare", 2, 8, 0, 60, ["Pied arrière posé sur le banc, pied avant assez loin", "Genou avant dans l'axe du pied", "Descends droit, sans te pencher en avant"], { cote: "alterne", icone: "🦵" }),
     mx("Pompes", 3, 0, 0, 60, ["Corps gainé, fesses alignées", "Mains sous les épaules, coudes pas trop écartés", "Arrête 2 répétitions avant l'échec"], { comptage: "toucher", icone: "💪" }),
     mx("Rotations à la poulie", 2, 12, 5, 60, ["Léger, mouvement contrôlé", "Le bassin tourne avec le buste, pas seulement les bras", "Pas de secousse en fin de rotation"], { cote: "alterne", icone: "🔥" })] }];
-function muscuSeancesLire(base) { const l = lireListe(base.reglages["muscu-seances"]).filter(x => x && typeof x.nom === "string" && Array.isArray(x.exos));
-  return l.length ? l : JSON.parse(JSON.stringify(MUSCU_SEANCES_DEPART)); }
+function muscuSeancesLire(base) { const r = base.reglages["muscu-seances"]; if (r == null || r === "") return JSON.parse(JSON.stringify(MUSCU_SEANCES_DEPART));   // liste vide gardée vide (toutes supprimées)
+  return lireListe(r).filter(x => x && typeof x.nom === "string" && Array.isArray(x.exos)); }
 function muscuSeancesEcrire(base, l) { base.reglages["muscu-seances"] = JSON.stringify(l); }
 function muscuSeanceCharger(base, i) { const sc = muscuSeancesLire(base)[i]; if (!sc) return null; const avant = new Set(exosLire(base).map(x => x.nom)), noms = [];
   sc.exos.forEach(x => { if (!x || !x.nom) return; const nouveau = !avant.has(x.nom), e = exoAjouter(base, x.nom); if (!e) return; noms.push(e.nom); const ch = {};
@@ -597,6 +597,18 @@ function muscuSeanceCharger(base, i) { const sc = muscuSeancesLire(base)[i]; if 
     if (x.conseils && !e.conseils) ch.conseils = x.conseils; exoRegler(base, e.nom, ch);
     if (e.nom !== "Pompes") exoRegler(base, e.nom, { charge: x.charge || 0 }); });
   programmeEcrire(base, noms); base.reglages["muscu-seance-chargee"] = String(i); return sc; }
+/* 🗑 (essai 69) supprimer une séance préparée ; la séance chargée suit le décalage */
+function muscuSeanceSupprimer(base, i) { const l = muscuSeancesLire(base); if (!l[i]) return false; l.splice(i, 1); muscuSeancesEcrire(base, l); const c = Number(base.reglages["muscu-seance-chargee"]);
+  if (base.reglages["muscu-seance-chargee"] != null) { if (c === i) delete base.reglages["muscu-seance-chargee"]; else if (c > i) base.reglages["muscu-seance-chargee"] = String(c - 1); } return true; }
+/* 👻 (essai 69) une séance de l'Historique (plusieurs exercices) devient l'enchaînement de Muscu : même ordre, mêmes séries, même charge,
+   repos moyen ; avec fantome = true, chaque exercice prend cette séance comme fantôme. Les réglages des Pompes ne sont pas touchés. */
+function muscuDepuisLigne(base, ligne, fantome) { const L = fantRepsDe(ligne); if (!L.length) return null; const noms = [];
+  L.forEach(d => { const e = exoAjouter(base, d.exo); if (!e) return; noms.push(e.nom); if (fantome) fantRepsChoisir(base, e.nom, ligne.id); if (e.nom === "Pompes") return;
+    const sd = seriesDetail(d.e), reps = sd.map(x => x.n), rp = sd.map(x => x.repos).filter(x => x != null && x > 0 && x <= 600), ch = (d.e.charges || []).filter(x => x > 0);
+    const champs = { series: reps.length, obj: reps.reduce((a, x) => a + x, 0), repos: rp.length ? Math.round(rp.reduce((a, x) => a + x, 0) / rp.length / 15) * 15 : e.repos };
+    if (d.e.chargeType && CHARGE_TYPES.includes(d.e.chargeType)) champs.chargeType = d.e.chargeType; if (d.e.reglage && EXO_COMPTAGES[d.e.reglage.comptage]) champs.comptage = d.e.reglage.comptage;
+    exoRegler(base, e.nom, champs); exoRegler(base, e.nom, { charge: ch.length ? ch[ch.length - 1] : (Number(d.e.charge) || 0) }); });
+  if (!noms.length) return null; programmeEcrire(base, noms); delete base.reglages["muscu-seance-chargee"]; return noms; }
 /* 💾 l'enchaînement actuel (avec les réglages de chaque fiche) est gardé dans la séance i (ou une nouvelle si i < 0) */
 function muscuSeanceGarder(base, i, nom) { const l = muscuSeancesLire(base), ex = exosLire(base);
   const exos = programmeLire(base).map(n => { const e = ex.find(x => x.nom === n); return { nom: e.nom, series: e.series, obj: e.obj, charge: e.charge, repos: e.repos, comptage: e.comptage, chargeType: e.chargeType, cote: e.cote, icone: e.icone, conseils: e.conseils }; });
@@ -1232,7 +1244,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
-  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
+  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
