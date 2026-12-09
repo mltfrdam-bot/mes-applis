@@ -50,6 +50,10 @@ public class MainActivity extends Activity {
     private File dossierMaj, dossierPrec;
     private volatile String fichierNom = null;
     private volatile String fichierB64 = null;
+    // Photos : dossier et nom préparés par la page avant d'ouvrir l'appareil photo
+    private volatile String photoDossier = null, photoNom = null;
+    private Uri photoCamera = null;            // entrée créée pour l'appareil photo
+    private volatile String photoPrise = "";   // rendue à la page si la photo vient de l'appareil photo
 
     @Override
     protected void onCreate(Bundle b) {
@@ -82,10 +86,28 @@ public class MainActivity extends Activity {
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (rappelFichier != null) rappelFichier.onReceiveValue(null);
                 rappelFichier = cb;
+                boolean image = false;
+                String[] acc = p.getAcceptTypes();
+                if (acc != null) for (String a : acc) if (a != null && a.startsWith("image")) image = true;
+                photoCamera = null; photoPrise = "";
                 Intent i = new Intent(Intent.ACTION_GET_CONTENT);
                 i.addCategory(Intent.CATEGORY_OPENABLE);
-                i.setType("*/*");
-                try { startActivityForResult(Intent.createChooser(i, "Choisir un fichier"), CHOIX_FICHIER); }
+                i.setType(image ? "image/*" : "*/*");
+                if (image) i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+                Intent ch = Intent.createChooser(i, image ? "Photo : appareil photo ou galerie" : "Choisir un fichier");
+                if (image) {
+                    try {
+                        photoCamera = nouvelleImage(photoDossier == null ? "Photos" : photoDossier,
+                                photoNom == null ? ("photo_" + System.currentTimeMillis() + ".jpg") : photoNom);
+                        if (photoCamera != null) {
+                            Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+                            cam.putExtra(MediaStore.EXTRA_OUTPUT, photoCamera);
+                            cam.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            ch.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{ cam });
+                        }
+                    } catch (Exception ignored) { photoCamera = null; }
+                }
+                try { startActivityForResult(ch, CHOIX_FICHIER); }
                 catch (Exception e) { rappelFichier = null; return false; }
                 return true;
             }
@@ -101,6 +123,16 @@ public class MainActivity extends Activity {
         return new File(dossierMaj, "index.html").exists()
                 ? HOTE + "/maj/index.html"
                 : HOTE + "/assets/www/index.html";
+    }
+
+    /** Crée une image vide dans « Images / Plans DWG / <dossier> » (galerie du téléphone). */
+    private Uri nouvelleImage(String dossier, String nom) {
+        if (Build.VERSION.SDK_INT < 29) return null;
+        ContentValues cv = new ContentValues();
+        cv.put(MediaStore.Images.Media.DISPLAY_NAME, nom);
+        cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg");
+        cv.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/Plans DWG/" + dossier);
+        return getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
     }
 
     /** Une nouvelle APK installée remplace les mises à jour faites depuis l'appli (elle contient la dernière page). */
@@ -293,6 +325,65 @@ public class MainActivity extends Activity {
             }
         }
 
+        /** Prépare le dossier (ex. « Tétra ») et le nom de la prochaine photo prise avec l'appareil photo. */
+        @JavascriptInterface public void preparerPhoto(String dossier, String nom) { photoDossier = dossier; photoNom = nom; }
+
+        /** Après un choix de photo : l'adresse de la photo prise avec l'appareil photo ("" si elle vient de la galerie). Une seule fois. */
+        @JavascriptInterface public String dernierePhotoCamera() { String u = photoPrise; photoPrise = ""; return u; }
+
+        /** Écrit un fichier binaire (base64). Images → « Images / Plans DWG / dossier », autres → « Documents / Plans DWG / dossier ».
+         *  Rend l'adresse du fichier, ou "" en cas d'échec. */
+        @JavascriptInterface public String ecrireB64(String dossier, String nom, String type, String b64) {
+            if (Build.VERSION.SDK_INT < 29) return "";
+            try {
+                byte[] octets = Base64.decode(b64, Base64.DEFAULT);
+                boolean img = type != null && type.startsWith("image");
+                ContentValues cv = new ContentValues();
+                cv.put(MediaStore.MediaColumns.DISPLAY_NAME, nom);
+                cv.put(MediaStore.MediaColumns.MIME_TYPE, type == null || type.isEmpty() ? "application/octet-stream" : type);
+                cv.put(MediaStore.MediaColumns.RELATIVE_PATH, (img ? Environment.DIRECTORY_PICTURES : Environment.DIRECTORY_DOCUMENTS) + "/Plans DWG/" + dossier);
+                Uri base = img ? MediaStore.Images.Media.EXTERNAL_CONTENT_URI : MediaStore.Files.getContentUri("external");
+                Uri u = getContentResolver().insert(base, cv);
+                if (u == null) return "";
+                try (OutputStream o = getContentResolver().openOutputStream(u)) { o.write(octets); }
+                return u.toString();
+            } catch (Exception e) { return ""; }
+        }
+
+        /** Lit un fichier (photo, rapport) et le rend en base64 ("" si introuvable). */
+        @JavascriptInterface public String lireB64(String uri) {
+            try (InputStream in = getContentResolver().openInputStream(Uri.parse(uri))) {
+                ByteArrayOutputStream o = new ByteArrayOutputStream();
+                byte[] t = new byte[65536]; int n;
+                while ((n = in.read(t)) > 0) o.write(t, 0, n);
+                return Base64.encodeToString(o.toByteArray(), Base64.NO_WRAP);
+            } catch (Exception e) { return ""; }
+        }
+
+        /** Ouvre le partage Android (Messages, WhatsApp, mail…) pour un fichier écrit par l'appli. */
+        @JavascriptInterface public String partager(String uri, String type, String titre) {
+            try {
+                Intent i = new Intent(Intent.ACTION_SEND);
+                i.setType(type == null || type.isEmpty() ? "application/pdf" : type);
+                i.putExtra(Intent.EXTRA_STREAM, Uri.parse(uri));
+                if (titre != null && !titre.isEmpty()) i.putExtra(Intent.EXTRA_SUBJECT, titre);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> { try { startActivity(Intent.createChooser(i, "Envoyer le rapport")); } catch (Exception ignored) {} });
+                return "ok";
+            } catch (Exception e) { return "erreur : " + e.getMessage(); }
+        }
+
+        /** Ouvre un fichier (ex. le PDF du rapport) avec l'appli du téléphone prévue pour. */
+        @JavascriptInterface public String ouvrirUri(String uri, String type) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(Uri.parse(uri), type == null || type.isEmpty() ? "application/pdf" : type);
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                runOnUiThread(() -> { try { startActivity(i); } catch (Exception ignored) {} });
+                return "ok";
+            } catch (Exception e) { return "erreur : " + e.getMessage(); }
+        }
+
         /** Enregistre un fichier texte dans « Téléchargements » (servira pour l'export TS11). */
         @JavascriptInterface public String enregistrer(String nom, String contenu, String type) {
             byte[] octets = contenu.getBytes(StandardCharsets.UTF_8);
@@ -370,7 +461,14 @@ public class MainActivity extends Activity {
         }
         if (code == CHOIX_FICHIER && rappelFichier != null) {
             Uri[] r = null;
-            if (res == RESULT_OK && data != null && data.getData() != null) r = new Uri[]{ data.getData() };
+            if (res == RESULT_OK && data != null && data.getClipData() != null && data.getClipData().getItemCount() > 0) {
+                int n = data.getClipData().getItemCount(); r = new Uri[n];
+                for (int k = 0; k < n; k++) r[k] = data.getClipData().getItemAt(k).getUri();
+            } else if (res == RESULT_OK && data != null && data.getData() != null) r = new Uri[]{ data.getData() };
+            // Rien de choisi dans la galerie mais « OK » : la photo vient de l'appareil photo
+            if (r == null && res == RESULT_OK && photoCamera != null) { r = new Uri[]{ photoCamera }; photoPrise = photoCamera.toString(); }
+            else if (photoCamera != null) { try { getContentResolver().delete(photoCamera, null, null); } catch (Exception ignored) {} }
+            photoCamera = null; photoDossier = null; photoNom = null;
             rappelFichier.onReceiveValue(r);
             rappelFichier = null;
             return;
