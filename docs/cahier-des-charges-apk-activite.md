@@ -143,7 +143,12 @@ Première règle : l'historique existant (dont la journée du 30/08/2025 et tout
 - Fusion de deux sauvegardes : rien n'est jamais écrasé, le descriptif liste ce qui a été ajouté. Même comportement que dans ses autres applis.
 - Sauvegarde automatique locale quotidienne, les 7 dernières gardées.
 
-**Données COROS.** COROS n'offre pas d'accès direct pour une appli personnelle. Prévoir l'import de fichiers d'activité (.fit, et .gpx/.tcx si simple) exportés depuis l'appli COROS, puis partagés vers l'APK (« Ouvrir avec » / Partager). Une sortie COROS importée peut servir de fantôme de course, et ses tours de fantôme de pompes.
+**Données COROS.** Deux voies, complémentaires :
+
+- **Fichiers** (.fit, et .gpx/.tcx si simple) exportés depuis l'appli COROS, puis partagés vers l'APK (« Ouvrir avec » / Partager). Une sortie COROS importée peut servir de fantôme de course.
+- **⌚ COROS en direct (décision du 09/12/2026, essai 62).** L'APK se connecte au compte COROS par la connexion officielle de COROS (serveur MCP `mcp.coros.com`, OAuth 2.0 en libre-service, sans dossier à déposer). Elle lit les nuits (sommeil : durée, note, profond/léger/paradoxal, réveils, siestes) et les séances de muscu (exercice, répétitions, durée, repos, charge, cardio de chaque série). Une séance de muscu COROS s'importe dans l'Historique et sert de 👻 fantôme ; les exercices manquants sont créés (nom traduit en français, sinon nom COROS gardé). Les durées sont gardées telles quelles : une longue série n'est pas une erreur (il fait autre chose avant de reprendre). Pistes ensuite : VFC de la nuit, état de récupération, charge, FC de repos, records ; envoi d'une séance vélo ou course vers la montre (COROS ne permet pas encore d'envoyer de la muscu).
+
+**Sources séparées et comparées (décision du 09/12/2026).** Chaque donnée garde son origine : 📱 APK (téléphone + H10), ⌚ COROS, ⌚ Amazfit (montre qui arrive vers le 14/12/2026, sans doute par son appli Zepp et Santé Connect, à vérifier). Rien n'est mélangé ni écrasé. Quand deux appareils ont enregistré la même chose au même moment, les deux sont reliés et comparés côte à côte dans un tableau façon Excel (avec l'écart). Pour chaque type de donnée, Frédéric choisit la source de référence pour les Bilans ; les autres restent visibles. Un rapport 📋 « Comparaison des montres » donnera les écarts moyens par appareil.
 
 **Rapports copiables.** Chaque rapport (séance, Bilans, calibration, tests H10) a trois boutons : 📋 Copier le résumé (court, pour coller à Claude), 📋 Copier tout, 💾 Fichier. Texte brut lisible, en français, avec dates et heures de La Réunion.
 
@@ -157,6 +162,7 @@ L'appli fonctionne à 100 % sans internet pour tout l'usage quotidien.
 | Fond de carte de course | Optionnel ; le tracé et les chiffres marchent sans carte |
 | Sauvegarde vers Drive | Part dès que le réseau revient |
 | Fichier COROS | Récupéré avec réseau, importé hors ligne |
+| ⌚ COROS en direct | Seulement si l'interrupteur 🌐 Internet est allumé ; ce qui a été lu reste gardé hors ligne |
 
 **Atelier APK existant (à réutiliser).**
 
@@ -164,7 +170,7 @@ L'appli fonctionne à 100 % sans internet pour tout l'usage quotidien.
 - `.github/workflows/apk.yml` fabrique et signe l'APK, puis la publie dans les Releases GitHub. Clé : `signature/mes-applis.keystore`, mot de passe dans le secret `CLE_MOT_DE_PASSE`. Exemple livré : Compteur de squats.
 - Ajouter une cible « Journal d'activité » (appId propre, ex. `fr.mesapplis.activite`) sans casser la fabrication des squats.
 
-**Choix technique libre, avec deux contraintes.** Tu peux garder la coquille WebView + services natifs (GPS, H10, voix) reliés par le pont, ou passer en natif (Kotlin). Choisis ce qui rend le GPS et la H10 les plus fiables écran éteint ; explique ton choix en 5 lignes avant de te lancer. Permissions minimales : localisation (dont arrière-plan pendant une séance), Bluetooth, notifications, service de premier plan, vibration ; pas d'accès internet en dehors du partage de fichiers.
+**Choix technique libre, avec deux contraintes.** Tu peux garder la coquille WebView + services natifs (GPS, H10, voix) reliés par le pont, ou passer en natif (Kotlin). Choisis ce qui rend le GPS et la H10 les plus fiables écran éteint ; explique ton choix en 5 lignes avant de te lancer. Permissions minimales : localisation (dont arrière-plan pendant une séance), Bluetooth, notifications, service de premier plan, vibration. **Internet (décision du 09/12/2026)** : permis seulement pour ⌚ COROS en direct (et plus tard le fond de carte), derrière un **interrupteur 🌐 Internet dans ⚙️, coupé par défaut** ; coupé, rien ne sort du téléphone. Internet ne rend pas le GPS plus précis : le démarrage rapide du GPS (A-GPS) est déjà fait par Android pour toutes les applis.
 
 ## 9. Étapes, tests et critères de réussite
 
