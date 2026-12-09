@@ -294,30 +294,59 @@ function eauDuJour() { const S = Pont.santeLire(), auj = N.isoJour(Date.now()), 
 const litres = (ml, d) => (ml / 1000).toFixed(d == null ? 2 : d).replace(".", ",");
 function favsRapides() { return (Pont.santeLire().favs || []); }
 function htmlAlimAccueil() { const E = eauDuJour(), F = favsRapides().slice(0, 6);
-  let h = '<div class="blocAlim"><div class="tete"><b>💧 Eau</b><span><b>' + litres(E.bu) + '</b> / ' + litres(E.obj, 1) + ' L</span></div>' +
+  const H = rapHeure(), hl = H ? "🕐 " + H.lib + " ▾" : "🕐 Maintenant ▾";
+  let h = '<div class="blocAlim"><div class="ligne" style="margin:0 0 6px"><button class="' + (H ? "main" : "sec") + ' petit" data-do="rapHeureChoix" data-mode="avant">' + esc(hl) + '</button></div><div class="tete"><b>💧 Eau</b><span><b>' + litres(E.bu) + '</b> / ' + litres(E.obj, 1) + ' L</span></div>' +
     '<div class="rapEau">' + [100, 150, 200].map(ml => '<button class="main" data-do="eauVite" data-ml="' + ml + '">' + ml / 10 + ' cl</button>').join("") + '<button class="sec" data-do="eauAutre">+…</button></div>' +
     '<div class="tete"><b>🍽️ Mes favoris</b></div>';
   h += F.length ? '<div class="rapFav">' + F.map((f, k) => '<button class="sec" data-do="favVite" data-k="' + k + '">' + esc(f.lib) + '</button>').join("") + '</div>' : '<p class="gris">' + (Pont.santeLire().jours ? "Pas encore de favori." : "Le carnet se charge (quelques secondes)…") + '</p>';
   return h + '<div class="rapFav"><button class="sec" data-do="favAutres">Autres…</button><button class="main" data-do="alimDicter">🎙️ Dicter</button></div></div>'; }
-function rapNoter(o, lib) { const ts = Date.now(); if (!Pont.eauNoter(Object.assign({ ts, note: "Accueil du Journal" }, o))) { toast("⚠️ Pas noté : réessaie.", 2500); return; }
+/* 🕐 heure des prises (essai 67, options A et B validées le 09/12) :
+   B = « 🕐 Maintenant ▾ » au-dessus de 💧 : une heure choisie AVANT s'applique aux appuis suivants, et revient à « Maintenant » 2 min après le dernier appui ;
+   A = « 🕐 Heure » dans le bandeau APRÈS l'appui (8 s) : corrige l'heure de la prise qui vient d'être notée. */
+let RAPH = null, rapN = 0;   // { cible (ms) | null, decal (min) | null, lib, exp }
+function rapHeure() { if (RAPH && Date.now() > RAPH.exp) RAPH = null; return RAPH; }
+function rapHeureRelance() { clearTimeout(rapHeureRelance.t); if (RAPH) rapHeureRelance.t = setTimeout(() => { rapHeure(); if (!S.enr && !REPS && $("#voile").classList.contains("cache")) dessiner(); }, RAPH.exp - Date.now() + 500); }   // le bouton revient à « Maintenant » tout seul
+function rapCible(H) { return H.decal != null ? Date.now() - H.decal * 60000 : H.cible; }
+const hhmm = (ms) => { const d = new Date(ms); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+function rapTs(base) { rapN = (rapN + 1) % 1000; return Math.floor(base / 1000) * 1000 + rapN; }   // identifiant unique même pour plusieurs prises à la même heure
+function rapNoter(o, lib, tsVoulu) { const H = rapHeure(), ts = tsVoulu || (H ? rapTs(rapCible(H)) : Date.now());
+  if (!Pont.eauNoter(Object.assign({ ts, note: "Accueil du Journal" }, o))) { toast("⚠️ Pas noté : réessaie.", 2500); return; }
+  if (H && !tsVoulu) { H.exp = Date.now() + 120000; rapHeureRelance(); }
   RAP = { ts, o, lib }; rapToast(); dessiner(); }
+/* fenêtre de choix de l'heure ; mode « avant » (B) ou « apres » (A, corrige RAP) */
+function rapHeureChoix(b) { const mode = b && b.dataset.mode === "apres" ? "apres" : "avant"; if (mode === "apres") { rapFermer(); if (!RAP) return; }
+  const ch = (v, t) => '<button class="sec" data-do="rapHeureOk" data-mode="' + mode + '" data-v="' + v + '">' + t + '</button>';
+  fenetre('<div class="t">🕐 ' + (mode === "apres" ? "Heure de « " + esc(RAP.lib) + " »" : "Heure des prochaines prises") + '</div>' +
+    (mode === "avant" ? '<div class="ligne">' + ch(0, "Maintenant") + '</div>' : "") + '<div class="ligne">' + ch(15, "−15 min") + ch(30, "−30 min") + '</div><div class="ligne">' + ch(60, "−1 h") + ch(120, "−2 h") + '</div>' +
+    '<div class="ligne" style="align-items:center"><input id="rapH" type="time" value="' + hhmm(Date.now() - 1800000) + '" style="width:150px;font-size:24px;text-align:center"><button class="main" data-do="rapHeureOk" data-mode="' + mode + '" data-v="saisie">✔ Cette heure</button></div>' +
+    '<p class="aide">' + (mode === "avant" ? "S'applique aux appuis suivants ; revient à « Maintenant » 2 min après ton dernier appui." : "La prise est renotée à cette heure (même quantité).") + ' Une heure plus tard que maintenant = la veille.</p><div class="ligne"><button class="sec" data-do="fermer">Fermer</button></div>'); }
+function rapHeureOk(b) { const mode = b.dataset.mode, v = b.dataset.v; let cible = null, decal = null, lib;
+  if (v === "saisie") { const m = String($("#rapH").value || "").match(/^(\d{1,2}):(\d{2})/); if (!m) { toast("Choisis une heure.", 2000); return; }
+    const d = new Date(); d.setHours(Number(m[1]), Number(m[2]), 0, 0); if (d.getTime() > Date.now() + 60000) d.setDate(d.getDate() - 1); cible = d.getTime(); lib = (d.getDate() !== new Date().getDate() ? "hier " : "") + hhmm(cible); }
+  else { decal = Number(v); lib = decal >= 60 ? "−" + decal / 60 + " h" : "−" + decal + " min"; }
+  fermerFenetre();
+  if (mode === "avant") { RAPH = decal === 0 ? null : { cible, decal, lib, exp: Date.now() + 120000 }; rapHeureRelance(); dessiner(); toast(RAPH ? "🕐 Prochaines prises notées à " + (decal != null ? lib + " (" + hhmm(rapCible(RAPH)) + ")" : lib) + "." : "🕐 Retour à maintenant.", 2500); return; }
+  const r = RAP; if (!r) return; const ts = rapTs(cible != null ? cible : r.ts - decal * 60000);
+  if (!(A && A.eauAnnuler && A.eauAnnuler(r.ts))) { toast("Déjà rangé dans le carnet : corrige-le là-bas.", 3000); return; }
+  rapNoter(r.o, r.lib, ts); }
 function rapToast() { const r = RAP; if (!r) return; const t = $("#rapToast") || document.body.appendChild(Object.assign(document.createElement("div"), { id: "rapToast" }));
-  t.innerHTML = '<span>✔ ' + esc(r.lib) + ' noté</span>' + (r.o.type === "fav" || r.o.type === "eau" ? '<button data-do="rapQte">Quantité</button>' : "") + '<button data-do="rapAnnuler">Annuler</button>'; t.className = "vu";
-  clearTimeout(rapToast.t); rapToast.t = setTimeout(() => { t.className = ""; RAP = null; }, 5000); }
+  const pas = Math.abs(Date.now() - r.ts) > 90000;
+  t.innerHTML = '<span>✔ ' + esc(r.lib) + ' noté' + (pas ? " à " + hhmm(r.ts) : "") + '</span>' + (r.o.type === "fav" || r.o.type === "eau" ? '<button data-do="rapQte">Quantité</button>' : "") + '<button data-do="rapHeureChoix" data-mode="apres">🕐 Heure</button><button data-do="rapAnnuler">Annuler</button>'; t.className = "vu";
+  clearTimeout(rapToast.t); rapToast.t = setTimeout(() => { t.className = ""; RAP = null; }, 8000); }
 function rapFermer() { clearTimeout(rapToast.t); const t = $("#rapToast"); if (t) t.className = ""; }
 function rapAnnuler() { const r = RAP; rapFermer(); RAP = null; if (!r) return; const ok = A && A.eauAnnuler && A.eauAnnuler(r.ts);
   toast(ok ? "↩ « " + r.lib + " » annulé." : "Déjà rangé dans le carnet : corrige-le là-bas (onglet Alimentation).", 3000); dessiner(); }
 function eauVite(b) { const ml = Number(b.dataset.ml); rapNoter({ type: "eau", ml }, "Eau " + ml / 10 + " cl"); }
 function favVite(b) { const f = favsRapides()[Number(b.dataset.k)]; if (f) favNoter(f, f.q); }
-function favNoter(f, q) { rapNoter({ type: "fav", fid: f.id, nom: f.nom, q }, f.lib && q === f.q ? f.lib : f.nom + " " + String(q).replace(".", ",") + " " + (f.u === "portion" ? "portion" + (q > 1 ? "s" : "") : f.u)); }
+function favNoter(f, q, ts) { rapNoter({ type: "fav", fid: f.id, nom: f.nom, q }, f.lib && q === f.q ? f.lib : f.nom + " " + String(q).replace(".", ",") + " " + (f.u === "portion" ? "portion" + (q > 1 ? "s" : "") : f.u), ts); }
 /* « Quantité » : on annule la prise et on la refait avec la bonne quantité */
 function rapQte() { const r = RAP; rapFermer(); if (!r) return; const eau = r.o.type === "eau", u = eau ? "cl" : (favsRapides().find(f => f.id === r.o.fid) || {}).u || "", v = eau ? r.o.ml / 10 : r.o.q;
   RAP = r; fenetre('<div class="t">Quantité : ' + esc(eau ? "Eau" : r.o.nom) + '</div><div class="ligne" style="align-items:center"><input id="rapQ" type="number" inputmode="decimal" step="any" value="' + v + '" style="width:120px;font-size:24px;text-align:center"> <span style="font-size:20px">' + esc(u === "portion" ? "portion(s)" : u) + '</span></div>' +
     '<div class="ligne"><button class="main" data-do="rapQteOk">✔ Corriger</button></div><div class="ligne"><button class="sec" data-do="fermer">Laisser tel quel</button></div>'); setTimeout(() => { const i = $("#rapQ"); if (i) { i.focus(); i.select(); } }, 50); }
 function rapQteOk() { const r = RAP, v = Number(String($("#rapQ").value).replace(",", ".")); if (!r || !(v > 0)) { toast("Mets une quantité plus grande que 0.", 2000); return; } fermerFenetre();
   if (!(A && A.eauAnnuler && A.eauAnnuler(r.ts))) { toast("Déjà rangé dans le carnet : corrige-le là-bas.", 3000); return; }
-  if (r.o.type === "eau") rapNoter({ type: "eau", ml: Math.round(v * 10) }, "Eau " + String(v).replace(".", ",") + " cl");
-  else { const f = favsRapides().find(x => x.id === r.o.fid) || { id: r.o.fid, nom: r.o.nom, u: "" }; favNoter(f, v); } }
+  if (r.o.type === "eau") rapNoter({ type: "eau", ml: Math.round(v * 10) }, "Eau " + String(v).replace(".", ",") + " cl", rapTs(r.ts));
+  else { const f = favsRapides().find(x => x.id === r.o.fid) || { id: r.o.fid, nom: r.o.nom, u: "" }; favNoter(f, v, rapTs(r.ts)); } }
 function eauAutre() { RAP = null; fenetre('<div class="t">💧 Eau : autre quantité</div><div class="chips">' + [5, 25, 33, 50, 75, 100].map(v => '<button class="chip" data-do="eauAutreV" data-v="' + v + '">' + v + ' cl</button>').join("") + '</div><div class="ligne" style="align-items:center"><input id="eauQ" type="number" inputmode="decimal" placeholder="cl" style="width:120px;font-size:24px;text-align:center"> <span style="font-size:20px">cl</span></div><div class="ligne"><button class="main" data-do="eauAutreOk">✔ Noter</button></div><div class="ligne"><button class="sec" data-do="fermer">Annuler</button></div>'); }
 function eauAutreNoter(cl) { if (!(cl > 0 && cl <= 300)) { toast("Entre 1 et 300 cl.", 2000); return; } fermerFenetre(); rapNoter({ type: "eau", ml: Math.round(cl * 10) }, "Eau " + String(cl).replace(".", ",") + " cl"); }
 /* « Autres… » : tous les favoris, les plus utilisés d'abord, avec recherche */
@@ -1681,7 +1710,7 @@ const ACTIONS = {
   noteFait: (b) => { const ts = Number(b.dataset.t), n = N.notesLire(BASE).find(x => x.ts === ts); if (n) { N.noteRegler(BASE, ts, { fait: !n.fait }); sauver(); dessiner(); } },
   noteSuppr: (b) => { const ts = Number(b.dataset.t); N.noteRegler(BASE, ts, { suppr: true }); sauver(); dessiner(); toast("🗑 Note supprimée"); },
   teleBasculer: () => { try { const on = AndroidApp.telecommandeActive(); AndroidApp.telecommande(!on); toast(on ? "🎮 Télécommande arrêtée" : "🎮 Télécommande allumée : réveille la manette", 2500); setTimeout(dessiner, 600); } catch (e) { toast("Seulement dans l'APK."); } },
-  sante: () => aller("sante"), rapport: () => aller("rapport"), tensionNoter: () => { TEDIT = null; tensionNoter(); }, tensionOk, tensionEditer, tensionSuppr, douleurNoter, douleurOk, douleurFinie, tbCopier, fcOui, fcNon, fcPlusTard, sommeilNoter, sommeilOk, somQ: (b) => somPuce(b, "q"), somC: (b) => somPuce(b, "c"), alimAjouter, alimDicter, eauVite, eauAutre, eauAutreV: (b) => eauAutreNoter(Number(b.dataset.v)), eauAutreOk: () => eauAutreNoter(Number(String($("#eauQ").value).replace(",", "."))), favVite, favAutres, favListeNoter, rapAnnuler, rapQte, rapQteOk,
+  sante: () => aller("sante"), rapport: () => aller("rapport"), tensionNoter: () => { TEDIT = null; tensionNoter(); }, tensionOk, tensionEditer, tensionSuppr, douleurNoter, douleurOk, douleurFinie, tbCopier, fcOui, fcNon, fcPlusTard, sommeilNoter, sommeilOk, somQ: (b) => somPuce(b, "q"), somC: (b) => somPuce(b, "c"), alimAjouter, alimDicter, eauVite, eauAutre, eauAutreV: (b) => eauAutreNoter(Number(b.dataset.v)), eauAutreOk: () => eauAutreNoter(Number(String($("#eauQ").value).replace(",", "."))), favVite, favAutres, favListeNoter, rapAnnuler, rapQte, rapQteOk, rapHeureChoix, rapHeureOk,
   doulZone: (b) => { $("#dZone").value = b.dataset.v; document.querySelectorAll('[data-do="doulZone"]').forEach(x => x.setAttribute("aria-pressed", x === b)); },
   doulNiv: (b) => { DOUL.niv = Number(b.dataset.v); document.querySelectorAll('[data-do="doulNiv"]').forEach(x => x.setAttribute("aria-pressed", x === b)); },
   rapportNb: (b) => { RAPPORT_NB = Number(b.dataset.v) || 7; dessiner(); },
