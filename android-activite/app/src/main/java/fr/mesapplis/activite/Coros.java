@@ -63,7 +63,13 @@ final class Coros {
     }
     static String journal(Context c) { return p(c).getString("journal", ""); }
 
-    static String redirection(Context c) { return c.getPackageName() + ":/coros"; }
+    /** Port de la petite adresse locale où l'appli attend la réponse de COROS (RFC 8252, « adresse de bouclage »). */
+    static final int PORT = 47123;
+    /** Adresses de retour essayées dans l'ordre (essai 63) : COROS a refusé « <id>:/coros » à l'essai 62 (invalid_redirect_uri). */
+    static String[] candidats(Context c) {
+        return new String[] { "http://127.0.0.1:" + PORT + "/coros", "http://localhost:" + PORT + "/coros", c.getPackageName() + "://coros/retour", "https://localhost:" + PORT + "/coros" };
+    }
+    static String redirection(Context c) { return p(c).getString("redir", candidats(c)[0]); }
     static boolean estRetour(Context c, Uri u) { return u != null && c.getPackageName().equalsIgnoreCase(u.getScheme()); }
 
     static String etat(Context c) {
@@ -161,24 +167,32 @@ final class Coros {
     /** Inscription de l'appli auprès de COROS. mode = "code" (retour automatique dans l'appli) ou "appareil" (code à taper). */
     private static boolean inscrire(Context c, String mode) throws Exception {
         SharedPreferences s = p(c);
-        if (mode.equals(s.getString("mode", "")) && !s.getString("client", "").isEmpty()) return true;
+        if (mode.equals(s.getString("mode", "")) && !s.getString("client", "").isEmpty() && s.getInt("inscr", 0) >= 63) return true;
+        for (String ru : mode.equals("code") ? candidats(c) : new String[] { candidats(c)[0], candidats(c)[1] }) {
+            if (inscrireAvec(c, mode, ru)) return true;
+        }
+        return false;
+    }
+
+    private static boolean inscrireAvec(Context c, String mode, String ru) throws Exception {
+        SharedPreferences s = p(c);
         JSONObject o = new JSONObject();
         o.put("client_name", "Journal d'activité (appli de Frédéric)");
         o.put("token_endpoint_auth_method", "none");
         o.put("scope", PORTEE);
         o.put("application_type", "native");
+        o.put("redirect_uris", new JSONArray().put(ru));
         if (mode.equals("code")) {
-            o.put("redirect_uris", new JSONArray().put(redirection(c)));
             o.put("grant_types", new JSONArray().put("authorization_code").put("refresh_token"));
             o.put("response_types", new JSONArray().put("code"));
         } else {
             o.put("grant_types", new JSONArray().put(DEVICE).put("refresh_token"));
         }
         Rep r = http(c, "POST", s.getString("ep_register", ""), o.toString(), "application/json", null, null);
-        if (r.code / 100 != 2) { log(c, "Inscription « " + mode + " » refusée (HTTP " + r.code + ") : " + court(r.corps)); return false; }
+        if (r.code / 100 != 2) { log(c, "Inscription « " + mode + " » avec " + ru + " refusée (HTTP " + r.code + ") : " + court(r.corps)); return false; }
         JSONObject j = new JSONObject(r.corps);
-        s.edit().putString("client", j.optString("client_id", "")).putString("mode", mode).apply();
-        log(c, "Inscription « " + mode + " » acceptée");
+        s.edit().putString("client", j.optString("client_id", "")).putString("mode", mode).putString("redir", ru).putInt("inscr", 63).apply();
+        log(c, "Inscription « " + mode + " » acceptée avec " + ru);
         return !j.optString("client_id", "").isEmpty();
     }
 
@@ -201,6 +215,7 @@ final class Coros {
                     s.edit().putString("verif", verif).putString("etatAuth", etat).apply();
                     String url = s.getString("ep_auth", "") + "?" + form("response_type", "code", "client_id", s.getString("client", ""), "redirect_uri", redirection(c),
                             "scope", PORTEE, "state", etat, "code_challenge", defi, "code_challenge_method", "S256", "resource", s.getString("ressource", SERVEUR_DEF));
+                    if (redirection(c).startsWith("http")) ecouter(c, etat);
                     log(c, "Page de connexion COROS ouverte (retour vers " + redirection(c) + ")");
                     fin.fin(true, new JSONObject().put("etape", "navigateur").put("url", url).toString());
                     return;
@@ -242,7 +257,54 @@ final class Coros {
         if (dc.equals(s.getString("devcode", ""))) { s.edit().remove("devcode").apply(); connexionFinie(c, false, "Le code a expiré : recommence la connexion."); }
     }
 
-    /** Retour du navigateur (adresse « <id de l'appli>:/coros?code=…&state=… »). */
+    /** Petite adresse locale (http://127.0.0.1:47123) : attend la réponse de COROS après la connexion dans le navigateur, 10 min au plus. */
+    private static volatile java.net.ServerSocket ecoute = null;
+    private static void ecouter(Context c, String etat) {
+        try { if (ecoute != null) ecoute.close(); } catch (Exception ignored) {}
+        new Thread(() -> {
+            long fin = System.currentTimeMillis() + 600000;
+            try (java.net.ServerSocket ss = new java.net.ServerSocket(PORT, 4, java.net.InetAddress.getByName("127.0.0.1"))) {
+                ecoute = ss;
+                ss.setSoTimeout(15000);
+                log(c, "Attente de la réponse COROS sur le port " + PORT);
+                while (System.currentTimeMillis() < fin && etat.equals(p(c).getString("etatAuth", ""))) {
+                    java.net.Socket so;
+                    try { so = ss.accept(); } catch (java.net.SocketTimeoutException t) { continue; }
+                    try (java.net.Socket x = so) {
+                        x.setSoTimeout(10000);
+                        BufferedReader br = new BufferedReader(new InputStreamReader(x.getInputStream(), StandardCharsets.UTF_8));
+                        String ligne = br.readLine();
+                        if (ligne == null) continue;
+                        String[] m = ligne.split(" ");
+                        String chemin = m.length > 1 ? m[1] : "/";
+                        boolean bon = chemin.startsWith("/coros") && (chemin.contains("code=") || chemin.contains("error="));
+                        String pkg = c.getPackageName();
+                        String page = "<!DOCTYPE html><html lang=fr><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>COROS</title></head>"
+                                + "<body style='font-family:sans-serif;background:#fff;color:#111;padding:24px;font-size:19px'>"
+                                + (bon ? "<h2>✅ C'est bon</h2><p>La connexion COROS est reçue par Journal d'activité.</p>" : "<h2>Journal d'activité</h2><p>En attente de COROS…</p>")
+                                + "<p><a href='intent:#Intent;package=" + pkg + ";action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;end' "
+                                + "style='display:inline-block;background:#1565c0;color:#fff;padding:14px 22px;border-radius:10px;text-decoration:none'>↩ Revenir à l'appli</a></p></body></html>";
+                        byte[] b = page.getBytes(StandardCharsets.UTF_8);
+                        OutputStream o = x.getOutputStream();
+                        o.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.US_ASCII));
+                        o.write(b); o.flush();
+                        if (bon) {
+                            log(c, "Réponse COROS reçue sur l'adresse locale");
+                            retour(c, Uri.parse("http://127.0.0.1:" + PORT + chemin));
+                            try {
+                                c.startActivity(new android.content.Intent(c, MainActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT));
+                            } catch (Exception ignored) {}
+                            return;
+                        }
+                    } catch (Exception e) { log(c, "Adresse locale : " + court(e.toString())); }
+                }
+                if (etat.equals(p(c).getString("etatAuth", ""))) log(c, "Adresse locale : rien reçu de COROS en 10 min");
+            } catch (Exception e) { log(c, "Adresse locale impossible (port " + PORT + ") : " + court(e.toString())); }
+            finally { ecoute = null; }
+        }).start();
+    }
+
+    /** Retour du navigateur (adresse locale « http://127.0.0.1:47123/coros?code=… » ou « <id de l'appli>://coros/retour?code=… »). */
     static void retour(Context c, Uri u) {
         new Thread(() -> {
             SharedPreferences s = p(c);
