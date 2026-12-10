@@ -1097,6 +1097,20 @@ function parcoursProfil(pts, pas) { pas = pas || 10; const D = [], A = []; let d
   const cons = (pts.wpt || []).map(w => { let mi = Infinity, dd = 0; cumul.forEach(([p, x]) => { const e = fitDistance(p, w); if (e < mi) { mi = e; dd = x; } }); return mi < 60 ? [Math.round(Math.max(0, Math.min(total, dd - D[0]))), w.nom] : null; })
     .filter(Boolean).sort((a, b) => a[0] - b[0]);
   return { pas, alts, total: Math.round(total), fant: parcoursFantome(pts, D[0], total), cons }; }
+/* ✎ essai 70 : éditeur de panneaux — lire un panneau (« V6 », « Effort 1 minute V8 », « Récup V4 », texte libre) et le réécrire */
+function panneauLire(t) { const x = String(t || "").trim(), v = /\bV ?(\d{1,2})\b/i.exec(x), vit = v ? Math.min(10, Math.max(1, Number(v[1]))) : 0;
+  if (/^r[ée]cup/i.test(x)) return { type: "recup", v: vit, min: 1, texte: "" };
+  if (/^effort/i.test(x)) { const m = /(\d+)\s*min/i.exec(x); return { type: "effort", v: vit, min: m ? Math.max(1, Math.min(60, Number(m[1]))) : 1, texte: "" }; }
+  if (/^\s*V ?\d{1,2}\s*$/i.test(x)) return { type: "vitesse", v: vit, min: 1, texte: "" };
+  return { type: "autre", v: 0, min: 1, texte: x }; }
+function panneauTexte(o) { const v = Number(o.v) >= 1 && Number(o.v) <= 10 ? " V" + Math.round(o.v) : "", m = Math.max(1, Math.min(60, Math.round(Number(o.min) || 1)));
+  const propre = (t) => String(t || "").replace(/[|;\r\n]+/g, " ").trim().slice(0, 60);
+  if (o.type === "vitesse") return v ? v.trim() : "";
+  if (o.type === "recup") return "Récup" + v;
+  if (o.type === "effort") return "Effort " + m + " minute" + (m > 1 ? "s" : "") + v;
+  const t = propre(o.texte); return t && v && !/\bV ?\d{1,2}\b/i.test(t) ? t + v : t; }
+/* lignes [{d (m), ...panneau}] → consignes [[d, texte]] rangées, hors parcours et vides retirées */
+function panneauxVersCons(lignes, total) { return (lignes || []).map(l => [Math.round(Number(l.d)), panneauTexte(l)]).filter(c => isFinite(c[0]) && c[0] >= 0 && c[0] <= total && c[1]).sort((a, b) => a[0] - b[0]); }
 /* essai 44 : 👻 fantôme du parcours — distance (m, depuis le début du profil) et cardio toutes les 5 s de la vraie sortie, arrêts compris ; null sans heures */
 function parcoursFantome(pts, d0, total) { const T = [], X = [], F = []; let d = 0, prec = null; const avecD = pts.some(p => p.d != null && p.la == null);
   pts.forEach(p => { if (avecD) { if (p.d != null) d = Math.max(d, p.d); } else if (p.la != null && p.lo != null) { if (prec) d += fitDistance(prec, p); prec = p; } else return;
@@ -1244,7 +1258,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
-  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
+  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
