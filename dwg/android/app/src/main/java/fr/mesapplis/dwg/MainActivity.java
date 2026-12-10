@@ -22,6 +22,15 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Toast;
+import android.Manifest;
+import android.content.pm.PackageManager;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
+import java.util.ArrayList;
+import java.util.Locale;
 
 import androidx.documentfile.provider.DocumentFile;
 import androidx.webkit.WebViewAssetLoader;
@@ -42,6 +51,7 @@ public class MainActivity extends Activity {
     private static final int CHOIX_FICHIER = 41;
     private static final int CHOIX_DOSSIER = 42;
     private static final int CREER_FICHIER = 43;
+    private static final int PERM_MICRO = 44;
     private static final String HOTE = "https://appassets.androidplatform.net";
     private static final String MARQUE = "content=\"lecteur-dwg-chantier\"";
 
@@ -54,6 +64,10 @@ public class MainActivity extends Activity {
     private volatile String photoDossier = null, photoNom = null;
     private Uri photoCamera = null;            // entrée créée pour l'appareil photo
     private volatile String photoPrise = "";   // rendue à la page si la photo vient de l'appareil photo
+    // Dictée vocale (reconnaissance d'Android) et relecture à voix haute
+    private SpeechRecognizer reco = null;
+    private TextToSpeech voix = null;
+    private boolean voixPrete = false;
 
     @Override
     protected void onCreate(Bundle b) {
@@ -200,6 +214,13 @@ public class MainActivity extends Activity {
     /** Fonctions appelées depuis la page */
     class Pont {
         @JavascriptInterface public boolean estAppli() { return true; }
+
+        // Dictée vocale : la page reçoit window.dicteeEvt('pret'|'partiel'|'final'|'erreur'|'fin'|'luFin', texte)
+        @JavascriptInterface public boolean dicteeDispo() { return true; }
+        @JavascriptInterface public void dicteeDemarrer() { runOnUiThread(MainActivity.this::lancerDictee); }
+        @JavascriptInterface public void dicteeArreter() { runOnUiThread(MainActivity.this::arreterDictee); }
+        @JavascriptInterface public void parler(String t) { runOnUiThread(() -> parlerTexte(t)); }
+        @JavascriptInterface public void arreterParole() { runOnUiThread(() -> { if (voix != null) voix.stop(); }); }
 
         @JavascriptInterface public String versionApk() {
             try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; }
@@ -436,6 +457,100 @@ public class MainActivity extends Activity {
     private void repondreDossier(String nom) {
         String js = "window.dossierChoisi && window.dossierChoisi(" + org.json.JSONObject.quote(nom) + ")";
         if (web != null) web.evaluateJavascript(js, null);
+    }
+
+    /** Envoie un événement de dictée à la page : window.dicteeEvt(type, texte) */
+    private void evtDictee(String type, String texte) {
+        final String js = "window.dicteeEvt && window.dicteeEvt(" + org.json.JSONObject.quote(type) + "," + org.json.JSONObject.quote(texte == null ? "" : texte) + ")";
+        runOnUiThread(() -> { if (web != null) web.evaluateJavascript(js, null); });
+    }
+
+    private void lancerDictee() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{ Manifest.permission.RECORD_AUDIO }, PERM_MICRO); return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) { evtDictee("erreur", "indispo"); evtDictee("fin", ""); return; }
+        if (reco == null) {
+            reco = SpeechRecognizer.createSpeechRecognizer(this);
+            reco.setRecognitionListener(new RecognitionListener() {
+                @Override public void onReadyForSpeech(Bundle p) { evtDictee("pret", ""); }
+                @Override public void onBeginningOfSpeech() {}
+                @Override public void onRmsChanged(float v) {}
+                @Override public void onBufferReceived(byte[] b) {}
+                @Override public void onEndOfSpeech() {}
+                @Override public void onEvent(int t, Bundle p) {}
+                @Override public void onError(int e) {
+                    String k;
+                    switch (e) {
+                        case SpeechRecognizer.ERROR_NO_MATCH: case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: k = "no-speech"; break;
+                        case SpeechRecognizer.ERROR_NETWORK: case SpeechRecognizer.ERROR_NETWORK_TIMEOUT: case SpeechRecognizer.ERROR_SERVER: k = "network"; break;
+                        case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: k = "not-allowed"; break;
+                        case 12: case 13: k = "langue"; break; // langue non prise en charge / non téléchargée
+                        case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: case SpeechRecognizer.ERROR_CLIENT: k = "aborted"; break;
+                        default: k = "code " + e;
+                    }
+                    evtDictee("erreur", k); evtDictee("fin", "");
+                }
+                @Override public void onPartialResults(Bundle r) {
+                    ArrayList<String> l = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    if (l != null && !l.isEmpty()) evtDictee("partiel", l.get(0));
+                }
+                @Override public void onResults(Bundle r) {
+                    ArrayList<String> l = r.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                    evtDictee("final", l != null && !l.isEmpty() ? l.get(0) : ""); evtDictee("fin", "");
+                }
+            });
+        }
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "fr-FR");
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
+        // laisser parler : fin de phrase après ~2 s de silence
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+        i.putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 2000L);
+        try { reco.startListening(i); } catch (Exception e) { evtDictee("erreur", "aborted"); evtDictee("fin", ""); }
+    }
+
+    private void arreterDictee() {
+        if (reco != null) { try { reco.cancel(); } catch (Exception ignored) {} }
+    }
+
+    private void parlerTexte(String t) {
+        if (voix == null) {
+            voix = new TextToSpeech(this, st -> {
+                voixPrete = st == TextToSpeech.SUCCESS;
+                if (voixPrete) {
+                    voix.setLanguage(Locale.FRANCE);
+                    voix.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+                        @Override public void onStart(String id) {}
+                        @Override public void onDone(String id) { evtDictee("luFin", ""); }
+                        @Override public void onError(String id) { evtDictee("luFin", ""); }
+                    });
+                    voix.speak(t, TextToSpeech.QUEUE_FLUSH, null, "lu");
+                } else evtDictee("luFin", "");
+            });
+            return;
+        }
+        if (!voixPrete) { evtDictee("luFin", ""); return; }
+        voix.speak(t, TextToSpeech.QUEUE_FLUSH, null, "lu");
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (code == PERM_MICRO) {
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) lancerDictee();
+            else { evtDictee("erreur", "not-allowed"); evtDictee("fin", ""); }
+            return;
+        }
+        super.onRequestPermissionsResult(code, perms, res);
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (reco != null) { try { reco.destroy(); } catch (Exception ignored) {} reco = null; }
+        if (voix != null) { try { voix.shutdown(); } catch (Exception ignored) {} voix = null; }
+        super.onDestroy();
     }
 
     @Override

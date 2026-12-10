@@ -3,6 +3,13 @@
     <!-- Internet : seulement pour « 💬 Envoyer à Claude » (signalements). Tout le reste fonctionne sans réseau. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
+    <!-- Micro : seulement pour la dictée des notes (🎤) -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- Android 11+ : pouvoir trouver le service de reconnaissance vocale et la synthèse vocale -->
+    <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+        <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
+    </queries>
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
