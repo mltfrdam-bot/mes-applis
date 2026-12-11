@@ -20,6 +20,7 @@ import java.util.List;
  *  - chaque seconde est écrite tout de suite dans un journal sur le téléphone : appli tuée = rien de perdu, on reprend ;
  *  - les coupures de la ceinture sont notées avec leur durée.
  * Une ligne par seconde : [seconde, FC, mouvement moyen, mouvement max, impacts]. Pas de ligne = rien reçu (trou).
+ * Essai 71 : les intervalles RR (ms entre deux battements) sont gardés aussi, en paires à plat « rr »: [seconde, ms, seconde, ms…].
  * Java simple (rien d'Android) : testé hors téléphone (activite/tests/test-enregistreur.js).
  */
 final class Enregistreur {
@@ -27,6 +28,7 @@ final class Enregistreur {
     private String act;
     private final List<int[]> l = new ArrayList<>();    // secondes
     private final List<int[]> pics = new ArrayList<>(); // mouvements nets : [seconde, force, compté 0/1, seuil]
+    private final List<int[]> rrs = new ArrayList<>();  // intervalles RR : [seconde, ms]
     private final List<int[]> deco = new ArrayList<>(); // coupures de la ceinture : [seconde de début, durée]
     private int coupures = 0;                           // reprises après fermeture de l'appli
     private final File fichier;
@@ -92,6 +94,7 @@ final class Enregistreur {
                     if (type == 'L' && p.length == 5) e.ajouterLigne(new int[]{n(p[0]), n(p[1]), n(p[2]), n(p[3]), n(p[4])});
                     else if (type == 'P' && p.length == 4) e.pics.add(new int[]{n(p[0]), n(p[1]), n(p[2]), n(p[3])});
                     else if (type == 'C' && p.length == 2) e.deco.add(new int[]{n(p[0]), n(p[1])});
+                    else if (type == 'V' && p.length >= 2) { int sec = n(p[0]); for (int k = 1; k < p.length; k++) e.rrs.add(new int[]{sec, n(p[k])}); }
                     else if (type == 'R') e.coupures++;
                 } catch (NumberFormatException abimee) { /* dernière ligne coupée par la fermeture : ignorée */ }
             }
@@ -124,6 +127,18 @@ final class Enregistreur {
     synchronized String activite() { return act; }
 
     synchronized void fc(int bpm, long horloge) { fc = bpm; fcT = horloge; dejaRelie = true; }
+
+    /** Intervalles RR reçus avec une mesure de FC (valeurs impossibles, sous 200 ms ou au-dessus de 3 s, écartées). */
+    synchronized void rr(int[] ms, long horloge) {
+        if (ms == null || ms.length == 0) return;
+        int s = seconde(horloge);
+        StringBuilder b = new StringBuilder("V ").append(s);
+        int n = 0;
+        for (int x : ms) { if (x < 200 || x > 3000) continue; rrs.add(new int[]{s, x}); b.append(' ').append(x); n++; }
+        if (n > 0) ecrire(b.toString());
+    }
+
+    synchronized int nbRr() { return rrs.size(); }
 
     /**
      * La ceinture vient d'être perdue ou retrouvée. L'attente de la toute première connexion
@@ -213,6 +228,11 @@ final class Enregistreur {
         liste(sb, pics);
         sb.append(",\"deconnexions\":");
         liste(sb, deco);
+        if (!rrs.isEmpty()) {
+            sb.append(",\"rr\":[");
+            for (int i = 0; i < rrs.size(); i++) { if (i > 0) sb.append(','); sb.append(rrs.get(i)[0]).append(',').append(rrs.get(i)[1]); }
+            sb.append(']');
+        }
         sb.append(",\"fin\":").append(horloge).append(",\"source\":").append(Json.texte(source));
         if (rSeuil > 0) sb.append(",\"reglage\":{\"seuil\":").append(rSeuil).append(",\"rearme\":").append(rRearme).append(",\"ecart\":").append(rEcart).append('}');   // le réglage des impacts utilisé pendant la séance
         if (gps != null) sb.append(",\"gps\":").append(gps);

@@ -14,6 +14,23 @@ final class Trames {
         return v[1] & 0xFF;
     }
 
+    /**
+     * Intervalles RR (temps entre deux battements, en millisecondes) d'une mesure « heart rate measurement ».
+     * Drapeaux : bit 0 = FC sur 2 octets, bit 3 = énergie (2 octets), bit 4 = RR présents (unité 1/1024 s, souvent 1 à 3 par mesure).
+     * Renvoie null s'il n'y en a pas.
+     */
+    static int[] rr(byte[] v) {
+        if (v == null || v.length < 2) return null;
+        int f = v[0] & 0xFF;
+        if ((f & 0x10) == 0) return null;
+        int o = 1 + ((f & 1) != 0 ? 2 : 1) + ((f & 0x08) != 0 ? 2 : 0);
+        int n = (v.length - o) / 2;
+        if (n <= 0) return null;
+        int[] r = new int[n];
+        for (int i = 0; i < n; i++) r[i] = (int) Math.round(((v[o + 2 * i] & 0xFF) | ((v[o + 2 * i + 1] & 0xFF) << 8)) * 1000.0 / 1024);
+        return r;
+    }
+
     private static int i16(byte[] d, int o) { return (short) ((d[o] & 0xFF) | ((d[o + 1] & 0xFF) << 8)); }
 
     /**

@@ -856,6 +856,13 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         if (e != null) e.fc(bpm, maintenant);
     }
 
+    /** Intervalles RR (VFC, essai 71) : gardés dans l'enregistrement pour le calcul du seuil aérobie (DFA alpha 1). */
+    @Override
+    public void rr(int[] ms) {
+        Enregistreur e = enr;
+        if (e != null) e.rr(ms, System.currentTimeMillis());
+    }
+
     @Override
     public void trame(byte[] donnees, long t) {
         int[] v = Trames.acc(donnees);

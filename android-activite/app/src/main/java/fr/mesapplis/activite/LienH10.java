@@ -40,6 +40,7 @@ import java.util.UUID;
 final class LienH10 {
     interface Ecoute {
         void fc(int bpm);
+        void rr(int[] ms);
         void trame(byte[] donnees, long t);
         void etatChange();
         void adresseTrouvee(String adresse, String nom);
@@ -358,6 +359,8 @@ final class LienH10 {
             if (C_FC.equals(id)) {
                 int bpm = Trames.fc(v);
                 if (bpm > 0) ecoute.fc(bpm);
+                int[] rr = Trames.rr(v);
+                if (rr != null) ecoute.rr(rr);
             } else if (C_PMD_D.equals(id)) {
                 if (!accActif && accVoulu) accActif = true;
                 ecoute.trame(v, SystemClock.elapsedRealtime());

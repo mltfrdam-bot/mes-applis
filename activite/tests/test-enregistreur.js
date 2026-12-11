@@ -116,5 +116,14 @@ test("course à 165 pas par minute : avec 0,4 s (règle du tennis) un pas sur de
   const c = course("1800 1480 0 250", 200, 2), rc = java(c.lignes).rec; assert.ok(Math.abs(rc.res.pics - c.pas) <= 2, "sprint à 200 pas par minute : " + rc.res.pics + " pour " + c.pas);
   console.log("   165 pas/min pendant 5 min : " + a.pas + " pas → " + ra.res.pics + " impacts avec 0,25 s, " + rb.res.pics + " avec 0,4 s"); });
 
+test("essai 71 : intervalles RR (VFC) gardés, aussi après une fermeture de l'appli ; FC sur 2 octets et énergie gérées", () => {
+  const T0 = 1765000000000, L = ["S 2500 1800 0", "N " + T0 + " velo"], rr = (ms) => { const u = Math.round(ms * 1024 / 1000); return [u & 255, u >> 8]; };
+  for (let s = 0; s < 60; s++) { const h = T0 + s * 1000 + 300;
+    const b = s % 3 === 0 ? [0x19, 130, 0, 0x10, 0x00, ...rr(800), ...rr(810)] : s % 3 === 1 ? [0x10, 75, ...rr(790)] : [0x00, 75];   // 2 octets + énergie + 2 RR ; 1 RR ; pas de RR
+    L.push("H " + h + " " + hex(Buffer.from(b)), "T " + (h + 400)); if (s === 30) L.push("K " + (h + 450)); }
+  L.push("V"); const R = java(L).rec, paires = []; for (let i = 0; i < R.rr.length; i += 2) paires.push([R.rr[i], R.rr[i + 1]]);
+  assert.strictEqual(paires.length, 20 * 2 + 20, "60 secondes : 20 × 2 RR + 20 × 1 RR");
+  assert.deepStrictEqual(paires.slice(0, 3), [[0, 800], [0, 810], [1, 790]]); assert.ok(paires.every(p => p[1] >= 789 && p[1] <= 811)); });
+
 fs.rmSync(tmp, { recursive: true, force: true });
 console.log("\n" + n + " tests réussis.");

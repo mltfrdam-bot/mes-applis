@@ -43,6 +43,8 @@ test("Test FTP 20 min (Mon VTT, 95 % → 195 W) et 2 × 8 min (récup en ERG, 90
 test("Test FTP arrêté pendant un effort = interrompu, pas de FTP ; secondes sautées ; réglages abîmés ; W/kg", () => {
   assert.strictEqual(f.interFtp, 0); assert.strictEqual(f.interrompu, true); assert.strictEqual(f.sauteCible, 120);
   assert.deepStrictEqual([f.abimeType, f.abimePct, f.abimeEff], ["60", 100, 3600]); assert.strictEqual(Number(f.wkg), 3.1); });
+test("Essai 71 : Paliers VFC (10 min à 90 W, 100 W +20 W toutes les 3 min, stop au bouton, sans FTP)", () => {
+  assert.strictEqual(f.vfcCible, 160); assert.strictEqual(f.vfcNom, "Paliers VFC"); assert.strictEqual(f.vfcFtp, 0); assert.strictEqual(f.vfcFini, true); assert.strictEqual(f.vfcDit, 1); });
 /* essai 41 : 🧩 séances préparées (PlanSeance.java) */
 execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "PlanSeance.java"), path.join(racine, "android-activite/tests/EssaiPlanSeance.java")], { env, stdio: "inherit" });
 const rp = spawnSync("java", ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", path.join(tmp, "classes"), "fr.mesapplis.activite.EssaiPlanSeance"], { env, encoding: "utf8" });

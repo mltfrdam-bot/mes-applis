@@ -50,6 +50,13 @@ public class EssaiTestFtp {
         TestFtp x = TestFtp.lire("60|abc|-5|||||||999|x");
         mettre("abimeType", x.type); mettre("abimePct", x.pct); mettre("abimeEff", x.effS);
         mettre("wkg", v.wkgTxt().replace(',', '.'));
+        // 8. essai 71 : Paliers VFC — 10 min à 90 W, puis 100 W +20 W toutes les 3 min ; arrêt au bouton : pas de FTP
+        TestFtp q = TestFtp.lire("vfc");
+        StringBuilder qd = new StringBuilder();
+        for (t = 0; t < 600 + 3 * 180 + 10; t++) { q.seconde(t, q.watts, 88); String p = q.prendreADire(); if (p != null) qd.append(p).append(" / "); }
+        mettre("vfcCible", q.watts); mettre("vfcNom", q.nom()); q.arreter(); mettre("vfcFtp", q.ftp); mettre("vfcFini", q.fini);
+        String qq = qd.toString() + q.prendreADire();
+        mettre("vfcDit", qq.contains("phrase entière") && qq.contains("Palier 4, 160 watts") && qq.contains("partie VFC") && !qq.contains("FTP") ? 1 : 0);
         System.out.println(sb.append('}'));
     }
 }

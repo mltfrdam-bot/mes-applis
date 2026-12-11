@@ -335,6 +335,7 @@ function rapportEnregistrement(R, imp, version) { const b = bilanEnregistrement(
   T.push("Trous de plus d'une minute : " + b.trous.length + (b.trous.length ? " (" + b.trous.map(x => v1(x.duree / 60)).join(" · ") + " min)" : ""));
   T.push("Reprises après fermeture de l'appli : " + b.reprises);
   if (b.fantome) T.push("👻 Fantôme (" + b.fantome.nom + ") : " + b.fantome.texte);
+  { const V = vfcSuivi(R); if (V && V.seuils.ok) T.push("📉 Seuil aérobie (VFC) : FC " + V.seuils.fc75 + (V.seuils.w75 != null ? " · " + V.seuils.w75 + " W" : "")); }
   const resume = T.join("\n"), D = T.slice();
   if (g && g.ok) tablesGps(D, R, g); if (b.fantome) lignesFantome(D, b.fantome);
   if (b.deconnexions.length) { D.push("", "Coupures de la ceinture :"); b.deconnexions.forEach(x => D.push("- " + heureS(R.debut + x[0] * 1000) + " pendant " + dureeCourte(x[1]))); }
@@ -699,6 +700,50 @@ function rapportReps(seance, version) { const T = ["SÉANCE — " + actInfo(sean
     T.push(nom + " : " + e.res + (e.obj ? " (objectif " + e.obj + (e.total >= e.obj ? " atteint" : " : il manque " + (e.obj - e.total)) + ")" : "") + (e.reposMoy ? ", repos moyen " + gm(e.reposMoy) : "")); tableSeries(D, nom, e); });
   const resume = T.join("\n"); return { resume, tout: resume + "\n" + D.join("\n") }; }
 
+/* ===== 📉 VFC et seuil aérobie (essai 71, validé le 11/12/2026) =====
+   R.rr = paires à plat [seconde, ms, seconde, ms…] (intervalles RR de la H10).
+   DFA alpha 1 sur 2 minutes glissantes, toutes les 10 s : ~1 = facile, 0,75 = seuil aérobie, 0,5 = approche du seuil anaérobie.
+   Artefact = battement à plus de 20 % de la médiane de ses voisins (ou hors 300-2000 ms) : écarté ; fenêtre gardée seulement à 5 % d'artefacts ou moins. */
+function rrListe(R) { const a = R && R.rr, l = []; if (!Array.isArray(a)) return l; for (let i = 0; i + 1 < a.length; i += 2) if (a[i] >= 0 && a[i + 1] > 0) l.push([a[i], a[i + 1]]); return l; }
+function rrArtefacts(L) { const n = L.length, ok = new Array(n); for (let i = 0; i < n; i++) { const v = L[i][1], w = [];
+    for (let k = Math.max(0, i - 5); k <= Math.min(n - 1, i + 5); k++) if (k !== i) w.push(L[k][1]); w.sort((a, b) => a - b);
+    const m = w.length ? w[Math.floor(w.length / 2)] : v; ok[i] = v >= 300 && v <= 2000 && Math.abs(v - m) <= 0.2 * m; } return ok; }
+function dfaA1(x) { const n = x.length; if (n < 50) return null; const moy = x.reduce((a, v) => a + v, 0) / n, y = new Array(n); let c = 0; for (let i = 0; i < n; i++) { c += x[i] - moy; y[i] = c; }
+  const lx = [], ly = [];
+  for (let s = 4; s <= 16; s++) { const nb = Math.floor(n / s); if (nb < 2) continue; let f = 0; const sx = s * (s - 1) / 2, sxx = (s - 1) * s * (2 * s - 1) / 6;
+    for (let b = 0; b < nb; b++) { const o = b * s; let sy = 0, sxy = 0; for (let k = 0; k < s; k++) { sy += y[o + k]; sxy += k * y[o + k]; }
+      const p = (s * sxy - sx * sy) / (s * sxx - sx * sx), q = (sy - p * sx) / s; for (let k = 0; k < s; k++) { const r = y[o + k] - (p * k + q); f += r * r; } }
+    const F = Math.sqrt(f / (nb * s)); if (F > 0) { lx.push(Math.log(s)); ly.push(Math.log(F)); } }
+  const d = droite(lx, ly); return d ? d.pente : null; }
+function droite(X, Y) { const n = X.length; if (n < 2) return null; let sx = 0, sy = 0, sxx = 0, sxy = 0, syy = 0; for (let i = 0; i < n; i++) { sx += X[i]; sy += Y[i]; sxx += X[i] * X[i]; sxy += X[i] * Y[i]; syy += Y[i] * Y[i]; }
+  const den = n * sxx - sx * sx; if (!den) return null; const pente = (n * sxy - sx * sy) / den, dy = n * syy - sy * sy; return { pente, orig: (sy - pente * sx) / n, r: dy > 0 ? (n * sxy - sx * sy) / Math.sqrt(den * dy) : 0 }; }
+function vfcSuivi(R, pas, fen) { pas = pas || 10; fen = fen || 120; const L = rrListe(R); if (L.length < 60) return null; const ok = rrArtefacts(L), fin = L[L.length - 1][0], P = [];
+  const W = R.velo && Array.isArray(R.velo.l) ? R.velo.l : null; let a = 0, b = 0, wa = 0;
+  for (let t = fen; t <= fin + pas - 1; t += pas) { while (a < L.length && L[a][0] <= t - fen) a++; while (b < L.length && L[b][0] <= t) b++; const n = b - a; if (n < 60) continue;
+    const propres = []; for (let i = a; i < b; i++) if (ok[i]) propres.push(L[i][1]); const art = (n - propres.length) / n, a1 = dfaA1(propres); if (a1 == null) continue;
+    const pt = { s: t, a1: Math.round(a1 * 100) / 100, fc: Math.round(60000 * propres.length / propres.reduce((x, v) => x + v, 0)), art: Math.round(art * 1000) / 10, ok: art <= 0.05 };
+    if (W) { let sw = 0, nw = 0; while (wa < W.length && W[wa][0] <= t - fen) wa++; for (let i = wa; i < W.length && W[i][0] <= t; i++) if (W[i][1] >= 0) { sw += W[i][1]; nw++; } if (nw) pt.w = Math.round(sw / nw); }
+    P.push(pt); }
+  const tot = ok.length, bons = ok.filter(Boolean).length;
+  return { points: P, battements: tot, artefacts: tot ? Math.round((tot - bons) / tot * 1000) / 10 : 0, seuils: vfcSeuils(P) }; }
+/* Seuils : droite FC = f(alpha 1) (et watts = f(alpha 1)) sur les points fiables entre 0,3 et 1,2, comme dans les études sur la rampe. */
+function vfcSeuils(P) { const Q = P.filter(p => p.ok && p.a1 >= 0.3 && p.a1 <= 1.2); if (Q.length < 8) return { ok: false, raison: "pas assez de mesures fiables entre alpha 1 = 1,2 et 0,3 (" + Q.length + " sur 8 minimum)" };
+  const a1s = Q.map(p => p.a1); if (Math.max(...a1s) < 0.8 || Math.min(...a1s) > 0.7) return { ok: false, raison: "alpha 1 n'est pas passé sous 0,75 (effort resté facile ?)" };
+  const d = droite(a1s, Q.map(p => p.fc)); if (!d || d.pente >= 0) return { ok: false, raison: "FC et alpha 1 ne suivent pas la même ligne (mesures trop dispersées)" };
+  const r = { ok: true, points: Q.length, r: Math.round(Math.abs(d.r) * 100) / 100, fc75: Math.round(d.orig + d.pente * 0.75), fc50: Math.round(d.orig + d.pente * 0.5) };
+  const Qw = Q.filter(p => p.w != null); if (Qw.length >= 8) { const dw = droite(Qw.map(p => p.a1), Qw.map(p => p.w)); if (dw && dw.pente < 0) { r.w75 = Math.round(dw.orig + dw.pente * 0.75); r.w50 = Math.round(dw.orig + dw.pente * 0.5); } }
+  return r; }
+function v2(x) { return x == null ? "–" : x.toFixed(2).replace(".", ","); }
+function vfcTxt(R) { const V = vfcSuivi(R); if (!V) return []; const S = V.seuils, T = ["", "📉 VFC (DFA alpha 1) : " + nb(V.battements) + " battements, " + String(V.artefacts).replace(".", ",") + " % d'artefacts" + (V.artefacts > 5 ? " ⚠️ ceinture à mouiller ou resserrer" : "")];
+  if (S.ok) { T.push("Seuil aérobie (alpha 1 = 0,75) : FC " + S.fc75 + (S.w75 != null ? " · " + S.w75 + " W" : "") + " — approche du seuil anaérobie (0,5) : FC " + S.fc50 + (S.w50 != null ? " · " + S.w50 + " W" : ""));
+    T.push("Calcul sur " + S.points + " mesures fiables, accord FC / alpha 1 : " + String(S.r).replace(".", ",") + " (1 = parfait)"); }
+  else T.push("Seuil : pas calculé — " + S.raison + ".");
+  T.push("Heure | FC | " + (R.velo ? "Watts | " : "") + "alpha 1 | artefacts");
+  V.points.filter(p => p.s % 60 === 0).forEach(p => T.push(heure(R.debut + p.s * 1000) + " | " + p.fc + " | " + (R.velo ? (p.w != null ? p.w : "–") + " | " : "") + v2(p.a1) + " | " + String(p.art).replace(".", ",") + " %" + (p.ok ? "" : " ⚠️")));
+  return T; }
+function rrTexte(R) { const L = rrListe(R); if (!L.length) return ""; const T = ["RR BRUTS — " + actInfo(R.act).nom + " — " + dateHeure(R.debut) + " — " + L.length + " battements", "seconde : intervalles en ms"]; let s = -1, cur = null;
+  L.forEach(x => { if (x[0] !== s) { if (cur) T.push(cur.join(" ")); s = x[0]; cur = [s + ":"]; } cur.push(x[1]); }); if (cur) T.push(cur.join(" ")); return T.join("\n"); }
+
 /* ===== 📋 Détail d'une séance, à coller dans la conversation (validé le 13/11/2026) =====
    Enregistrement H10 : minute par minute (cardio moyen/max, impacts, mouvement) et heure exacte de chaque trou.
    Pompes et exercices : série par série. Autres séances : chaque note avec son heure. */
@@ -716,6 +761,7 @@ function detailH10(T, R, imp) { const L = R.l || [], b = bilanEnregistrement(R),
     if (R.coupures) T.push("Reprises après fermeture de l'appli : " + R.coupures); }
   if (G) tablesGps(T, R, g);
   const fb = fantBilan(R); if (fb) lignesFantome(T, fb);
+  vfcTxt(R).forEach(x => T.push(x));
   T.push("", "Minute | " + (G ? "Distance (m) | Allure | " : "") + "FC moy | FC max | Impacts | Mouvement moy (g) | Force max (g) | Secondes");
   const parMin = new Map(); L.forEach(x => { const k = Math.floor(x[0] / 60); if (!parMin.has(k)) parMin.set(k, []); parMin.get(k).push(x); });
   if (G) for (let k = 0; k * 60 < G.duree; k++) if (!parMin.has(k)) parMin.set(k, []);
@@ -1259,7 +1305,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
-  detailLigne, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
+  detailLigne, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
   gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursDplus, vttCodeTxt,

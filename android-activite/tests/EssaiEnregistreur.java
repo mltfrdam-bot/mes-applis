@@ -27,7 +27,7 @@ public class EssaiEnregistreur {
                 switch (p[0]) {
                     case "S": { String[] q = p[3].split(" "); if (q.length > 1) suivi.regler(Integer.parseInt(p[1]), Integer.parseInt(p[2]), q[0].equals("1"), Integer.parseInt(q[1])); else suivi.regler(Integer.parseInt(p[1]), Integer.parseInt(p[2]), q[0].equals("1")); break; }   // S seuil réarmement bip [temps minimum en ms]
                     case "N": e = Enregistreur.nouveau(journal, Long.parseLong(p[1]), ligne.substring(ligne.indexOf(' ', 2) + 1)); if (fichierBrut != null) brut = Brut.ouvrir(fichierBrut, e.debut); break;
-                    case "H": e.fc(Trames.fc(hex(p[2])), Long.parseLong(p[1])); break;
+                    case "H": e.fc(Trames.fc(hex(p[2])), Long.parseLong(p[1])); { int[] rr = Trames.rr(hex(p[2])); if (rr != null) e.rr(rr, Long.parseLong(p[1])); } break;
                     case "F": {
                         long horloge = Long.parseLong(p[1]), t = Long.parseLong(p[2]);
                         int[] v = Trames.acc(hex(p[3]));

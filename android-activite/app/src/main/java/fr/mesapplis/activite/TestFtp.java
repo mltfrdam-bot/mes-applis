@@ -41,6 +41,7 @@ final class TestFtp {
             case "20": return "20|600|90|0|0|0|1200|0|5|95|62";
             case "2x8": return "2x8|600|90|0|0|0|480|600|5|90|62";
             case "60": return "60|600|90|0|0|0|3600|0|5|100|62";
+            case "vfc": return "vfc|600|90|100|20|180|0|0|0|75|62";
             default: return "rampe|300|80|100|20|60|0|0|0|75|62";
         }
     }
@@ -52,7 +53,7 @@ final class TestFtp {
     static TestFtp lire(String texte) {
         String[] x = (texte == null ? "" : texte).split("\\|", -1);
         String t = x.length > 0 ? x[0].trim() : "rampe";
-        if (!t.equals("douce") && !t.equals("20") && !t.equals("2x8") && !t.equals("60")) t = "rampe";
+        if (!t.equals("douce") && !t.equals("20") && !t.equals("2x8") && !t.equals("60") && !t.equals("vfc")) t = "rampe";
         String[] d = defaut(t).split("\\|", -1);
         double[] v = new double[11];
         double[][] lim = {{0, 0}, {0, 3600}, {20, 400}, {20, 600}, {5, 100}, {15, 600}, {60, 7200}, {0, 3600}, {-5, 20}, {50, 110}, {25, 200}};
@@ -72,7 +73,10 @@ final class TestFtp {
         phases.add(new int[]{CALME, -1});
     }
 
-    boolean estRampe() { return type.equals("rampe") || type.equals("douce"); }
+    boolean estRampe() { return type.equals("rampe") || type.equals("douce") || estVfc(); }
+
+    /** Paliers VFC (essai 71) : rampe lente pour trouver le seuil aérobie avec la ceinture, sans FTP et sans aller à fond. */
+    boolean estVfc() { return type.equals("vfc"); }
 
     String nom() {
         switch (type) {
@@ -80,6 +84,7 @@ final class TestFtp {
             case "20": return "Test de 20 minutes";
             case "2x8": return "Test 2 × 8 minutes";
             case "60": return "Test d'une heure";
+            case "vfc": return "Paliers VFC";
             default: return "Rampe classique";
         }
     }
@@ -102,7 +107,8 @@ final class TestFtp {
             case ECHAUF: mode = MODE_ERG; watts = echW;
                 dire(nom() + ". Échauffement, " + min(duree()) + " à " + echW + " watts. Pédale tranquille."); break;
             case PALIERS: num = 1; mode = MODE_ERG; watts = palierCible();
-                dire("C'est parti ! Premier palier, " + watts + " watts. Ensuite plus " + palW + " watts " + (palS == 60 ? "chaque minute" : "toutes les " + min(palS)) + ". Reste assis, cadence régulière, et va jusqu'au bout."); break;
+                dire("C'est parti ! Premier palier, " + watts + " watts. Ensuite plus " + palW + " watts " + (palS == 60 ? "chaque minute" : "toutes les " + min(palS)) + ". Reste assis, cadence régulière, "
+                        + (estVfc() ? "et touche stop quand tu ne peux plus dire une phrase entière. Pas besoin d'aller à fond." : "et va jusqu'au bout.")); break;
             case EFFORT: num++; mode = MODE_VTT; effSomme = 0; effN = 0;
                 dire((type.equals("2x8") ? (num == 1 ? "Premier effort" : "Deuxième effort") : "Effort") + " de " + min(duree()) + " à fond. Côte à " + penteTxt() + " pour cent. Choisis ton pignon pour tenir 80 à 90 tours, et pars régulier, pas trop vite."); break;
             case RECUP: mode = MODE_ERG; watts = echW;
@@ -115,6 +121,10 @@ final class TestFtp {
 
     private void finir() {
         fini = true;
+        if (estVfc()) {
+            dire("Test terminé. Retour au calme, 5 à 10 minutes tout doux. Ton seuil sera dans le détail de la séance, partie VFC.");
+            return;
+        }
         if (estRampe()) {
             base = meilleureMinute > 0 ? meilleureMinute : moyenne(rampe, 0, rampe.size());
         } else {
