@@ -1208,6 +1208,50 @@ function panneauTexte(o) { const v = Number(o.v) >= 1 && Number(o.v) <= 10 ? " V
   const t = propre(o.texte); return t && v && !/\bV ?\d{1,2}\b/i.test(t) ? t + v : t; }
 /* lignes [{d (m), ...panneau}] → consignes [[d, texte]] rangées, hors parcours et vides retirées */
 function panneauxVersCons(lignes, total) { return (lignes || []).map(l => [Math.round(Number(l.d)), panneauTexte(l)]).filter(c => isFinite(c[0]) && c[0] >= 0 && c[0] <= total && c[1]).sort((a, b) => a[0] - b[0]); }
+/* 📥 essai 75 : programmes collés depuis le tableau (Sheets / Excel) — une ligne = une étape ; case vide = ignorée.
+   Colonnes reconnues par leur titre (ordre libre) : Séance, Sport, Étape, Durée, Distance, V, Watts, Pente, Exercice, Séries × rép., Charge, Repos, Consigne, Répéter.
+   Ligne avec Exercice → muscu ; sinon ligne avec Durée → home-trainer ; sinon ignorée (dite dans le compte rendu). */
+const progNorm = (t) => String(t == null ? "" : t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+const PROG_COLS = [["seance", /^seance|^nom/], ["sport", /^sport|^type/], ["etape", /^etape|^bloc/], ["duree", /^duree|^temps/], ["distance", /^dist/], ["v", /^v$|^vitesse|^v (vtt|velo)/], ["watts", /^watt|^w$|^puissance/],
+  ["pente", /^pente|^cote/], ["exercice", /^exerc/], ["series", /^serie/], ["charge", /^charge|^poids/], ["repos", /^repos/], ["consigne", /^consigne|^note|^conseil|^attention/], ["repeter", /^repet|^x$|^fois/]];
+/* « 10 min », « 30 s », « 1:30 », « 1 min 30 », « 90 » (nombre seul : en minutes si parMin, sinon en secondes) → secondes */
+function progDuree(t, parMin) { const x = progNorm(t).replace(",", "."); if (!x) return 0; let m;
+  if ((m = /^(\d+):(\d{1,2})(?::(\d{1,2}))?$/.exec(x))) return m[3] != null ? (+m[1]) * 3600 + (+m[2]) * 60 + (+m[3]) : (+m[1]) * 60 + (+m[2]);
+  let s = 0, vu = false; const re = /(\d+(?:\.\d+)?)\s*(h|min|mn|m(?!e)|s|sec)?/g; while ((m = re.exec(x))) { if (!m[1]) continue; const v = +m[1], u = m[2] || "";
+    if (u === "h") s += v * 3600; else if (/^m/.test(u)) s += v * 60; else if (/^s/.test(u)) s += v; else s += vu ? v : v * (parMin ? 60 : 1); vu = true; }
+  return Math.round(s); }
+const progNombre = (t) => { const m = /-?\d+(?:[.,]\d+)?/.exec(String(t || "")); return m ? Number(m[0].replace(",", ".")) : NaN; };
+function progDureeDite(s) { const m = Math.floor(s / 60), r = s % 60; return m === 0 ? r + " secondes" : m + (m > 1 ? " minutes" : " minute") + (r ? " " + r : ""); }
+function programmesLire(texte) { const lignes = String(texte || "").split(/\r?\n/).filter(l => l.trim()), notes = [], R = { ht: [], muscu: [], notes, lignes: 0 };
+  if (!lignes.length) { notes.push("Rien à importer : colle le tableau (avec sa ligne de titres)."); return R; }
+  const sep = lignes.some(l => l.includes("\t")) ? "\t" : lignes[0].includes(";") ? ";" : ",";
+  const hi = lignes.findIndex(l => l.split(sep).some(c => /^seance/.test(progNorm(c)))); if (hi < 0) { notes.push("Ligne de titres introuvable : il faut au moins une colonne « Séance »."); return R; }
+  const tit = lignes[hi].split(sep).map(progNorm), col = {}; PROG_COLS.forEach(([k, re]) => { const i = tit.findIndex(t => re.test(t)); if (i >= 0) col[k] = i; });
+  const ordre = [], parNom = {}, get = (c, k) => col[k] == null ? "" : String(c[col[k]] == null ? "" : c[col[k]]).trim();
+  let precRep = null, groupe = null;
+  lignes.slice(hi + 1).forEach((l, n) => { const c = l.split(sep), nom = get(c, "seance").slice(0, 60); if (!nom) return; R.lignes++;
+    if (!parNom[nom]) { parNom[nom] = { nom, ht: [], muscu: [], groupes: [] }; ordre.push(nom); } const S = parNom[nom], sport = progNorm(get(c, "sport"));
+    const ex = get(c, "exercice"), du = progDuree(get(c, "duree"), true), rep = Math.round(progNombre(get(c, "repeter")));
+    if (/test/.test(sport) && !ex && !du) { notes.push("« " + nom + " » : test à lancer depuis l'appli (📏 Test FTP ou 🩺 Test VFC) — voir sa consigne."); return; }
+    if (ex) { const sr = progNorm(get(c, "series")), m = /(\d+)\s*[x×*]\s*(\d+|max)\s*(s\b|sec|secondes?)?/.exec(sr), alt = /par (jambe|bras|cote)|\/ ?(jambe|bras|cote)|chaque (jambe|bras|cote)/.test(sr), k = alt ? 2 : 1;
+      const series = m ? Number(m[1]) : (Number(progNombre(sr)) || 3), reps = m && m[2] !== "max" ? Number(m[2]) : 0, sec = !!(m && m[3]), ch = progNombre(get(c, "charge")), rp = progDuree(get(c, "repos"), false);
+      S.muscu.push({ nom: ex.slice(0, 40), series: Math.min(20, series * k), obj: reps ? series * reps * k : 0, charge: isFinite(ch) ? ch : 0, repos: rp || 60, comptage: sec ? "duree" : /^pompes/i.test(ex) ? "toucher" : "total", chargeType: "kg", cote: alt ? "alterne" : "deux", icone: "🏋️",
+        conseils: get(c, "consigne").split(/\s*[\/;•]\s*/).filter(Boolean).join("\n") }); return; }
+    if (!du) { notes.push("« " + nom + " » ligne " + (hi + n + 2) + (get(c, "distance") ? " : distance pas encore prise en compte, mets une durée." : " : ni durée ni exercice, ignorée.")); return; }
+    const et = get(c, "etape"), vv = Math.round(progNombre(get(c, "v"))), w = Math.round(progNombre(get(c, "watts"))), pe = progNombre(get(c, "pente")), cs = get(c, "consigne"), rc = /^r[ée]cup(\s|$)/i.test(et), ef = /^effort|^sprint/i.test(et);
+    const e = { k: "b", d: Math.max(5, Math.min(14400, du)) };
+    if (vv >= 1 && vv <= 10) { e.m = "vtt"; e.v = isFinite(pe) ? pe : 0; e.p = (rc ? "Récup " : ef ? "Effort " : "") + "V" + vv; }
+    else if (isFinite(w) && w > 0) { e.m = "erg"; e.v = w; if (rc) e.p = "Récup"; }
+    else if (isFinite(pe)) { e.m = "pente"; e.v = pe; if (rc) e.p = "Récup"; }
+    else { e.m = "libre"; e.v = 0; if (rc) e.p = "Récup"; }
+    e.a = ((et ? et + " : " : "") + progDureeDite(e.d) + (vv >= 1 && vv <= 10 ? " en vitesse " + vv + (isFinite(pe) && pe ? ", côte " + String(pe).replace(".", ",") + " pour cent" : "") : e.m === "erg" ? " à " + w + " watts" : e.m === "pente" ? ", pente " + String(pe).replace(".", ",") + " pour cent" : ", libre") + "." + (cs ? " " + cs + (/[.!?]$/.test(cs) ? "" : ".") : "")).replace(/[|\n]/g, " ");
+    if (rep >= 2) { if (!(groupe && precRep === rep && groupe.S === S)) { groupe = { S, n: Math.min(30, rep), etapes: [] }; S.groupes.push(groupe); S.ht.push(groupe); } groupe.etapes.push(e); precRep = rep; }
+    else { S.ht.push(e); groupe = null; precRep = null; } });
+  ordre.forEach(nom => { const S = parNom[nom], mix = S.ht.length && S.muscu.length, etapes = [];
+    S.ht.forEach(x => { if (x.etapes) for (let r = 0; r < x.n; r++) x.etapes.forEach(e => etapes.push(Object.assign({}, e))); else etapes.push(x); });
+    if (etapes.length) R.ht.push({ nom: mix ? nom + " — vélo" : nom, etapes });
+    if (S.muscu.length) R.muscu.push({ nom: mix ? nom + " — muscu" : nom, exos: S.muscu }); });
+  return R; }
 /* essai 44 : 👻 fantôme du parcours — distance (m, depuis le début du profil) et cardio toutes les 5 s de la vraie sortie, arrêts compris ; null sans heures */
 function parcoursFantome(pts, d0, total) { const T = [], X = [], F = []; let d = 0, prec = null; const avecD = pts.some(p => p.d != null && p.la == null);
   pts.forEach(p => { if (avecD) { if (p.d != null) d = Math.max(d, p.d); } else if (p.la != null && p.lo != null) { if (prec) d += fitDistance(prec, p); prec = p; } else return;
@@ -1355,7 +1399,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
-  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
+  DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, programmesLire, progDuree, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, VFC_TYPES, VFC_DELAIS, vfcRepos, vfcFinSeance, vfcTests, vfcFeu, vfcTestNoter, vfcTestTxt, vfcTestsTableTxt, echauffementInclure, echauffementRetirer, echaufInclusTxt, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,

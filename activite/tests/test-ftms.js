@@ -58,6 +58,8 @@ test("Séance préparée : annonces (texte de la page, sinon automatique, 10 sec
 test("Séance préparée : ⏭ bloc suivant, ⏹ arrêt (repasse en libre), durées dites", () => {
   assert.strictEqual(p.suivV, 200); assert.strictEqual(p.suivReste, 1200); assert.strictEqual(p.stopFini, true); assert.strictEqual(p.stopMode, 0); assert.ok(p.stopDit.startsWith("Séance préparée arrêtée"));
   assert.deepStrictEqual([p.d1, p.d2], ["1 minute 30", "45 secondes"]); });
+test("Séance préparée (essai 75) : panneau du bloc donné une fois à l'entrée (V6, Effort V8, Récup V4), rien pour un bloc sans panneau", () => {
+  assert.strictEqual(p.panneaux, "0:V6;9:Effort 1 minute V8;19:Récup V4;"); });
 /* essai 42 : 🗺️ parcours GPX/FIT (ParcoursHt.java), inertie (Braquets), journal des changements (Velo) */
 execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "ParcoursHt.java"), path.join(src, "VeloVirtuel.java"), path.join(src, "Braquets.java"), path.join(src, "Velo.java"), path.join(src, "Ftms.java"), path.join(racine, "android-activite/tests/EssaiParcoursHt.java")], { env, stdio: "inherit" });
 const rr = spawnSync("java", ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", path.join(tmp, "classes"), "fr.mesapplis.activite.EssaiParcoursHt", tmp], { env, encoding: "utf8" });

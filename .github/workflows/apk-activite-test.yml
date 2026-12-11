@@ -41,6 +41,8 @@ jobs:
         run: node activite/tests/test-muscu-seances.js
       - name: Tester l'éditeur de panneaux
         run: node activite/tests/test-panneaux.js
+      - name: Tester l'import du tableau de programmes
+        run: node activite/tests/test-programmes.js
       - name: Tests VFC (seuil aérobie, DFA alpha 1)
         run: node activite/tests/test-vfc.js
       - uses: gradle/actions/setup-gradle@v4

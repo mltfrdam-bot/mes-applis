@@ -18,6 +18,10 @@ public class EssaiPlanSeance {
         q.seconde(0, 150); q.seconde(5, 150); q.suivant(); sb.append("\"suivV\":").append(q.valeur).append(',');
         sb.append("\"suivReste\":").append(q.etatJson().replaceAll(".*\"restTotal\":(\\d+).*", "$1")).append(',');
         q.prendreADire(); q.arreter(); sb.append("\"stopFini\":").append(q.fini).append(",\"stopMode\":").append(q.mode).append(",\"stopDit\":\"").append(q.prendreADire()).append("\",");
+        // essai 75 : panneau du bloc, donné une seule fois à l'entrée
+        PlanSeance r = PlanSeance.lire("R\n10|4|0|Échauffement.|V6\n10|4|1|Effort.|Effort 1 minute V8\n10|4|0||Récup V4\n10|0|0|");
+        StringBuilder pn = new StringBuilder(); for (int t = 0; t < 40; t++) { r.seconde(t, 100); String x = r.prendrePanneau(); if (x != null) pn.append(t).append(':').append(x).append(';'); }
+        sb.append("\"panneaux\":\"").append(pn).append("\",");
         // durée des annonces
         sb.append("\"d1\":\"").append(PlanSeance.duree(90)).append("\",\"d2\":\"").append(PlanSeance.duree(45)).append("\"");
         System.out.println(sb.append('}'));

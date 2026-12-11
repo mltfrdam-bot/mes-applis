@@ -1199,6 +1199,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         consigne(m, p.valeur, false);
         String s = p.prendreADire();
         if (s != null) parler(s);
+        // essai 75 : panneau du bloc (« V8 » → vitesse VTT selon 🚦 auto / rappel ; « Récup … » → mesure de récupération cardiaque)
+        String pn = p.prendrePanneau(); ParcoursHt.Consigne c = null; long now = System.currentTimeMillis();
+        if (pn != null) { c = new ParcoursHt.Consigne(); c.texte = pn; panneauSeconde(c, now); }
+        if (route == null) recupSeconde(c, now);
     }
 
     // ---------- 🚲 Mon VTT (essai 37) ----------
