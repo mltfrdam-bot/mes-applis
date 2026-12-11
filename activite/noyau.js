@@ -168,7 +168,7 @@ const paires = (courses) => [].concat(...courses.map(c => (c.notes || []).map(n 
 function seriesDe(tl) { const l = []; let c = null; (tl || []).forEach((t, i) => { if (!c || t - tl[i - 1] > 5) { c = []; l.push(c); } c.push(t); }); return l.map(x => x.length); }
 function detailNote(n) { return heure(n.t) + " — " + libelle(n) + (n.fc ? " ❤️" + n.fc : ""); }
 function ligneH10(c, n) { const R = n.h10rec, r = R.res || {}, tr = trousH10(R), total = tr.reduce((a, x) => a + x.duree, 0), g = gpsBilan(R), avecH10 = (R.l || []).length > 0 && !R.importe;
-  const V = R.velo, res = V ? veloResume(V) : g ? (g.ok ? [kmTxt(g.dist), g.allure] : ["GPS : aucune position"]) : ["H10", pl(r.pics || 0, "impact")]; if (r.fcMoy) res.push("❤️ " + r.fcMoy + " / " + r.fcMax); if (g && avecH10) res.push(pl(r.pics || 0, "impact")); if (R.importe) res.push("⌚ " + R.importe.montre); { const c = chargeR(R); if (c != null) res.push("📈 " + chargeEntTxt(c)); }
+  const V = R.velo, res = V ? veloResume(V) : g ? (g.ok ? [kmTxt(g.dist), g.allure] : ["GPS : aucune position"]) : ["H10", pl(r.pics || 0, "impact")]; if (r.fcMoy) res.push("❤️ " + r.fcMoy + " / " + r.fcMax); if (g && avecH10) res.push(pl(r.pics || 0, "impact")); if (R.importe) res.push("⌚ " + R.importe.montre); if (R.echaufInclus) res.push("🔥 échauffement compté"); { const c = chargeR(R); if (c != null) res.push("📈 " + chargeEntTxt(c)); }
   const alerte = tr.length ? "⚠️ " + pl(tr.length, "trou") + " (" + Math.round(total / 60) + " min)" : (R.coupe ? "⚠️ enregistrement coupé" : "");
   const det = [detailNote(n)]; tr.forEach(x => det.push("⚠️ trou de " + v1(x.duree / 60) + " min à " + heure((R.debut || n.t) + x.a * 1000)));
   (R.deconnexions || []).forEach(x => det.push("ceinture perdue " + dureeCourte(x[1]) + " à " + heure((R.debut || n.t) + x[0] * 1000)));
@@ -181,13 +181,26 @@ function ligneH10(c, n) { const R = n.h10rec, r = R.res || {}, tr = trousH10(R),
 const sasDirect = (base, act) => lireListe(base.reglages["sas-direct"]).includes(act);
 function sasDirectRegler(base, act, oui) { const l = lireListe(base.reglages["sas-direct"]).filter(x => x !== act); if (oui) l.push(act); base.reglages["sas-direct"] = JSON.stringify(l); }
 function echauffementNoter(base, e) { if (!e || !(e.fin > e.debut) || e.fin - e.debut < 20000) return null;
-  const x = { act: String(e.act || ""), debut: Math.round(e.debut), fin: Math.round(e.fin), fc: (e.fc || []).filter(v => v > 0).slice(-360).map(Math.round), impacts: Math.max(0, Math.round(e.impacts || 0)) };
+  const x = { act: String(e.act || ""), debut: Math.round(e.debut), fin: Math.round(e.fin), fc: (e.fc || []).filter(v => v > 0).slice(-1440).map(Math.round), impacts: Math.max(0, Math.round(e.impacts || 0)) };
   const l = lireListe(base.reglages["echauffements"]); l.push(x); base.reglages["echauffements"] = JSON.stringify(l.slice(-400)); return x; }
-function echauffementPour(liste, R) { if (!R || !R.debut) return null; const l = Array.isArray(liste) ? liste : []; let m = null;
+function echauffementPour(liste, R) { if (!R || !R.debut || R.echaufInclus) return null; const l = Array.isArray(liste) ? liste : []; let m = null;
   l.forEach(e => { const ec = R.debut - e.fin; if (ec >= -5000 && ec <= 15 * 60000 && (!m || e.fin > m.fin)) m = e; }); return m; }
 function echauffementTxt(e) { if (!e) return ""; const fc = e.fc || [], s = Math.round((e.fin - e.debut) / 1000);
-  return "Échauffement avant la séance : " + gm(s) + (fc.length ? " · ❤️ moy " + Math.round(fc.reduce((a, v) => a + v, 0) / fc.length) + " / max " + Math.max(...fc) : "") + (e.impacts ? " · " + pl(e.impacts, "impact") : "") + " (pas compté dans la séance)"; }
+  return "Échauffement avant la séance : " + gm(s) + (fc.length ? " · ❤️ moy " + Math.round(fc.reduce((a, v) => a + v, 0) / fc.length) + " / max " + Math.max(...fc) : "") + (e.impacts ? " · " + pl(e.impacts, "impact") : "") + " (pas compté dans la séance : ➕ dans l'Historique pour l'ajouter)"; }
 function avecEchauffement(x, e) { if (!e) return x; x.echauf = e; x.resultat += " · 🔥 échauffement " + gm(Math.round((e.fin - e.debut) / 1000)); x.detail.unshift("🔥 " + echauffementTxt(e)); return x; }
+/* ➕ Échauffement compté dans la séance (essai 72, validé le 11/12/2026 : séance démarrée en retard).
+   Les mesures de l'échauffement (FC toutes les 5 s, impacts en total) deviennent des secondes NÉGATIVES avant le départ :
+   le début de la séance ne bouge pas (fichiers et liens gardés), on peut tout retirer (↩). Impacts répartis à parts égales. */
+function echauffementInclure(base, R) { if (!R || R.echaufInclus || R.importe) return null; const e = echauffementPour(lireListe(base.reglages["echauffements"]), R); if (!e) return null;
+  const fc = (e.fc || []).filter(v => v > 0), sec = Math.round((e.fin - e.debut) / 1000), fin0 = Math.round((e.fin - R.debut) / 1000), n = fc.length * 5; if (!n) return null;
+  const imp = Math.max(0, e.impacts || 0), L = [];
+  for (let i = 0; i < n; i++) { const s0 = Math.min(-1, fin0 - n + i); L.push([s0, fc[Math.floor(i / 5)], 0, 0, Math.floor((i + 1) * imp / n) - Math.floor(i * imp / n)]); }
+  const reel = (R.l || []).filter(x => x[0] >= 0), tous = L.concat(reel), r = Object.assign({}, R.res || {}), fcs = tous.map(x => x[1]).filter(v => v > 0);
+  R.echaufInclus = { debut: e.debut, fin: e.fin, sec, mesures: n, impacts: imp, resAvant: R.res || {}, le: Date.now() };
+  r.pics = (r.pics || 0) + imp; r.duree = (r.duree || reel.length) + sec; if (fcs.length) { r.fcMoy = Math.round(fcs.reduce((a, v) => a + v, 0) / fcs.length); r.fcMax = Math.max(...fcs); }
+  R.res = r; R.l = tous; return { sec, mesures: n, impacts: imp }; }
+function echauffementRetirer(R) { if (!R || !R.echaufInclus) return false; R.l = (R.l || []).filter(x => x[0] >= 0); R.res = R.echaufInclus.resAvant || {}; delete R.echaufInclus; return true; }
+function echaufInclusTxt(R) { const E = R && R.echaufInclus; if (!E) return ""; return "🔥 Échauffement de " + gm(E.sec) + " compté dans la séance (" + pl(E.impacts, "impact") + ", FC toutes les 5 s" + (E.mesures < E.sec - 30 ? " sur les " + gm(E.mesures) + " gardées" : "") + ")"; }
 /* ===== 🧰 Suivi du matériel (1.19) : cordage, balles, baskets, home-trainer… =====
    Réglage « materiel » : [{ id, nom, icone, acts, seuilH (heures, 0 = aucun), seuilKm, debut, enService, plusTop, histo, alerte }].
    Les compteurs se recalculent à partir de l'Historique : séances des activités reliées depuis « debut ».
@@ -750,7 +763,7 @@ function rrTexte(R) { const L = rrListe(R); if (!L.length) return ""; const T = 
 function manquesH10(R) { const L = R.l || [], fin = R.fin ? Math.round((R.fin - R.debut) / 1000) : (L.length ? L[L.length - 1][0] + 1 : 0), trous = []; let petits = 0, prec = -1;
   const vu = (jusqua) => { const m = jusqua - prec - 1; if (m > 5) trous.push({ a: prec + 1, duree: m }); else if (m >= 1) petits += m; };
   L.forEach(x => { vu(x[0]); prec = x[0]; }); vu(fin); return { trous, petits, fin }; }
-function detailH10(T, R, imp) { const L = R.l || [], b = bilanEnregistrement(R), m = manquesH10(R), h = (sec) => heureS(R.debut + sec * 1000), g = b.gps, G = g && g.ok ? R.gps : null;
+function detailH10(T, R, imp) { if (R.echaufInclus) T.push(echaufInclusTxt(R)); const L = R.l || [], b = bilanEnregistrement(R), m = manquesH10(R), h = (sec) => heureS(R.debut + sec * 1000), g = b.gps, G = g && g.ok ? R.gps : null;
   if (g) lignesGps(T, g); if (R.velo) lignesVelo(R).forEach(x => T.push(x));
   if (b.charge != null) T.push("Charge d'entraînement (méthode COROS) : " + b.charge + " (FC repos " + b.profil.repos + ", FC max " + b.profil.max + ")");
   if (b.sansCeinture && g) T.push("Sans ceinture : pas de cardio ni de mouvement.");
@@ -1305,7 +1318,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
-  detailLigne, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
+  detailLigne, echauffementInclure, echauffementRetirer, echaufInclusTxt, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
   gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursDplus, vttCodeTxt,

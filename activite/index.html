@@ -1049,7 +1049,7 @@ function vueHistorique() { const tous = N.lignesHistorique(BASE), tt = N.totaux(
   h += l.map(x => { const o = H.ouverts.has(x.id);
     return '<tr class="ligneH' + (x.journee ? " special" : "") + '" data-do="ouvrir" data-id="' + esc(x.id) + '"><td class="date">' + esc(N.jourCourt(x.t)) + '<br>' + N.heure(x.t) + '</td><td class="act">' + esc(N.actNom(x.act)) + (x.journee ? "<br>journée" : "") + '</td><td class="date">' + N.dureeTxt(x) + '</td><td>' + esc(x.resultat) +
       (x.source ? ' <span class="src">(' + esc(x.source) + ')</span>' : "") + (x.alerte ? '<br><span class="al">' + esc(x.alerte) + '</span>' : "") + '</td></tr>' +
-      (o ? '<tr class="det"><td colspan="4">' + x.detail.map(esc).join("<br>") + (x.dist ? '<div style="margin-top:8px">' + N.traceSvg(x.ref.n.h10rec.gps, 340, 200) + '</div>' : "") + '<div class="ligne" style="margin-top:8px"><button class="sec petit" data-do="copierDetail" data-id="' + esc(x.id) + '">📋 Copier le détail</button>' + (x.ref && x.ref.n && x.ref.n.h10rec && Array.isArray(x.ref.n.h10rec.rr) && x.ref.n.h10rec.rr.length ? '<button class="sec petit" data-do="copierRR" data-id="' + esc(x.id) + '">📋 RR bruts</button>' : "") + (x.ref && (x.ref.n || x.ref.notes) ? '<button class="sec petit" data-do="ressOuvrir" data-id="' + esc(x.id) + '">💬 Ressenti</button>' : "") +
+      (o ? '<tr class="det"><td colspan="4">' + x.detail.map(esc).join("<br>") + (x.dist ? '<div style="margin-top:8px">' + N.traceSvg(x.ref.n.h10rec.gps, 340, 200) + '</div>' : "") + '<div class="ligne" style="margin-top:8px"><button class="sec petit" data-do="copierDetail" data-id="' + esc(x.id) + '">📋 Copier le détail</button>' + (x.ref && x.ref.n && x.ref.n.h10rec && Array.isArray(x.ref.n.h10rec.rr) && x.ref.n.h10rec.rr.length ? '<button class="sec petit" data-do="copierRR" data-id="' + esc(x.id) + '">📋 RR bruts</button>' : "") + (x.echauf ? '<button class="sec petit" data-do="echaufInclure" data-id="' + esc(x.id) + '">➕ Compter l\'échauffement</button>' : "") + (x.ref && x.ref.n && x.ref.n.h10rec && x.ref.n.h10rec.echaufInclus ? '<button class="sec petit" data-do="echaufRetirer" data-id="' + esc(x.id) + '">↩ Retirer l\'échauffement</button>' : "") + (x.ref && (x.ref.n || x.ref.notes) ? '<button class="sec petit" data-do="ressOuvrir" data-id="' + esc(x.id) + '">💬 Ressenti</button>' : "") +
 
         (N.supprimable(x) ? '<button class="sec petit" data-do="supprimer" data-id="' + esc(x.id) + '" style="flex:0 0 auto">🗑 Supprimer</button>' : "") + '</div>' + envois(x) + '</td></tr>' : ""); }).join("");
   h += '</tbody></table>' + (l.length ? "" : '<p class="aide">Aucune ligne pour ce filtre.</p>') + '<p class="aide">Toucher un titre de colonne = trier. Toucher une ligne = voir le détail, le copier ou supprimer la séance.</p><div class="ligne"><button class="sec" data-do="copierHisto">📋 Copier l\'historique</button></div>';
@@ -1740,6 +1740,14 @@ let annulerT = null, annulerFn = null;
 function barreAnnuler(txt, fn) { $("#toast").classList.add("cache"); $("#annulerTxt").textContent = txt; annulerFn = fn; $("#annuler").classList.remove("cache"); clearTimeout(annulerT); annulerT = setTimeout(fermerAnnuler, 10000); }
 function fermerAnnuler() { clearTimeout(annulerT); annulerFn = null; $("#annuler").classList.add("cache"); }
 function redessinerListe() { if (ECRAN.nom === "historique") { const y = $("#vue").scrollTop; vueHistorique(); $("#vue").scrollTop = y; } else if (ECRAN.nom === "reglages" || ECRAN.nom === "bilans" || ECRAN.nom === "activites") dessiner(); }
+/* ➕ Échauffement compté dans la séance (essai 72) : un appui, annulable (↩ ou bouton Annuler). */
+function echaufChanger(id, inclure) { const x = N.lignesHistorique(BASE).find(l => l.id === id), R = x && x.ref && x.ref.n && x.ref.n.h10rec; if (!R) return;
+  const avant = JSON.stringify({ l: R.l, res: R.res, e: R.echaufInclus });
+  const ok = inclure ? N.echauffementInclure(BASE, R) : N.echauffementRetirer(R);
+  if (!ok) { toast(inclure ? "Pas d'échauffement à ajouter (ou pas de cardio pendant l'échauffement)." : "Rien à retirer."); return; }
+  const remettre = () => { const v = JSON.parse(avant); R.l = v.l; R.res = v.res; if (v.e) R.echaufInclus = v.e; else delete R.echaufInclus; sauver(); redessinerListe(); };
+  if (!sauver()) { remettre(); return; } redessinerListe();
+  barreAnnuler(inclure ? "🔥 Échauffement compté : +" + N.gm(ok.sec) + ", +" + ok.impacts + " impacts" : "↩ Échauffement retiré de la séance", remettre); }
 function supprimerSeance(id) { const e = N.supprimerLigne(BASE, id, Date.now()); if (!e) { toast("Cette ligne ne peut pas être supprimée."); return; }
   if (!sauver()) { N.restaurer(BASE, e.t, e.id); redessinerListe(); return; } H.ouverts.delete(id); redessinerListe();
   barreAnnuler("🗑 Supprimée : " + N.actInfo(e.ligne.act).nom + " du " + N.jourCourt(e.ligne.t) + " à " + N.heure(e.ligne.t), () => remettreSeance(e.t, e.id)); }
@@ -1862,6 +1870,7 @@ const ACTIONS = {
   prevBascule: () => { const v = Pont.prevBasculer(); if (S.gps) S.gps.prevOn = v; majSeance(); },
   copierRR: (b) => { const x = N.lignesHistorique(BASE).find(l => l.id === b.dataset.id), R = x && x.ref && x.ref.n && x.ref.n.h10rec; const t = R ? N.rrTexte(R) : ""; if (t) copie(t, "RR bruts (VFC)"); },
   copierDetail: (b) => { const t = N.detailLigne(BASE, b.dataset.id, Pont.version()); if (t) copie(t, "Détail de la séance"); },
+  echaufInclure: (b) => echaufChanger(b.dataset.id, true), echaufRetirer: (b) => echaufChanger(b.dataset.id, false),
   supprimer: (b) => supprimerSeance(b.dataset.id), remettre: (b) => remettreSeance(Number(b.dataset.t), b.dataset.id),
   fiche: (b) => aller("fiche", b.dataset.f), onglet: (b) => { PRECEDENT = null; aller(b.dataset.o); },
   batterie: () => { if (fenetreOuverte()) fermerFenetre(); Pont.ouvrirBatterie(); }, notif: () => Pont.demanderNotif(), importer: () => Pont.choisirFichier(),

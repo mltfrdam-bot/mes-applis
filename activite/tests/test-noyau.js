@@ -377,10 +377,22 @@ test("Sas de départ (1.18) : démarrage direct par activité, échauffement gar
   const e = N.echauffementNoter(b, { act: "tennis", debut: deb - 440000, fin: deb - 20000, fc: [100, 110, 0, 120], impacts: 12.4 });
   assert.deepStrictEqual(e.fc, [100, 110, 120]); assert.strictEqual(e.impacts, 12);
   const x = N.lignesHistorique(b).find(l => l.act === "tennis"); assert.ok(x.resultat.endsWith("· 🔥 échauffement 7:00"), x.resultat);
-  assert.strictEqual(x.detail[0], "🔥 Échauffement avant la séance : 7:00 · ❤️ moy 110 / max 120 · 12 impacts (pas compté dans la séance)");
+  assert.strictEqual(x.detail[0], "🔥 Échauffement avant la séance : 7:00 · ❤️ moy 110 / max 120 · 12 impacts (pas compté dans la séance : ➕ dans l'Historique pour l'ajouter)");
   assert.ok(N.detailLigne(b, x.id, "1.18").includes("Échauffement avant la séance : 7:00"));
   const b2 = N.baseVide(); N.importer(b2, JSON.parse(JSON.stringify(N.sauvegarde(b, "t"))), {}); N.importer(b2, JSON.parse(JSON.stringify(N.sauvegarde(b, "t"))), {});
   assert.strictEqual(JSON.parse(b2.reglages["echauffements"]).length, 2, "fusion sans doublon"); });
+
+test("Essai 72 : ➕ échauffement compté dans la séance (secondes avant le départ), puis ↩ retiré à l'identique", () => {
+  const b = N.baseVide(); N.importer(b, hubFictif(), {}); const t = N.lignesHistorique(b).find(l => l.act === "tennis"), R = t.ref.n.h10rec, deb = R.debut;
+  const avant = JSON.stringify({ l: R.l, res: R.res }), dureeAvant = t.duree, chargeAvant = (N.chargeR(t.ref.n.h10rec) || 0);
+  N.echauffementNoter(b, { act: "tennis", debut: deb - 300000, fin: deb - 10000, fc: Array(58).fill(150), impacts: 29 });
+  const r = N.echauffementInclure(b, R); assert.deepStrictEqual([r.sec, r.mesures, r.impacts], [290, 290, 29]);
+  assert.strictEqual(R.l[0][0], -300); assert.strictEqual(R.l.filter(x => x[0] < 0).reduce((a, x) => a + x[4], 0), 29); assert.strictEqual(R.l.filter(x => x[0] < 0).length, 290);
+  const x = N.lignesHistorique(b).find(l => l.id === t.id); assert.ok(!x.echauf, "plus proposé à part"); assert.ok(x.resultat.includes("🔥 échauffement compté"), x.resultat);
+  assert.strictEqual(x.duree, dureeAvant + 290); assert.ok((N.chargeR(x.ref.n.h10rec) || 0) > chargeAvant, "la charge compte l'échauffement");
+  const d = N.detailLigne(b, x.id, "1.72"); assert.ok(d.includes("🔥 Échauffement de 4:50 compté dans la séance (29 impacts"), d.slice(0, 400));
+  assert.strictEqual(N.echauffementInclure(b, R), null, "pas deux fois");
+  assert.ok(N.echauffementRetirer(R)); assert.strictEqual(JSON.stringify({ l: R.l, res: R.res }), avant); assert.ok(N.lignesHistorique(b).find(l => l.id === t.id).echauf, "de nouveau proposé"); });
 
 test("Suivi du matériel (1.19) : compteurs depuis la date, seuil, alerte une seule fois, plus au top, neuf, matériel en service", () => {
   const b = N.baseVide(); N.importer(b, hubFictif(), {}); N.lignesHistorique(b).find(l => l.act === "tennis").ref.n.h10rec.res.duree = 3600;
