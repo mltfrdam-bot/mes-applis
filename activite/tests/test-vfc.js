@@ -55,4 +55,8 @@ test("Test après séance : minutes depuis la fin de la séance, chute de FC à 
   assert.strictEqual(N.vfcFeu(N.vfcTests(b), tard).n, 0, "les tests d'autres délais ne comptent pas");
   const T = N.vfcTestsTableTxt(b); assert.ok(T.startsWith("🧘 TESTS VFC AU REPOS (9)")); assert.ok(T.includes("33 min"));
   assert.strictEqual(N.vfcRepos({ debut: 0, l: [], rr: [1, 800] }, "reveil"), null, "trop peu de battements"); });
+test("Essai 74 : respiration profonde (plusieurs battements qui montent ensemble) = pas un artefact ; battement oublié ou en trop = artefact", () => {
+  const rr = []; let s = 0; for (let i = 0; i < 200; i++) { const v = i % 12 >= 4 && i % 12 <= 6 ? 1000 - (i % 12 - 4) * 60 : 720; s += v / 1000; rr.push(Math.floor(s), v); }
+  assert.strictEqual(N.vfcRepos({ debut: 0, l: [], rr }, "reveil").art, 0);
+  const faux = rr.slice(); faux[2 * 100 + 1] = 1440; faux[2 * 150 + 1] = 330; const r = N.vfcRepos({ debut: 0, l: [], rr: faux }, "reveil"); assert.ok(r.art > 0 && r.art < 2, "art " + r.art); });
 console.log(n + " tests VFC OK");

@@ -720,7 +720,9 @@ function rapportReps(seance, version) { const T = ["SÉANCE — " + actInfo(sean
 function rrListe(R) { const a = R && R.rr, l = []; if (!Array.isArray(a)) return l; for (let i = 0; i + 1 < a.length; i += 2) if (a[i] >= 0 && a[i + 1] > 0) l.push([a[i], a[i + 1]]); return l; }
 function rrArtefacts(L) { const n = L.length, ok = new Array(n); for (let i = 0; i < n; i++) { const v = L[i][1], w = [];
     for (let k = Math.max(0, i - 5); k <= Math.min(n - 1, i + 5); k++) if (k !== i) w.push(L[k][1]); w.sort((a, b) => a - b);
-    const m = w.length ? w[Math.floor(w.length / 2)] : v; ok[i] = v >= 300 && v <= 2000 && Math.abs(v - m) <= 0.2 * m; } return ok; }
+    const m = w.length ? w[Math.floor(w.length / 2)] : v, ecart = (a) => a == null || Math.abs(v - a) > 0.2 * a;
+    /* essai 74 : une vraie respiration profonde fait monter plusieurs battements d'affilée (le voisin suit) ; un faux battement reste seul */
+    ok[i] = v >= 300 && v <= 2000 && v >= 0.6 * m && v <= 1.6 * m && !(Math.abs(v - m) > 0.2 * m && ecart(i > 0 ? L[i - 1][1] : null) && ecart(i < n - 1 ? L[i + 1][1] : null)); } return ok; }
 function dfaA1(x) { const n = x.length; if (n < 50) return null; const moy = x.reduce((a, v) => a + v, 0) / n, y = new Array(n); let c = 0; for (let i = 0; i < n; i++) { c += x[i] - moy; y[i] = c; }
   const lx = [], ly = [];
   for (let s = 4; s <= 16; s++) { const nb = Math.floor(n / s); if (nb < 2) continue; let f = 0; const sx = s * (s - 1) / 2, sxx = (s - 1) * s * (2 * s - 1) / 6;
