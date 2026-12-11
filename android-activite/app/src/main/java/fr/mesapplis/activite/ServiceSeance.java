@@ -742,6 +742,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             case "velo": return "Vélo";
             case "marche": return "Marche";
             case "ht": return "Home-trainer";
+            case "vfc": return "Test VFC";
             default: return a;
         }
     }

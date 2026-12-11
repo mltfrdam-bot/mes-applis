@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -757,6 +757,42 @@ function vfcTxt(R) { const V = vfcSuivi(R); if (!V) return []; const S = V.seuil
 function rrTexte(R) { const L = rrListe(R); if (!L.length) return ""; const T = ["RR BRUTS — " + actInfo(R.act).nom + " — " + dateHeure(R.debut) + " — " + L.length + " battements", "seconde : intervalles en ms"]; let s = -1, cur = null;
   L.forEach(x => { if (x[0] !== s) { if (cur) T.push(cur.join(" ")); s = x[0]; cur = [s + ":"]; } cur.push(x[1]); }); if (cur) T.push(cur.join(" ")); return T.join("\n"); }
 
+/* ===== 🧘 Tests VFC au repos (essai 73, validé le 11/12/2026) =====
+   Réveil (allongé) et avant séance (assis) : 1 min pour se poser + 2 min de mesure. Après séance : 5 min assis, chute de FC à 1 et 2 min
+   (si commencé dans les 2 min après la fin) et VFC sur les 2 dernières minutes. VFC = RMSSD (ms) sur les battements propres consécutifs.
+   Feu : comparé aux 7 derniers tests fiables du même type (après séance : même délai après la séance), quel que soit le nombre de jours. */
+const VFC_TYPES = { reveil: { ic: "🌅", nom: "Réveil", stab: 60, dur: 180, pos: "allongé" }, avant: { ic: "🎾", nom: "Avant séance", stab: 60, dur: 180, pos: "assis" }, apres: { ic: "🛑", nom: "Après séance", stab: 180, dur: 300, pos: "assis" } };
+function vfcRepos(R, type) { const T = VFC_TYPES[type] || VFC_TYPES.reveil, L = rrListe(R); if (L.length < 30) return null; const ok = rrArtefacts(L);
+  const garde = (i) => L[i][0] >= T.stab; let n = 0, bons = 0, sd = 0, nd = 0, som = 0;
+  for (let i = 0; i < L.length; i++) { if (!garde(i)) continue; n++; if (!ok[i]) continue; bons++; som += L[i][1]; if (i > 0 && ok[i - 1] && garde(i - 1)) { const d = L[i][1] - L[i - 1][1]; sd += d * d; nd++; } }
+  if (bons < 30 || nd < 20) return null; const rmssd = Math.sqrt(sd / nd), r = { n, art: Math.round((n - bons) / n * 1000) / 10, rmssd: Math.round(rmssd * 10) / 10, ln: Math.round(Math.log(rmssd) * 100) / 100, fc: Math.round(60000 * bons / som), duree: L[L.length - 1][0] };
+  r.fiable = r.art <= 5;
+  if (type === "apres") { const fcA = (a, b) => { const v = (R.l || []).filter(x => x[0] >= a && x[0] <= b && x[1] > 0).map(x => x[1]); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+    const f0 = fcA(0, 9), f1 = fcA(55, 65), f2 = fcA(115, 125); if (f0 != null) { r.fc0 = Math.round(f0); if (f1 != null) r.chute1 = Math.round(f0 - f1); if (f2 != null) r.chute2 = Math.round(f0 - f2); } }
+  return r; }
+function vfcFinSeance(base, avant) { let m = null; paires(base.courses || []).forEach(({ c, n }) => { const R = n.h10rec; if (!R || R.importe || R.act === "vfc") return;
+    const fin = R.fin || (R.debut + ((R.l || []).length ? R.l[R.l.length - 1][0] * 1000 : 0)); if (fin <= avant + 60000 && (!m || fin > m.fin)) m = { fin, act: R.act || c.act || "footing" }; }); return m; }
+const VFC_DELAIS = [[0, 5, "0-5 min"], [5, 30, "5-30 min"], [30, 60, "30-60 min"], [60, 180, "1-3 h"], [180, 1e9, "plus de 3 h"]];
+const vfcDelai = (min) => VFC_DELAIS.find(d => min >= d[0] && min < d[1]) || VFC_DELAIS[VFC_DELAIS.length - 1];
+function vfcTests(base) { return lireListe(base.reglages["vfc-tests"]).filter(x => x && x.t && x.type).sort((a, b) => a.t - b.t); }
+function vfcFeu(liste, e) { const memes = liste.filter(x => x.t < e.t && x.type === e.type && x.fiable && x.ln != null && (e.type !== "apres" || (x.apres && e.apres && vfcDelai(x.apres.min)[2] === vfcDelai(e.apres.min)[2])));
+  const ref = memes.slice(-7); if (ref.length < 7) return { feu: null, n: ref.length };
+  const m = ref.reduce((a, x) => a + x.ln, 0) / 7, sd = Math.max(0.05, Math.sqrt(ref.reduce((a, x) => a + (x.ln - m) ** 2, 0) / 6)), moyR = Math.round(Math.exp(m) * 10) / 10;
+  const feu = !e.fiable ? null : e.ln >= m - 0.5 * sd ? "🟢" : e.ln >= m - sd ? "🟠" : "🔴"; return { feu, n: 7, moy: moyR, fcMoy: Math.round(ref.reduce((a, x) => a + x.fc, 0) / 7) }; }
+function vfcTestNoter(base, R, type) { const r = vfcRepos(R, type); if (!r) return null; const e = Object.assign({ t: R.debut, type }, r, { rr: rrListe(R).map(x => x[1]) });
+  if (type === "apres") { const f = vfcFinSeance(base, R.debut); if (f) e.apres = { min: Math.max(0, Math.round((R.debut - f.fin) / 60000)), act: f.act }; else e.apres = { min: 999, act: "" }; }
+  const l = lireListe(base.reglages["vfc-tests"]); l.push(e); base.reglages["vfc-tests"] = JSON.stringify(l.slice(-500)); e.verdict = vfcFeu(vfcTests(base), e); return e; }
+const FEU_TXT = { "🟢": "en forme, comme d'habitude ou mieux", "🟠": "un peu en dessous de ton habitude", "🔴": "nettement en dessous : récupération conseillée" };
+function vfcTestTxt(e, liste) { const T = VFC_TYPES[e.type] || VFC_TYPES.reveil, v = e.verdict || vfcFeu(liste || [], e), L = [];
+  L.push("🧘 TEST VFC — " + T.ic + " " + T.nom + " — " + dateHeure(e.t) + (e.apres ? " — " + (e.apres.min >= 999 ? "pas de séance avant" : e.apres.min + " min après " + actInfo(e.apres.act).nom.toLowerCase()) : ""));
+  L.push("VFC (RMSSD) : " + String(e.rmssd).replace(".", ",") + " ms · FC de repos : " + e.fc + " · " + e.n + " battements, " + String(e.art).replace(".", ",") + " % d'artefacts" + (e.fiable ? "" : " ⚠️ pas fiable (ceinture à mouiller ou resserrer, ne pas bouger)"));
+  if (e.type === "apres") L.push(e.apres && e.apres.min <= 2 && e.chute1 != null ? "Chute de FC : −" + e.chute1 + " en 1 min" + (e.chute2 != null ? ", −" + e.chute2 + " en 2 min" : "") + " (départ " + e.fc0 + ")" : "Chute de FC à 1 et 2 min : pas mesurée (test commencé plus de 2 min après la fin de la séance)");
+  L.push(v.feu ? v.feu + " " + FEU_TXT[v.feu] + " (habitude : " + String(v.moy).replace(".", ",") + " ms, FC " + v.fcMoy + (e.type === "apres" ? ", tests faits " + vfcDelai(e.apres.min)[2] + " après la séance" : "") + ")" : e.fiable ? "Pas encore de feu : " + v.n + " test" + (v.n > 1 ? "s" : "") + " de ce type sur 7" + (e.type === "apres" ? " (même délai : " + vfcDelai(e.apres ? e.apres.min : 999)[2] + ")" : "") : "Pas de feu : mesure pas fiable.");
+  return L.join("\n"); }
+function vfcTestsTableTxt(base) { const l = vfcTests(base); if (!l.length) return ""; const T = ["🧘 TESTS VFC AU REPOS (" + l.length + ")", "Date | Heure | Test | Après séance | FC repos | VFC (ms) | Artefacts | Feu"];
+  l.slice().reverse().forEach(e => { const v = vfcFeu(l, e); T.push(jourCourt(e.t) + " | " + heure(e.t) + " | " + (VFC_TYPES[e.type] || {}).nom + " | " + (e.apres ? (e.apres.min >= 999 ? "–" : e.apres.min + " min" + (e.chute1 != null && e.apres.min <= 2 ? " (−" + e.chute1 + " en 1 min)" : "")) : "") + " | " + e.fc + " | " + String(e.rmssd).replace(".", ",") + " | " + String(e.art).replace(".", ",") + " %" + (e.fiable ? "" : " ⚠️") + " | " + (v.feu || v.n + "/7")); });
+  return T.join("\n"); }
+
 /* ===== 📋 Détail d'une séance, à coller dans la conversation (validé le 13/11/2026) =====
    Enregistrement H10 : minute par minute (cardio moyen/max, impacts, mouvement) et heure exacte de chaque trou.
    Pompes et exercices : série par série. Autres séances : chaque note avec son heure. */
@@ -1318,7 +1354,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
-  detailLigne, echauffementInclure, echauffementRetirer, echaufInclusTxt, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
+  detailLigne, VFC_TYPES, VFC_DELAIS, vfcRepos, vfcFinSeance, vfcTests, vfcFeu, vfcTestNoter, vfcTestTxt, vfcTestsTableTxt, echauffementInclure, echauffementRetirer, echaufInclusTxt, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
   gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursDplus, vttCodeTxt,

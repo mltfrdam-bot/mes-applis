@@ -30,4 +30,29 @@ test("Texte du détail et RR bruts copiables", () => {
   const R = rampe(0), T = N.vfcTxt(R).join("\n"); assert.ok(T.includes("Seuil aérobie (alpha 1 = 0,75) : FC")); assert.ok(T.includes("Heure | FC | Watts | alpha 1 | artefacts"));
   const B = N.rrTexte(R); assert.ok(B.startsWith("RR BRUTS")); assert.ok(B.split("\n").length > 1000);
   assert.deepStrictEqual(N.vfcTxt({ debut: 0, l: [] }), []); assert.strictEqual(N.rrTexte({}), ""); });
+
+/* Essai 73 : tests au repos */
+function repos(debut, fc, bruit, secs, chute) { const rr = [], l = []; let t = 0, e = 0;
+  while (t < secs) { const f = chute ? fc + Math.max(0, chute * (1 - t / 120)) : fc; e = 0.5 * e + bruit * gauss(); const v = 60000 / f + e; t += v / 1000; rr.push(Math.floor(t), Math.round(v)); }
+  for (let k = 0; k < secs; k++) l.push([k, Math.round(chute ? fc + Math.max(0, chute * (1 - k / 120)) : fc), 0, 0, 0]);
+  return { debut, act: "vfc", l, res: {}, rr }; }
+test("Test du réveil : VFC (RMSSD) et FC de repos après 1 min pour se poser ; pas de feu avant 7 tests, puis 🟢 / 🔴", () => {
+  const b = N.baseVide(), J = 86400e3, t0 = Date.UTC(2026, 11, 12, 2, 30); let e;
+  for (let i = 0; i < 7; i++) { e = N.vfcTestNoter(b, repos(t0 + i * 2 * J, 52, 40, 180), "reveil"); assert.ok(e.fiable); assert.ok(Math.abs(e.fc - 52) <= 2, "FC " + e.fc); }
+  assert.strictEqual(e.verdict.feu, null); assert.strictEqual(e.verdict.n, 6); assert.ok(e.rmssd > 30 && e.rmssd < 90, "RMSSD " + e.rmssd);
+  const bon = N.vfcTestNoter(b, repos(t0 + 20 * J, 50, 50, 180), "reveil"), mauvais = N.vfcTestNoter(b, repos(t0 + 21 * J, 60, 12, 180), "reveil");
+  console.log("   RMSSD habituel ~" + bon.verdict.moy + " ms · bon " + bon.rmssd + " " + bon.verdict.feu + " · fatigué " + mauvais.rmssd + " " + mauvais.verdict.feu);
+  assert.strictEqual(bon.verdict.feu, "🟢"); assert.strictEqual(mauvais.verdict.feu, "🔴"); assert.ok(N.vfcTestTxt(mauvais).includes("récupération conseillée")); });
+test("Test après séance : minutes depuis la fin de la séance, chute de FC à 1 et 2 min seulement si commencé tout de suite, feu comparé au même délai", () => {
+  const b = N.baseVide(), deb = Date.UTC(2026, 11, 11, 12, 24), l = []; for (let k = 0; k < 1200; k++) l.push([k, 160, 200, 900, 1]);
+  assert.ok(N.ajouterEnregistrement(b, { debut: deb, fin: deb + 1200e3, act: "tennis", l, res: { pics: 1200, fcMoy: 160, fcMax: 160 } }));
+  const fin = deb + 1200e3, tout = N.vfcTestNoter(b, repos(fin + 60e3, 100, 15, 300, 50), "apres"), tard = N.vfcTestNoter(b, repos(fin + 33 * 60e3, 85, 20, 300), "apres");
+  assert.deepStrictEqual(tout.apres, { min: 1, act: "tennis" }); assert.strictEqual(tard.apres.min, 33);
+  console.log("   1 min après : chute " + tout.chute1 + " / " + tout.chute2 + " · 33 min après : FC " + tard.fc + ", VFC " + tard.rmssd);
+  assert.ok(tout.chute1 >= 20 && tout.chute2 > tout.chute1); assert.ok(N.vfcTestTxt(tout).includes("Chute de FC : −")); assert.ok(N.vfcTestTxt(tard).includes("pas mesurée"));
+  assert.ok(N.vfcTestTxt(tard).includes("33 min après tennis")); assert.ok(N.vfcTestTxt(tard).includes("même délai : 30-60 min"));
+  for (let i = 0; i < 7; i++) N.vfcTestNoter(b, repos(fin + (i + 1) * 86400e3, 85, 20, 300), "apres");   // pas de séance juste avant : délai « plus de 3 h »
+  assert.strictEqual(N.vfcFeu(N.vfcTests(b), tard).n, 0, "les tests d'autres délais ne comptent pas");
+  const T = N.vfcTestsTableTxt(b); assert.ok(T.startsWith("🧘 TESTS VFC AU REPOS (9)")); assert.ok(T.includes("33 min"));
+  assert.strictEqual(N.vfcRepos({ debut: 0, l: [], rr: [1, 800] }, "reveil"), null, "trop peu de battements"); });
 console.log(n + " tests VFC OK");

@@ -261,15 +261,15 @@ function majAlerte() { const z = $("#alerte"); z.className = ""; z.innerHTML = "
 /* ===== Navigation ===== */
 let ECRAN = { nom: "activites" }, PRECEDENT = null;
 const ONGLETS = ["activites", "historique", "bilans", "aide"];
-function aller(nom, param) { if (ECRAN.nom === "essai" && nom !== "essai") { Pont.essaiArreter(); ESSAI = null; } if (ECRAN.nom === "sas" && nom !== "sas" && SAS) sasFinir();
+function aller(nom, param) { if (ECRAN.nom === "essai" && nom !== "essai") { Pont.essaiArreter(); ESSAI = null; } if (ECRAN.nom === "sas" && nom !== "sas" && SAS) sasFinir(); if (ECRAN.nom === "vfctest" && nom !== "vfctest" && VFCT) vfcAbandon();
   if (!ONGLETS.includes(nom) && ONGLETS.includes(ECRAN.nom)) PRECEDENT = ECRAN; else if (nom === "fiche" && (ECRAN.nom === "seance" || ECRAN.nom === "bilan")) PRECEDENT = ECRAN;   // ❓ pendant une séance : « Retour » y ramène
   ECRAN = { nom, param }; dessiner(); $("#vue").scrollTop = 0; }
 function retourEcran() { const p = PRECEDENT || { nom: "activites" }; PRECEDENT = null; ECRAN = p; dessiner(); }
 function dessiner() { const e = ECRAN, o = ONGLETS.includes(e.nom) ? e.nom : (e.nom === "fiche" ? "aide" : (PRECEDENT ? PRECEDENT.nom : ""));
   document.querySelectorAll("#onglets button").forEach(b => { if (b.dataset.o === o) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  $("#onglets").classList.toggle("cache", e.nom === "reps"); if (e.nom !== "reps") Pont.ecranAllume(false);
+  $("#onglets").classList.toggle("cache", e.nom === "reps"); if (e.nom !== "reps" && e.nom !== "vfctest") Pont.ecranAllume(false);
   $("#pied").classList.toggle("cache", e.nom !== "activites" && e.nom !== "seance"); $("#bDemarrer").classList.toggle("cache", e.nom !== "activites"); $("#bArreter").classList.toggle("cache", e.nom !== "seance");
-  ({ activites: vueActivites, historique: vueHistorique, bilans: vueBilans, aide: vueAide, fiche: vueFiche, reglages: vueReglages, descriptif: vueDescriptif, seance: vueSeance, bilan: vueBilan, essai: vueEssai, sas: vueSas, materiel: vueMateriel, notes: vueNotes, sante: vueSante, rapport: vueRapport, depart: vueDepart, reps: vueReps, bilanReps: vueBilanReps })[e.nom]();
+  ({ activites: vueActivites, historique: vueHistorique, bilans: vueBilans, aide: vueAide, fiche: vueFiche, reglages: vueReglages, descriptif: vueDescriptif, seance: vueSeance, bilan: vueBilan, essai: vueEssai, sas: vueSas, vfctest: vueVfcTest, materiel: vueMateriel, notes: vueNotes, sante: vueSante, rapport: vueRapport, depart: vueDepart, reps: vueReps, bilanReps: vueBilanReps })[e.nom]();
   majAlerte(); }
 function titre(t, sous) { $("#hTitre").textContent = t; $("#hSous").textContent = sous || ""; }
 /* bouton Retour du téléphone : appelé par la partie Android. Renvoie false quand il n'y a plus rien à fermer. */
@@ -473,7 +473,8 @@ function fcPlusTard() { N.fcReporter(BASE); sauver(); FCP = null; fermerFenetre(
 /* ===== 🩺 Santé et 📋 rapport (essai 12) : les mesures sont rangées dans le 📒 carnet (une seule base) ===== */
 const ZONES = ["Dent", "Épaule droite", "Pied", "Genou", "Dos", "Tête"];
 function vueSante() { titre("🩺 Santé", "tension et douleurs — gardées dans le 📒 carnet"); const S = Pont.santeLire(), att = Pont.attente().filter(x => x.type === "tension" || x.type === "douleur"), M = N.santeMesures(S).slice(0, 40), DA = N.douleursActives(S);
-  let h = '<div class="ligne"><button class="main" data-do="tensionNoter">🩺 Noter ma tension</button><button class="main" data-do="douleurNoter">😣 Noter une douleur</button></div><div class="ligne"><button class="main" data-do="sommeilNoter">😴 Noter ma nuit</button></div>';
+  let h = '<div class="ligne"><button class="main" data-do="tensionNoter">🩺 Noter ma tension</button><button class="main" data-do="douleurNoter">😣 Noter une douleur</button></div><div class="ligne"><button class="main" data-do="sommeilNoter">😴 Noter ma nuit</button><button class="main" data-do="vfcChoisir">🧘 Test VFC</button></div>';
+  h += htmlVfcTests();
   if (att.length) h += '<div class="boiteInfo">⏳ ' + att.length + ' mesure' + (att.length > 1 ? "s" : "") + ' en cours de rangement dans le carnet : ' + att.map(x => esc(x.type === "tension" ? x.t + " " + x.sys + "/" + x.dia : x.t + " " + (x.zone || "douleur") + " " + x.niveau + "/10")).join(" · ") + '</div>';
   h += '<h2>😣 Douleurs en cours</h2>' + (DA.length ? '<table><thead><tr><th>Zone</th><th class="n">Dernière note</th><th>Depuis</th><th></th></tr></thead><tbody>' + DA.map(d => '<tr class="ligneH" data-do="douleurNoter" data-id="' + esc(d.id) + '" data-z="' + esc(d.zone) + '"><td><b>' + esc(d.zone) + '</b>' + (d.cause ? '<div class="gris" style="font-size:13px">' + esc(d.cause) + '</div>' : "") + '</td><td class="n">' + (d.dernier ? d.dernier.niveau + "/10 <span class=\"gris\">" + esc(N.isoJour ? d.dernier.date.slice(8) + "/" + d.dernier.date.slice(5, 7) : "") + "</span>" : esc(d.intensite || "–")) + '</td><td>' + esc(d.debut ? d.debut.slice(8) + "/" + d.debut.slice(5, 7) : "") + '</td><td style="width:1%"><button class="sec" style="min-height:44px;white-space:nowrap" data-do="douleurFinie" data-id="' + esc(d.id) + '" data-z="' + esc(d.zone) + '">✅ Terminée</button></td></tr>').join("") + '</tbody></table><p class="aide">Touche une ligne pour noter où elle en est. ✅ Terminée (2 appuis) : elle a disparu et sort du rapport.</p>' : '<p class="gris">Aucune douleur en cours.</p>');
   const NU = N.nuits(S).slice(0, 14);
@@ -1246,9 +1247,9 @@ function h10Arreter() { fermerFenetre(); if (!Pont.h10Arreter()) toast("Une séa
 /* une fois par seconde */
 let manPousse = false;
 function tic() { if (V3D.on && !V3D.virt && (!S.enr || ECRAN.nom !== "seance")) v3dFermer(); if (!manPousse && BASE) { manPousse = true; manPousser(); vttPousser(); } lireEtat(); majH10(); manetteEvtsRanger();
-  if (S.enr && !seanceVue) { seanceVue = true; if (ECRAN.nom !== "seance" && ECRAN.nom !== "essai") aller("seance"); }
+  if (S.enr && !seanceVue && !(VFCT && S.enr.act === "vfc")) { seanceVue = true; if (ECRAN.nom !== "seance" && ECRAN.nom !== "essai") aller("seance"); }
   if (!S.enr && seanceVue && !arretEnCours && Date.now() - demarrageT > 6000) { seanceVue = false; const n = importerEnregistrements(); if (ECRAN.nom === "seance") { if (demarrageT && !n) info("⚠️ L'enregistrement n'a pas démarré", "<p>Le service n'a pas pu se lancer. Vérifie l'autorisation Bluetooth, puis réessaie.</p>"); aller(n ? "historique" : "activites"); } demarrageT = 0; }
-  if (ECRAN.nom === "seance") majSeance(); else if (ECRAN.nom === "essai") majEssai(); else if (ECRAN.nom === "sas") majSas(); else if (ECRAN.nom === "activites") majDemarrer();
+  if (ECRAN.nom === "vfctest") majVfcTest(); else if (ECRAN.nom === "seance") majSeance(); else if (ECRAN.nom === "essai") majEssai(); else if (ECRAN.nom === "sas") majSas(); else if (ECRAN.nom === "activites") majDemarrer();
   if (fenetreH10) majFenetreH10(); }
 
 /* ----- séance ----- */
@@ -1493,6 +1494,7 @@ function vueBilan() { const B = BILAN; if (!B) { aller("historique"); return; } 
   if (BILAN.echauf) h += '<p style="font-size:15px">🔥 ' + esc(BILAN.echauf) + '</p>';
   if (BILAN.ravito && BILAN.ravito.length) h += BILAN.ravito.map(x => '<p style="font-size:16px' + (x.startsWith("💧 Récup") ? ";font-weight:700;color:#1F6FB2" : "") + '">' + esc(x) + '</p>').join("");
   if (BILAN.mat && BILAN.mat.length) h += BILAN.mat.map(x => '<p style="font-size:15px' + (x.startsWith("⚠️") ? ";color:#c62828;font-weight:700" : "") + '">' + esc(x) + '</p>').join("") + '<div class="ligne"><button class="sec petit" data-do="materiel">🧰 Voir le matériel</button></div>';
+  if (B.R && (B.R.l || []).length && B.R.act !== "vfc") h += '<div class="ligne"><button class="main" data-do="vfcLancer" data-t="apres" style="min-height:56px">🛑 Test de récupération (5 min, garde la ceinture)</button></div>';
   h += htmlRessenti("b");
   h += '<div class="ligne"><button class="sec" data-do="copierBilan">📋 Copier le résumé</button><button class="sec" data-do="copierBilanTout">📋 Copier tout</button><button class="sec" data-do="fichierBilan">💾 Fichier</button></div>' + (B.brut ? '<div class="ligne"><button class="sec" data-do="partagerBrut">📤 Envoyer les mesures brutes (Drive)</button></div>' : "") +
     (B.trace ? '<div class="ligne"><button class="sec" data-do="partagerTrace">📤 Envoyer le tracé GPS complet (Drive)</button></div>' : "") + '<div class="ligne"><button class="main" data-do="onglet" data-o="historique" style="min-height:60px;font-size:19px">Voir l\'historique</button></div>';
@@ -1740,6 +1742,38 @@ let annulerT = null, annulerFn = null;
 function barreAnnuler(txt, fn) { $("#toast").classList.add("cache"); $("#annulerTxt").textContent = txt; annulerFn = fn; $("#annuler").classList.remove("cache"); clearTimeout(annulerT); annulerT = setTimeout(fermerAnnuler, 10000); }
 function fermerAnnuler() { clearTimeout(annulerT); annulerFn = null; $("#annuler").classList.add("cache"); }
 function redessinerListe() { if (ECRAN.nom === "historique") { const y = $("#vue").scrollTop; vueHistorique(); $("#vue").scrollTop = y; } else if (ECRAN.nom === "reglages" || ECRAN.nom === "bilans" || ECRAN.nom === "activites") dessiner(); }
+/* ===== 🧘 Tests VFC au repos (essai 73) : réveil, avant séance, après séance — ceinture H10, guidé par la voix ===== */
+let VFCT = null, VFCR = null;
+function vfcChoisir() { const f = N.vfcFinSeance(BASE, Date.now()), min = f ? Math.round((Date.now() - f.fin) / 60000) : null, T = N.VFC_TYPES;
+  const bt = (k, txt) => '<div class="ligne"><button class="main" data-do="vfcLancer" data-t="' + k + '" style="min-height:58px;font-size:18px">' + T[k].ic + " " + T[k].nom + '<br><small style="font-weight:400">' + txt + '</small></button></div>';
+  fenetre('<div class="t">🧘 Test VFC au repos</div><p>Ceinture bien mouillée. Ne bouge pas, ne parle pas, respire normalement.</p>' +
+    bt("reveil", "3 min allongé, au lit") + bt("avant", "3 min assis, juste avant le sport") + bt("apres", "5 min assis · " + (f ? min + " min depuis la fin de " + N.actInfo(f.act).nom.toLowerCase() : "pas de séance trouvée")) +
+    '<div class="ligne"><button class="sec" data-do="fermer">Fermer</button></div>'); }
+function vfcLancer(type) { fermerFenetre(); lireEtat(); const T = N.VFC_TYPES[type]; if (!T) return;
+  if (S.enr) { toast("Une séance est en cours : termine-la d'abord."); return; }
+  if (!Pont.seanceDemarrer("vfc")) { info("⚠️ Test impossible", "<p>Le service d'enregistrement n'a pas pu démarrer. Vérifie l'autorisation Bluetooth.</p>"); return; }
+  VFCT = { type, debut: Date.now(), dit: {} }; aller("vfctest"); setTimeout(tic, 500); }
+function vueVfcTest() { Pont.ecranAllume(true); const T = N.VFC_TYPES[VFCT ? VFCT.type : "reveil"]; titre("🧘 Test VFC — " + T.nom, T.pos + ", sans bouger ni parler");
+  $("#vue").innerHTML = '<div class="grand"><div class="chiffre" id="vtReste">–</div><p id="vtPhase" style="font-size:20px;font-weight:700;text-align:center"></p><div class="trio"><div class="fc"><b id="vtFc">–</b><small>❤️ FC</small></div></div></div>' +
+    '<p class="aide" style="text-align:center">L\'écran reste allumé pendant le test (pose le téléphone à côté de toi). La voix annonce le début de la mesure et la fin.</p><div class="ligne"><button class="sec" data-do="vfcStop">✕ Arrêter (rien n\'est gardé)</button></div>'; majVfcTest(); }
+function majVfcTest() { if (!VFCT) return; const T = N.VFC_TYPES[VFCT.type], e = Math.floor((Date.now() - VFCT.debut) / 1000), reste = Math.max(0, T.dur - e), d = VFCT.dit;
+  const dire = (k, t) => { if (!d[k]) { d[k] = 1; Pont.parler(t); } };
+  dire("go", VFCT.type === "apres" ? "Test de récupération. Assieds-toi, respire normalement, ne parle pas. 5 minutes." : (VFCT.type === "reveil" ? "Reste allongé" : "Assieds-toi") + ", respire normalement, ne parle pas. Une minute pour te poser, puis deux minutes de mesure.");
+  if (VFCT.type !== "apres" && e >= T.stab) dire("mes", "La mesure commence.");
+  if (reste <= 60 && reste > 0) dire("1min", "Encore une minute.");
+  const r = $("#vtReste"); if (r) r.textContent = N.chrono(reste); const ph = $("#vtPhase"); if (ph) ph.textContent = VFCT.type === "apres" ? (e < 120 ? "Chute de la FC…" : "Mesure de la VFC…") : e < T.stab ? "Pose-toi…" : "Mesure en cours…";
+  const f = $("#vtFc"); if (f) f.textContent = S.h10 && S.h10.fc ? S.h10.fc : "–";
+  if (reste <= 0 && !VFCT.fini) { VFCT.fini = true; vfcFinir(); } }
+function vfcArreterEnr() { const nom = Pont.seanceArreter(); if (nom) { const l = N.lireListe(BASE.reglages["enr-annules"]); if (!l.includes(nom)) l.push(nom); BASE.reglages["enr-annules"] = JSON.stringify(l); sauver(); } return nom; }
+function vfcAbandon(revenir) { if (!VFCT) return; VFCT = null; vfcArreterEnr(); lireEtat(); if (revenir) { aller("sante"); toast("✕ Test arrêté : rien n'a été gardé."); } }
+function vfcFinir() { const type = VFCT.type, nom = vfcArreterEnr(); VFCT = null; lireEtat(); const R = nom ? lireEnregistrement(nom) : null, e = R ? N.vfcTestNoter(BASE, R, type) : null;
+  if (!e) { Pont.parler("Test terminé, mais pas assez de battements propres."); aller("sante"); info("⚠️ Test pas exploitable", "<p>Pas assez de battements propres. Mouille bien la ceinture, serre-la sous les pectoraux, et ne bouge pas.</p>"); return; }
+  sauver(); VFCR = e; const v = e.verdict; Pont.parler("Test terminé. V F C " + String(Math.round(e.rmssd)) + ". Fréquence cardiaque " + e.fc + "." + (v.feu === "🟢" ? " Feu vert." : v.feu === "🟠" ? " Feu orange." : v.feu === "🔴" ? " Feu rouge." : ""));
+  aller("sante"); fenetre('<div class="t">🧘 Résultat du test</div><pre style="white-space:pre-wrap;font-size:16px;font-family:inherit">' + esc(N.vfcTestTxt(e, N.vfcTests(BASE))) + '</pre><div class="ligne"><button class="sec" data-do="vfcCopier">📋 Copier</button><button class="main" data-do="fermer">OK</button></div>'); }
+function htmlVfcTests() { const l = N.vfcTests(BASE); if (!l.length) return '<h2>🧘 Tests VFC</h2><p class="gris">Pas encore de test. Le plus utile : 🌅 au réveil, presque chaque matin.</p>';
+  return '<h2>🧘 Tests VFC (' + l.length + ')</h2><table><thead><tr><th>Jour</th><th>Test</th><th class="n">Après</th><th class="n">FC</th><th class="n">VFC ms</th><th class="n">Feu</th></tr></thead><tbody>' + l.slice().reverse().slice(0, 30).map(e => { const v = N.vfcFeu(l, e), T = N.VFC_TYPES[e.type] || {};
+    return '<tr><td>' + esc(N.jourCourt(e.t)) + '<br><span class="gris">' + N.heure(e.t) + '</span></td><td>' + (T.ic || "") + " " + esc(T.nom || e.type) + '</td><td class="n">' + (e.apres ? (e.apres.min >= 999 ? "–" : e.apres.min + " min" + (e.chute1 != null && e.apres.min <= 2 ? '<br><span class="gris">−' + e.chute1 + " en 1 min</span>" : "")) : "") + '</td><td class="n">' + e.fc + '</td><td class="n"><b>' + String(e.rmssd).replace(".", ",") + '</b>' + (e.fiable ? "" : " ⚠️") + '</td><td class="n">' + (v.feu || '<span class="gris">' + v.n + "/7</span>") + '</td></tr>'; }).join("") +
+    '</tbody></table><div class="ligne"><button class="sec petit" data-do="vfcCopierTout">📋 Copier les tests VFC</button></div>'; }
 /* ➕ Échauffement compté dans la séance (essai 72) : un appui, annulable (↩ ou bouton Annuler). */
 function echaufChanger(id, inclure) { const x = N.lignesHistorique(BASE).find(l => l.id === id), R = x && x.ref && x.ref.n && x.ref.n.h10rec; if (!R) return;
   const avant = JSON.stringify({ l: R.l, res: R.res, e: R.echaufInclus });
@@ -1870,6 +1904,8 @@ const ACTIONS = {
   prevBascule: () => { const v = Pont.prevBasculer(); if (S.gps) S.gps.prevOn = v; majSeance(); },
   copierRR: (b) => { const x = N.lignesHistorique(BASE).find(l => l.id === b.dataset.id), R = x && x.ref && x.ref.n && x.ref.n.h10rec; const t = R ? N.rrTexte(R) : ""; if (t) copie(t, "RR bruts (VFC)"); },
   copierDetail: (b) => { const t = N.detailLigne(BASE, b.dataset.id, Pont.version()); if (t) copie(t, "Détail de la séance"); },
+  vfcChoisir: () => vfcChoisir(), vfcLancer: (b) => vfcLancer(b.dataset.t), vfcStop: () => vfcAbandon(true), vfcCopier: () => { const t = VFCR ? N.vfcTestTxt(VFCR, N.vfcTests(BASE)) : ""; if (t) copie(t, "test VFC"); },
+  vfcCopierTout: () => { const t = N.vfcTestsTableTxt(BASE); if (t) copie(t, "tests VFC"); },
   echaufInclure: (b) => echaufChanger(b.dataset.id, true), echaufRetirer: (b) => echaufChanger(b.dataset.id, false),
   supprimer: (b) => supprimerSeance(b.dataset.id), remettre: (b) => remettreSeance(Number(b.dataset.t), b.dataset.id),
   fiche: (b) => aller("fiche", b.dataset.f), onglet: (b) => { PRECEDENT = null; aller(b.dataset.o); },
