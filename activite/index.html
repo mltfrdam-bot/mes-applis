@@ -1036,10 +1036,12 @@ function fantomeChoisir(b) { const R = N.recParDebut(BASE, Number(b.dataset.t));
   if (deja) { toast("Fantôme retiré."); vueHistorique(); return; } if (!N.gpsPour(BASE, act)) N.gpsBasculer(BASE, act); BASE.reglages["act-courante"] = act; sauver(); aller("activites"); toast("👻 Fantôme choisi. Touche « Démarrer » pour courir contre lui.", 4000); }
 function majDemarrer() { $("#bDemarrer").textContent = REPS ? "● Séance en cours : " + N.repsCourant(REPS).exo : S.enr ? "● Séance en cours : " + N.actInfo(S.enr.act).nom : "▶ Démarrer " + N.actInfo(actCourante()).nom + (fantomePret(actCourante()) ? " 👻" : ""); }
 function choisirAct(a) { BASE.reglages["act-courante"] = a; sauver(); vueActivites(); }
-function nouvelleAct() { fenetre('<div class="t">➕ Nouvelle activité</div><label for="naNom">Son nom (ex. Corde à sauter)</label><input id="naNom" maxlength="30" autocomplete="off"><div class="ligne"><button class="main" data-do="creerAct">Créer l\'activité</button><button class="sec" data-do="fermer">Annuler</button></div><p class="aide" style="margin-top:10px">Un exercice compté en répétitions (tractions, fentes, gainage…) ? Il a sa fiche : comptage, charge, séries, repos, côté.</p><div class="ligne"><button class="sec" data-do="creerExoFiche">🏋️ Créer un exercice de muscu</button></div>'); setTimeout(() => { const i = $("#naNom"); if (i) i.focus(); }, 50); }
+let NA_GPS = false;   /* essai 81 : « Avec GPS ? » dès la création (avant : seulement dans ⚙️) */
+function naGps(b) { NA_GPS = b.dataset.v === "1"; document.querySelectorAll('#boite .chip[data-do="naGps"]').forEach(x => x.setAttribute("aria-pressed", String(x.dataset.v === (NA_GPS ? "1" : "0")))); }
+function nouvelleAct() { NA_GPS = false; fenetre('<div class="t">➕ Nouvelle activité</div><label for="naNom">Son nom (ex. Corde à sauter)</label><input id="naNom" maxlength="30" autocomplete="off"><p class="aide" style="margin:8px 0 0">📍 Avec GPS (distance, allure, parcours) ?</p><div class="chips"><button class="chip" data-do="naGps" data-v="1" aria-pressed="false">Oui</button><button class="chip" data-do="naGps" data-v="0" aria-pressed="true">Non</button></div><div class="ligne"><button class="main" data-do="creerAct">Créer l\'activité</button><button class="sec" data-do="fermer">Annuler</button></div><p class="aide" style="margin-top:10px">Un exercice compté en répétitions (tractions, fentes, gainage…) ? Il a sa fiche : comptage, charge, séries, repos, côté.</p><div class="ligne"><button class="sec" data-do="creerExoFiche">🏋️ Créer un exercice de muscu</button></div>'); setTimeout(() => { const i = $("#naNom"); if (i) i.focus(); }, 50); }
 function creerAct() { const nom = ($("#naNom").value || "").trim(); if (!nom) return; const existe = N.toutesActs(BASE).find(a => N.actInfo(a).nom.toLowerCase() === nom.toLowerCase() || a.toLowerCase() === nom.toLowerCase());
   const a = existe || nom; if (!existe) { N.actRecreer(BASE, nom); const p = N.lireListe(BASE.reglages["acts-perso"]); p.push(nom); BASE.reglages["acts-perso"] = JSON.stringify(p); }
-  BASE.reglages["acts-masquees"] = JSON.stringify(N.lireListe(BASE.reglages["acts-masquees"]).filter(x => x !== a)); BASE.reglages["act-courante"] = a; sauver(); fermerFenetre(); vueActivites(); }
+  BASE.reglages["acts-masquees"] = JSON.stringify(N.lireListe(BASE.reglages["acts-masquees"]).filter(x => x !== a)); BASE.reglages["act-courante"] = a; if (N.gpsPour(BASE, a) !== NA_GPS) { const o = N.gpsBasculer(BASE, a); try { Pont.gpsRegler(o); } catch (e) {} } sauver(); fermerFenetre(); vueActivites(); toast("➕ « " + N.actInfo(a).nom + " » créée " + (NA_GPS ? "avec" : "sans") + " GPS (modifiable dans ⚙️).", 3000); }
 /* Course, marche, vélo… : avec le GPS. La ceinture reste utilisée si elle est disponible, mais elle n'est pas obligatoire. */
 let DEPART = { sansGps: false, sansCeinture: false };
 function gpsPret() { const g = Pont.gpsEtat();
@@ -1883,6 +1885,7 @@ function remettreSeance(t, id) { if (N.restaurer(BASE, t, id)) { sauver(); toast
 
 /* ===== Tous les appuis passent par ici (un appui simple, jamais d'appui long) ===== */
 const ACTIONS = {
+  naGps,
   rirReglerTour,
   enduCopier,
   sortiePrevoir, sortieChoix, sortieDuree, sortieOk, sortieDetail, sortieCopier, sortieSuppr, sortieAide: () => { fermerFenetre(); aller("fiche", "sorties"); },
