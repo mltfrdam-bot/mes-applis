@@ -49,6 +49,8 @@ jobs:
         run: node activite/tests/test-reserves.js
       - name: Tester la courbe de puissance et la dérive cardiaque (essai 78)
         run: node activite/tests/test-endurance.js
+      - name: Tester la réserve estimée des répétitions (essai 79)
+        run: node activite/tests/test-rir.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK

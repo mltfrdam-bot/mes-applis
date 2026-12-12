@@ -700,10 +700,13 @@ function repsSeance(st, maintenant) { const notes = [];
 function seriesDetail(e) { const tl = (e.tl || []).slice().sort((x, y) => x - y), cs = e.series || [], sers = []; let i = 0;
   if (cs.length && cs.reduce((a, x) => a + x, 0) === tl.length) cs.forEach(k => { sers.push(tl.slice(i, i + k)); i += k; }); else { let c = null; tl.forEach((t, k) => { if (!c || t - tl[k - 1] > 5) { c = []; sers.push(c); } c.push(t); }); }
   return sers.filter(x => x.length).map((x, k) => ({ n: x.length, duree: x[x.length - 1] - x[0], repos: k ? x[0] - sers[k - 1][sers[k - 1].length - 1] : null })); }
+/* 🎯 essai 79 : colonne « ralentissement → réserve » du détail (séries comptées appui par appui seulement) */
+function rirCellule(e, i) { if (e.declares && e.declares[i]) return "–"; const tl = (e.tl || []).slice().sort((x, y) => x - y), cs = e.series || []; if (!cs.length || cs.reduce((a, x) => a + x, 0) !== tl.length) return "–";
+  let k = 0; for (let j = 0; j < i; j++) k += cs[j]; const r = repsReserve(tl.slice(k, k + cs[i]), e.rirRf ? { Rf: e.rirRf, n: 1 } : null); return r ? (r.pct >= 0 ? "+" : "") + r.pct + " % → " + rirTxt(r.rir) : "–"; }
 const seriesTxt = (e) => (e.series || []).map((n, i) => n + (e.cotes && e.cotes[i] ? e.cotes[i] : "")).join("-");
-function tableSeries(D, nom, e) { D.push("", nom + " — série | répétitions | durée | repos avant | charge | difficulté | FC départ/max/fin");
+function tableSeries(D, nom, e) { D.push("", nom + " — série | répétitions | durée | repos avant | charge | difficulté | FC départ/max/fin | ralentissement → réserve estimée");
   if (e.reglage) D.push("Réglages utilisés : " + [e.reglage.series ? pl(e.reglage.series, "série") + " prévues" : "séries libres", "objectif " + (e.reglage.obj || "libre"), "repos " + (e.reglage.repos ? gm(e.reglage.repos) : "libre"), e.reglage.comptage === "total" ? "total donné en fin de série" : e.reglage.comptage === "duree" ? "durée en secondes (1 = 1 seconde tenue)" : "un appui par répétition", e.reglage.cote === "alterne" ? "un côté à la fois" : ""].filter(Boolean).join(" · "));
-  seriesDetail(e).forEach((x, i) => D.push((i + 1) + (e.cotes && e.cotes[i] ? " (" + (e.cotes[i] === "G" ? "gauche" : "droite") + ")" : "") + (e.declares && e.declares[i] ? " ✋" : "") + " | " + x.n + " | " + Math.round(x.duree) + " s | " + (x.repos == null ? "–" : gm(x.repos)) + " | " + (e.charges && e.charges[i] ? chargeVal(e.charges[i], e.chargeType) : "–") + " | " + (e.diffs && e.diffs[i] != null && DIFF[e.diffs[i]] ? DIFF[e.diffs[i]] : "–") + " | " + (e.fcs && e.fcs[i] ? e.fcs[i].map(v => v || "–").join("/") : "–")));
+  seriesDetail(e).forEach((x, i) => D.push((i + 1) + (e.cotes && e.cotes[i] ? " (" + (e.cotes[i] === "G" ? "gauche" : "droite") + ")" : "") + (e.declares && e.declares[i] ? " ✋" : "") + " | " + x.n + " | " + Math.round(x.duree) + " s | " + (x.repos == null ? "–" : gm(x.repos)) + " | " + (e.charges && e.charges[i] ? chargeVal(e.charges[i], e.chargeType) : "–") + " | " + (e.diffs && e.diffs[i] != null && DIFF[e.diffs[i]] ? DIFF[e.diffs[i]] : "–") + " | " + (e.fcs && e.fcs[i] ? e.fcs[i].map(v => v || "–").join("/") : "–") + " | " + rirCellule(e, i)));
   (e.idees || []).forEach(x => D.push("📝 " + (x.s ? "après la série " + x.s : "avant la 1re série") + " (" + hhmm(x.h) + ") : " + x.txt));
   if (e.manuels) D.push(pl(e.manuels, "répétition ajoutée", "répétitions ajoutées") + " avec +1"); if (e.declares && e.declares.some(Boolean)) D.push("✋ = total donné en fin de série (heure de chaque répétition estimée)");
   const f = fantRepsBilan(e); if (f) { D.push("", "👻 Fantôme : " + f.nom + " — " + f.texte, "Série | Moi | Fantôme | Écart | Écart total"); f.lignes.forEach(l => D.push([l.n, l.moi == null ? "–" : l.moi, l.lui == null ? "–" : l.lui, l.moi == null || l.lui == null ? "–" : signe(l.moi - l.lui), signe(l.cumul)].join(" | "))); } }
@@ -1273,6 +1276,26 @@ function enduranceTxt(E) { const T = ["📈 PUISSANCE ET ENDURANCE — Journal d
   if (E.foot.length) { T.push("", "Footing | Distance | Allure | FC moy | Mètres par minute ÷ FC"); E.foot.forEach(f => T.push(jourTxt(isoJour(f.t)) + " | " + kmTxt(f.dist) + " | " + f.allure + " | " + f.fc + " | " + String(f.ef).replace(".", ","))); }
   return T.join("\n"); }
 
+/* ===== 🎯 essai 79 : ralentissement des répétitions → répétitions en réserve (ESTIMATION) =====
+   Chaque appui = une répétition : le temps entre deux appuis s'allonge quand le muscle fatigue (comme la vitesse qui baisse).
+   ref = moyenne des 3 répétitions les plus rapides parmi les 5 premiers intervalles ; fin = moyenne des 2 derniers (une pause est comptée au plus 3 × ref).
+   ralentissement = fin ÷ ref. À l'échec, Frédéric ralentit d'environ Rf (1,8 par défaut, appris sur ses séries notées « 🥵 Très difficile »).
+   Seuils : 0 en réserve = Rf ; 1 = 75 % du ralentissement final ; 2 = 55 % ; 3 = 38 % ; 4 = 25 %. Au moins 6 répétitions. */
+const RIR_PART = [1, 0.75, 0.55, 0.38, 0.25];
+function repsRalenti(tl) { const t = (tl || []).map(Number).filter(x => x >= 0); if (t.length < 6) return null; const d = []; for (let i = 1; i < t.length; i++) d.push(Math.max(0.1, t[i] - t[i - 1]));
+  const deb = d.slice(0, 5).sort((a, b) => a - b).slice(0, 3), ref = deb.reduce((a, x) => a + x, 0) / deb.length, f = d.slice(-2).map(x => Math.min(x, 3 * ref)), fin = f.reduce((a, x) => a + x, 0) / f.length;
+  return { ref: Math.round(ref * 100) / 100, fin: Math.round(fin * 100) / 100, ratio: Math.round(fin / ref * 100) / 100, pct: Math.round((fin / ref - 1) * 100) }; }
+function rirDepuisRatio(ratio, Rf) { const R = Math.max(1.3, Math.min(3, Rf || 1.8)); for (let n = 0; n < RIR_PART.length; n++) if (ratio >= 1 + (R - 1) * RIR_PART[n]) return n; return 5; }
+function rirTxt(n) { return n >= 5 ? "5 ou plus" : n === 0 ? "0 (échec tout proche)" : String(n); }
+/* séries d'un exercice dans l'Historique, découpées comme dans le détail, avec leur difficulté */
+function seriesExo(base, exo) { const L = []; base.courses.forEach(c => (c.notes || []).forEach(n => { const e = n.reps || n.pompes; if (!e || !e.tl || !e.tl.length) return; const nom = n.reps ? n.reps.exo : "Pompes"; if (nom !== exo) return;
+  const tl = e.tl.slice().sort((x, y) => x - y), cs = e.series || []; let i = 0, sers = []; if (cs.length && cs.reduce((a, x) => a + x, 0) === tl.length) cs.forEach(k => { sers.push(tl.slice(i, i + k)); i += k; }); else return;
+  sers.forEach((x, k) => { if (!(e.declares && e.declares[k])) L.push({ t: n.t || c.debut || 0, tl: x, diff: e.diffs ? e.diffs[k] : null }); }); })); return L.sort((a, b) => a.t - b.t); }
+/* ralentissement à l'échec appris sur les séries « 🥵 Très difficile » (les 5 dernières) */
+function rirCalib(base, exo) { const r = seriesExo(base, exo).filter(x => x.diff === 4).map(x => repsRalenti(x.tl)).filter(x => x && x.ratio > 1.1).slice(-5).map(x => x.ratio).sort((a, b) => a - b);
+  return r.length ? { Rf: Math.max(1.3, Math.min(3, r[Math.floor(r.length / 2)])), n: r.length } : { Rf: 1.8, n: 0 }; }
+function repsReserve(tl, calib) { const r = repsRalenti(tl); if (!r) return null; const c = calib || { Rf: 1.8, n: 0 }; return Object.assign(r, { rir: rirDepuisRatio(r.ratio, c.Rf), appris: c.n > 0 }); }
+
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
 const VELO_MODES = ["libre", "ERG", "pente", "résistance", "VTT"];
 /* code du rapport de Mon VTT : 302106 = 30×21 vitesse 6 (essai 42) ; ancien format 3021 = 30×21 */
@@ -1534,7 +1557,8 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
-  PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt };
+  PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
+  RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule };
 g.Noyau = N;
 if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : globalThis);
