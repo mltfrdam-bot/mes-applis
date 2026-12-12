@@ -860,7 +860,7 @@ function detailH10(T, R, imp, base, actL) { if (R.echaufInclus) T.push(echaufInc
     if (R.coupures) T.push("Reprises après fermeture de l'appli : " + R.coupures); }
   if (G) tablesGps(T, R, g);
   const fb = fantBilan(R); if (fb) lignesFantome(T, fb);
-  vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R, R.act || actL).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x));
+  vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R, R.act || actL).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x)); zonesTxt(R, FC_PROFIL).forEach(x => T.push(x));
   T.push("", "Minute | " + (G ? "Distance (m) | Allure | " : "") + "FC moy | FC max | Impacts | Mouvement moy (g) | Force max (g) | Secondes");
   const parMin = new Map(); L.forEach(x => { const k = Math.floor(x[0] / 60); if (!parMin.has(k)) parMin.set(k, []); parMin.get(k).push(x); });
   if (G) for (let k = 0; k * 60 < G.duree; k++) if (!parMin.has(k)) parMin.set(k, []);
@@ -1156,6 +1156,16 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
     dj.forEach(x => x.s.forEach(v => T.push("- 😣 " + x.zone + " " + v.niveau + "/10" + (v.heure ? " à " + v.heure : "") + (v.note ? " · " + v.note : ""))));
     if (sj && sj.siestes && sj.siestes.length) T.push("- 😴 Sieste : " + sj.siestes.map(m => m + " min").join(", ")); });
   return T.join("\n"); }
+
+/* ===== ❤️ Courbe du cœur et zones d'une séance (essai 84, validé le 12/12/2026) — mêmes zones que le tableau de bord (% de la FC max) ===== */
+function zoneDe(fc, P) { const f = fc / P.max; let z = 0; while (z < 4 && f >= ZONES[z + 1][0]) z++; return z; }
+function zonesSeance(R, P) { P = P || FC_PROFIL; const zones = ZONES.map((z, i) => ({ n: i + 1, nom: z[1], bas: Math.round(P.max * z[0]), haut: i < 4 ? Math.round(P.max * ZONES[i + 1][0]) - 1 : null, sec: 0 }));
+  let prec = null; (R.l || []).forEach(y => { const fc = y[1]; if (prec != null && fc > 0) { const dt = y[0] - prec; if (dt > 0 && dt <= 10) zones[zoneDe(fc, P)].sec += dt; } prec = y[0]; });
+  const tot = zones.reduce((a, z) => a + z.sec, 0); zones.forEach(z => z.part = tot ? Math.round(100 * z.sec / tot) : 0); return { zones, tot }; }
+function fcCourbe(R, pas) { pas = pas || 10; const m = new Map(); (R.l || []).forEach(y => { if (!(y[1] > 0)) return; const k = Math.floor(y[0] / pas); const v = m.get(k) || [0, 0]; v[0] += y[1]; v[1]++; m.set(k, v); });
+  return [...m.keys()].sort((a, b) => a - b).map(k => [k * pas, Math.round(m.get(k)[0] / m.get(k)[1])]); }
+function zonesTxt(R, P) { P = P || FC_PROFIL; const Z = zonesSeance(R, P); if (!Z.tot) return []; const T = ["", "❤️ Zones de cardio (FC max " + P.max + ")", "Zone | FC | Temps | Part"];
+  Z.zones.forEach(z => T.push(z.n + " " + z.nom + " | " + (z.haut ? z.bas + "-" + z.haut : "≥ " + z.bas) + " | " + dureeCourte(z.sec) + " | " + z.part + " %")); return T; }
 
 /* ===== 📊 Tableau de bord façon COROS (essai 61, validé le 08/12) =====
    Fatigue = charge des 7 derniers jours ; forme de fond = moyenne d'une semaine sur les 4 dernières (comme le 📋 rapport) ; rapport = fatigue ÷ fond.
@@ -1629,7 +1639,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
-  respiration, respirationSeance, recupEfforts, recupTxt, respTxt };
+  respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES };
 g.Noyau = N;
 if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : globalThis);
