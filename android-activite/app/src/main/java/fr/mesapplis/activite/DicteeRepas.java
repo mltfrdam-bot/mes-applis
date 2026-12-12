@@ -329,8 +329,8 @@ public class DicteeRepas extends Activity {
             if (x.type.equals("sortie")) {   // 📅 essai 76 : la sortie va au Journal (rappel 1 h avant programmé tout de suite)
                 try {
                     long t;
-                    if (x.heure != null) { java.util.Calendar k = java.util.Calendar.getInstance(); String[] hm2 = x.heure.split(":"); k.set(java.util.Calendar.HOUR_OF_DAY, Integer.parseInt(hm2[0])); k.set(java.util.Calendar.MINUTE, Integer.parseInt(hm2[1])); k.set(java.util.Calendar.SECOND, 0); k.set(java.util.Calendar.MILLISECOND, 0);
-                        if (k.getTimeInMillis() < System.currentTimeMillis() - 5 * 60000L) k.add(java.util.Calendar.DAY_OF_MONTH, 1); t = k.getTimeInMillis(); }
+                    if (x.heure != null) { java.util.Calendar kc = java.util.Calendar.getInstance(); String[] hm2 = x.heure.split(":"); kc.set(java.util.Calendar.HOUR_OF_DAY, Integer.parseInt(hm2[0])); kc.set(java.util.Calendar.MINUTE, Integer.parseInt(hm2[1])); kc.set(java.util.Calendar.SECOND, 0); kc.set(java.util.Calendar.MILLISECOND, 0);
+                        if (kc.getTimeInMillis() < System.currentTimeMillis() - 5 * 60000L) kc.add(java.util.Calendar.DAY_OF_MONTH, 1); t = kc.getTimeInMillis(); }
                     else t = Math.round((System.currentTimeMillis() + x.dans * 60000L) / 60000.0) * 60000L;
                     JSONObject o = new JSONObject().put("id", "s" + Long.toString(ts, 36)).put("t", t).put("act", x.act).put("duree", x.duree).put("intensite", x.intensite).put("titre", x.ecrit + " — dans 1 h");
                     RappelSortie.ajouterDictee(this, o); n++;
