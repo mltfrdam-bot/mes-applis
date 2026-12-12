@@ -762,6 +762,42 @@ function vfcTxt(R) { const V = vfcSuivi(R); if (!V) return []; const S = V.seuil
 function rrTexte(R) { const L = rrListe(R); if (!L.length) return ""; const T = ["RR BRUTS — " + actInfo(R.act).nom + " — " + dateHeure(R.debut) + " — " + L.length + " battements", "seconde : intervalles en ms"]; let s = -1, cur = null;
   L.forEach(x => { if (x[0] !== s) { if (cur) T.push(cur.join(" ")); s = x[0]; cur = [s + ":"]; } cur.push(x[1]); }); if (cur) T.push(cur.join(" ")); return T.join("\n"); }
 
+/* ===== 🧘 VFC de repos dans les moments calmes (essai 82, validé le 12/12/2026) =====
+   Seulement pour les activités créées par Frédéric (travail : Vrd, chantier…), pas Course, Tennis, Pompes, Muscu, Vélo, Marche, Home-trainer.
+   Moment calme = au moins 5 min de suite sans impact et mouvement moyen ≤ 0,03 g (3 s agitées tolérées), cœur stable (écart ≤ 15 entre minutes).
+   Les 30 premières secondes sont retirées (le cœur se pose). VFC = RMSSD sur les battements propres consécutifs ; fiable si ≤ 1 % d'artefacts.
+   Valeur de la journée = le plus long moment calme fiable. Comparée aux 7 dernières journées de la même activité (feu comme les tests VFC). */
+const CALME_MIN = 300, CALME_POSE = 30, CALME_MVT = 30, CALME_FC = 15;
+const vfcCalmeAct = (a) => !!a && !ACTS.some(x => x[0] === a) && a !== "vfc";
+function calmesSegments(R) { const L = (R.l || []).slice().sort((a, b) => a[0] - b[0]), out = []; let a = null, der = null, agite = 0;
+  const fermer = () => { if (a != null && der - a >= CALME_MIN) out.push([a, der]); a = null; agite = 0; };
+  L.forEach(x => { const calme = !(x[4] > 0) && (x[2] == null || x[2] <= CALME_MVT);
+    if (a != null && x[0] - der > 6) fermer();
+    if (calme) { if (a == null) a = x[0]; der = x[0]; agite = 0; } else if (a != null && ++agite > 3) fermer(); });
+  fermer();
+  return out.filter(([d, f]) => { const m = new Map(); L.forEach(x => { if (x[0] >= d + CALME_POSE && x[0] <= f && x[1] > 0) { const k = Math.floor(x[0] / 60); if (!m.has(k)) m.set(k, []); m.get(k).push(x[1]); } });
+    const moy = [...m.values()].filter(v => v.length >= 20).map(v => v.reduce((s, y) => s + y, 0) / v.length); return moy.length && Math.max(...moy) - Math.min(...moy) <= CALME_FC; }); }
+function vfcCalme(R) { if (!R || !Array.isArray(R.rr)) return null; const S = calmesSegments(R); if (!S.length) return { moments: [] };
+  const L = rrListe(R), ok = rrArtefacts(L), moments = S.map(([d, f]) => { const a = d + CALME_POSE; let n = 0, bons = 0, som = 0, sd = 0, nd = 0;
+    for (let i = 0; i < L.length; i++) { const t = L[i][0]; if (t < a || t > f) continue; n++; if (!ok[i]) continue; bons++; som += L[i][1];
+      if (i > 0 && ok[i - 1] && L[i - 1][0] >= a) { const e = L[i][1] - L[i - 1][1]; sd += e * e; nd++; } }
+    if (bons < 100 || nd < 80) return { de: d, a: f, n, fiable: false };
+    const rm = Math.sqrt(sd / nd), art = Math.round((n - bons) / n * 1000) / 10; return { de: d, a: f, n, art, rmssd: Math.round(rm * 10) / 10, ln: Math.round(Math.log(rm) * 100) / 100, fc: Math.round(60000 * bons / som), fiable: art <= 1 }; });
+  const f = moments.filter(m => m.fiable).sort((x, y) => (y.a - y.de) - (x.a - x.de)); return { moments, jour: f[0] || null }; }
+function vfcCalmeHisto(base, R, act) { const l = []; if (!base) return l;
+  paires(base.courses || []).forEach(({ c, n }) => { const Q = n.h10rec; if (!Q || Q === R || Q.debut >= R.debut || (Q.act || c.act) !== act) return; const v = vfcCalme(Q); if (v && v.jour) l.push(Object.assign({ t: Q.debut }, v.jour)); });
+  return l.sort((a, b) => a.t - b.t); }
+function vfcCalmeTxt(R, base, act) { act = act || (R && R.act); if (!vfcCalmeAct(act) || !Array.isArray(R.rr) || !R.rr.length) return [];
+  const V = vfcCalme(R), h = (s) => heure(R.debut + s * 1000), T = ["", "🧘 VFC de repos (moments calmes d'au moins 5 min, sans bouger)"];
+  if (!V || !V.moments.length) { T.push("Pas de mesure : aucun moment calme d'au moins 5 min."); return T; }
+  V.moments.forEach(m => T.push("- " + h(m.de) + " à " + h(m.a) + " (" + Math.round((m.a - m.de) / 60) + " min) : " + (m.rmssd != null ? "VFC " + String(m.rmssd).replace(".", ",") + " ms · FC " + m.fc + " · " + String(m.art).replace(".", ",") + " % d'artefacts" : "pas assez de battements") + (m.fiable ? (m === V.jour ? " ← valeur du jour" : "") : " ⚠️ pas fiable")));
+  if (!V.jour) { T.push("Pas de valeur du jour : aucun moment calme fiable (trop d'artefacts)."); return T; }
+  const H = vfcCalmeHisto(base, R, act), ref = H.slice(-7);
+  if (ref.length) T.push("Journées précédentes : " + ref.map(x => jourCourt(x.t) + " " + String(x.rmssd).replace(".", ",")).join(" · ") + " ms");
+  if (ref.length < 7) T.push("Pas encore de feu : " + ref.length + " journée" + (ref.length > 1 ? "s" : "") + " sur 7 pour connaître ton habitude.");
+  else { const v = vfcFeu(ref.map(x => Object.assign({ type: "calme" }, x)), Object.assign({ t: R.debut, type: "calme" }, V.jour)); T.push(v.feu + " " + FEU_TXT[v.feu] + " (habitude : " + String(v.moy).replace(".", ",") + " ms, FC " + v.fcMoy + ")"); }
+  return T; }
+
 /* ===== 🧘 Tests VFC au repos (essai 73, validé le 11/12/2026) =====
    Réveil (allongé) et avant séance (assis) : 1 min pour se poser + 2 min de mesure. Après séance : 5 min assis, chute de FC à 1 et 2 min
    (si commencé dans les 2 min après la fin) et VFC sur les 2 dernières minutes. VFC = RMSSD (ms) sur les battements propres consécutifs.
@@ -813,7 +849,7 @@ function vfcTestsTableTxt(base) { const l = vfcTests(base); if (!l.length) retur
 function manquesH10(R) { const L = R.l || [], fin = R.fin ? Math.round((R.fin - R.debut) / 1000) : (L.length ? L[L.length - 1][0] + 1 : 0), trous = []; let petits = 0, prec = -1;
   const vu = (jusqua) => { const m = jusqua - prec - 1; if (m > 5) trous.push({ a: prec + 1, duree: m }); else if (m >= 1) petits += m; };
   L.forEach(x => { vu(x[0]); prec = x[0]; }); vu(fin); return { trous, petits, fin }; }
-function detailH10(T, R, imp) { if (R.echaufInclus) T.push(echaufInclusTxt(R)); const L = R.l || [], b = bilanEnregistrement(R), m = manquesH10(R), h = (sec) => heureS(R.debut + sec * 1000), g = b.gps, G = g && g.ok ? R.gps : null;
+function detailH10(T, R, imp, base, actL) { if (R.echaufInclus) T.push(echaufInclusTxt(R)); const L = R.l || [], b = bilanEnregistrement(R), m = manquesH10(R), h = (sec) => heureS(R.debut + sec * 1000), g = b.gps, G = g && g.ok ? R.gps : null;
   if (g) lignesGps(T, g); if (R.velo) lignesVelo(R).forEach(x => T.push(x));
   if (b.charge != null) T.push("Charge d'entraînement (méthode COROS) : " + b.charge + " (FC repos " + b.profil.repos + ", FC max " + b.profil.max + ")");
   if (b.sansCeinture && g) T.push("Sans ceinture : pas de cardio ni de mouvement.");
@@ -824,7 +860,7 @@ function detailH10(T, R, imp) { if (R.echaufInclus) T.push(echaufInclusTxt(R)); 
     if (R.coupures) T.push("Reprises après fermeture de l'appli : " + R.coupures); }
   if (G) tablesGps(T, R, g);
   const fb = fantBilan(R); if (fb) lignesFantome(T, fb);
-  vfcTxt(R).forEach(x => T.push(x)); respTxt(R).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x));
+  vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x));
   T.push("", "Minute | " + (G ? "Distance (m) | Allure | " : "") + "FC moy | FC max | Impacts | Mouvement moy (g) | Force max (g) | Secondes");
   const parMin = new Map(); L.forEach(x => { const k = Math.floor(x[0] / 60); if (!parMin.has(k)) parMin.set(k, []); parMin.get(k).push(x); });
   if (G) for (let k = 0; k * 60 < G.duree; k++) if (!parMin.has(k)) parMin.set(k, []);
@@ -836,7 +872,7 @@ function detailLigne(base, idLigne, version) { const x = lignesHistorique(base).
   const T = ["DÉTAIL — " + actInfo(x.act).nom + (x.journee ? " (journée)" : "") + " — " + dateHeure(x.t) + (version ? " (APK " + version + ")" : ""), "Durée " + dureeTxt(x) + " · " + x.resultat + (x.source ? " (" + x.source + ")" : "") + (x.alerte ? " · " + x.alerte : "")];
   if (x.echauf) T.push(echauffementTxt(x.echauf));
   if (x.ressenti) { const ch = chargeRessentie(x.ressenti, x.duree); T.push("Ressenti : " + ressentiTxt(x.ressenti) + (ch != null ? " · charge ressentie " + ch + " (effort × minutes)" : "")); }
-  if (r.n && r.n.h10rec) { detailH10(T, r.n.h10rec, impLire(base)); if (x.evts) ravitoDetail(T, x.evts, r.n.h10rec); }
+  if (r.n && r.n.h10rec) { detailH10(T, r.n.h10rec, impLire(base), base, x.act); if (x.evts) ravitoDetail(T, x.evts, r.n.h10rec); }
   else if (r.tl) tableSeries(T, "Pompes", { tl: r.tl });
   else { const autres = []; (r.notes || []).forEach(n => { const e = n.reps || n.pompes || n.pjour; if (e && e.tl && e.tl.length) tableSeries(T, n.reps ? n.reps.exo : n.pjour ? "Pompes (journée)" : "Pompes", e); else autres.push(detailNote(n)); });
     if (autres.length) { T.push("", "Notes :"); autres.forEach(a => T.push("- " + a)); } }
@@ -1580,7 +1616,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, programmesLire, progDuree, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
-  detailLigne, VFC_TYPES, VFC_DELAIS, vfcRepos, vfcFinSeance, vfcTests, vfcFeu, vfcTestNoter, vfcTestTxt, vfcTestsTableTxt, echauffementInclure, echauffementRetirer, echaufInclusTxt, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
+  detailLigne, VFC_TYPES, VFC_DELAIS, vfcRepos, vfcFinSeance, vfcTests, vfcFeu, vfcTestNoter, vfcTestTxt, vfcTestsTableTxt, echauffementInclure, echauffementRetirer, echaufInclusTxt, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, calmesSegments, vfcCalme, vfcCalmeTxt, vfcCalmeAct, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
   gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursDplus, vttCodeTxt,
