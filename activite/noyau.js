@@ -1089,6 +1089,8 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
       T.push("Sommeil ⌚ COROS : " + pl(W.length, "nuit") + (dm.length ? " · dormi en moyenne " + hm(dm.reduce((a, n) => a + n.dormi, 0) / dm.length * 60) : "") + (sc.length ? " · note moyenne " + Math.round(sc.reduce((a, n) => a + n.score, 0) / sc.length) + "/100" : "")); } }
   if (S.nut) { const RV = reservesBilan(base, S, now); T.push("⛽ Réserves de sucre estimées : " + RV.pct + " % (muscles " + RV.pctM + " %, foie " + RV.pctF + " %)" + (RV.fiable ? "" : " — repas pas assez notés sur 48 h"));
     sortiesLire(base, now).filter(s => s.t > now).forEach(s => { const B = sortieBilan(base, S, s, now); T.push("📅 Sortie prévue : " + B.titre + " · réserves au départ ~" + B.pctDepart + " %, à l'arrivée ~" + B.pctApres + " %"); }); }
+  { const VL = seancesVelo(base); if (VL.length) { const C = puissanceCourbe(base); T.push("📈 FTP estimée : " + (C.ftp != null ? C.ftp + " W" + (C.approx ? " (approximative)" : "") : "–") + " · meilleurs : " + C.durees.filter(x => x.w != null).map(x => x.nom + " " + x.w + " W").join(", "));
+    VL.filter(o => jours.includes(isoJour(o.ligne.t))).forEach(o => T.push("🚲 Home-trainer " + jourTxt(isoJour(o.ligne.t)) + " : " + deriveTxt(deriveVelo(o.R)))); } }
   const DA = douleursActives(S); if (DA.length) T.push("Douleurs en cours : " + DA.map(d => d.zone + (d.dernier ? " " + d.dernier.niveau + "/10 (" + jourTxt(d.dernier.date) + ")" : d.intensite ? " (" + d.intensite.toLowerCase() + ")" : "")).join(" · "));
   { const P = ((S.sante) || []).filter(e => e.poids && jours.includes(e.date)).sort((a, b) => a.date.localeCompare(b.date)); if (P.length) T.push("Poids : " + P.map(e => jourTxt(e.date) + " " + String(e.poids).replace(".", ",") + " kg").join(" · ")); }
   { const NL = notesLire(base).filter(n => jours.includes(isoJour(n.ts)) && !n.fait && n.cat !== "btp"); if (NL.length) T.push("📝 Notes « à regarder plus tard » : " + NL.length + " (rapport à part, dans 📝)"); }
@@ -1228,6 +1230,49 @@ function actDepuisTexte(base, t) { const n = String(t || "").toLowerCase().norma
   for (const [re, a] of syn) if (re.test(n)) return a;
   const perso = toutesActs(base).find(a => { const nom = actInfo(a).nom.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); return nom.length >= 3 && n.indexOf(nom) >= 0; }); return perso || null; }
 
+/* ===== 📈 essai 78 : courbe de puissance, FTP estimée, dérive cardiaque, efficacité (données déjà enregistrées) =====
+   - Meilleure puissance moyenne sur 5 s, 1 min, 5 min, 20 min, 1 h, sur toutes les séances home-trainer (watts du KICKR, seconde par seconde).
+   - FTP estimée = 95 % du meilleur 20 min (ou le meilleur 1 h s'il est plus haut) ; sans 20 min : 80 % du meilleur 5 min, marquée « approximative ».
+   - Dérive cardiaque (découplage) : après 10 min d'échauffement, watts ÷ FC de la 1re moitié comparé à la 2e moitié. < 5 % = endurance de base solide.
+     Fiable seulement si l'effort est régulier (watts des deux moitiés à ± 10 %) et assez long (20 min après l'échauffement).
+   - Efficacité = watts moyens ÷ FC moyenne (home-trainer), mètres par minute ÷ FC moyenne (footing) : à effort comparable, elle monte quand on progresse. */
+const PUISS_DUREES = [[5, "5 s"], [60, "1 min"], [300, "5 min"], [1200, "20 min"], [3600, "1 h"]];
+function veloSecondes(R) { const L = (R && R.velo && R.velo.l) || []; if (!L.length) return []; const n = Math.min(6 * 3600, (L[L.length - 1][0] || 0) + 1), w = new Array(Math.max(0, n)).fill(null);
+  L.forEach(x => { if (x[0] >= 0 && x[0] < n && x[1] >= 0) w[x[0]] = x[1]; }); return w; }
+function meilleurMoyen(w, d) { if (!w || w.length < d) return null; let s = 0, vides = 0, best = null;
+  for (let i = 0; i < w.length; i++) { s += w[i] || 0; if (w[i] == null) vides++; if (i >= d) { s -= w[i - d] || 0; if (w[i - d] == null) vides--; } if (i >= d - 1 && vides <= d * 0.1) { const m = s / d; if (best == null || m > best) best = m; } }
+  return best == null ? null : Math.round(best); }
+function seancesVelo(base) { return lignesHistorique(base).filter(x => { const R = x.ref && x.ref.n && x.ref.n.h10rec; return R && R.velo && (R.velo.l || []).length > 30; }).map(x => ({ ligne: x, R: x.ref.n.h10rec })); }
+function puissanceCourbe(base, depuis) { const D = PUISS_DUREES.map(([d, nom]) => ({ d, nom, w: null, t: null })), lim = depuis || 0;
+  seancesVelo(base).filter(o => o.ligne.t >= lim).forEach(o => { const w = veloSecondes(o.R); D.forEach(x => { const m = meilleurMoyen(w, x.d); if (m != null && (x.w == null || m > x.w)) { x.w = m; x.t = o.ligne.t; } }); });
+  const b20 = D[3].w, b60 = D[4].w, b5 = D[2].w; let ftp = null, approx = false;
+  if (b20 != null) ftp = Math.round(Math.max(0.95 * b20, b60 || 0)); else if (b5 != null) { ftp = Math.round(0.8 * b5); approx = true; }
+  return { durees: D, ftp, approx }; }
+function fcParSeconde(R) { const f = {}; (R.l || []).forEach(x => { if (x[0] >= 0 && x[1] > 0) f[x[0]] = x[1]; }); return f; }
+function deriveVelo(R, echauf) { const w = veloSecondes(R), f = fcParSeconde(R), e = echauf == null ? 600 : echauf, pts = [];
+  for (let s = e; s < w.length; s++) { const fc = f[s] != null ? f[s] : f[s - 1] != null ? f[s - 1] : f[s + 1]; if (w[s] != null && fc > 0) pts.push([w[s], fc]); }
+  if (pts.length < 20 * 60) return { ok: false, raison: "trop court (20 min après l'échauffement)" };
+  const moit = (a) => { const W = a.reduce((x, p) => x + p[0], 0) / a.length, F = a.reduce((x, p) => x + p[1], 0) / a.length; return { w: W, fc: F, ef: W / F }; };
+  const h = Math.floor(pts.length / 2), A = moit(pts.slice(0, h)), B = moit(pts.slice(h)), T = moit(pts);
+  if (T.w < 40) return { ok: false, raison: "pas assez de watts" };
+  const derive = Math.round((A.ef - B.ef) / A.ef * 1000) / 10, regulier = Math.abs(B.w - A.w) / A.w <= 0.1;
+  return { ok: true, derive, regulier, ef: Math.round(T.ef * 100) / 100, wMoy: Math.round(T.w), fcMoy: Math.round(T.fc), w1: Math.round(A.w), w2: Math.round(B.w), fc1: Math.round(A.fc), fc2: Math.round(B.fc), min: Math.round(pts.length / 60) }; }
+function deriveTxt(D) { if (!D || !D.ok) return "dérive : " + ((D && D.raison) || "–"); const v = String(D.derive).replace(".", ",");
+  return "dérive " + (D.derive > 0 ? "+" : "") + v + " %" + (!D.regulier ? " (effort pas régulier : à prendre avec prudence)" : D.derive < 5 ? " (endurance solide)" : D.derive < 8 ? " (correcte)" : " (base d'endurance à renforcer)"); }
+/* Footing : efficacité = vitesse (m/min) ÷ FC moyenne */
+function efficaciteFooting(x) { const R = x.ref && x.ref.n && x.ref.n.h10rec, g = R && gpsBilan(R), fc = R && R.res && R.res.fcMoy; if (!g || !g.ok || !fc || !(g.temps > 600) || !(g.dist > 1000)) return null;
+  return { ef: Math.round(g.dist / (g.temps / 60) / fc * 100) / 100, dist: g.dist, temps: g.temps, fc, allure: g.allure }; }
+function enduranceBilan(base, nb) { const n = nb || 8;
+  const velo = seancesVelo(base).sort((a, b) => b.ligne.t - a.ligne.t).slice(0, n).map(o => Object.assign({ t: o.ligne.t, duree: o.ligne.duree }, deriveVelo(o.R)));
+  const foot = lignesHistorique(base).filter(x => x.act === "footing").sort((a, b) => b.t - a.t).map(x => Object.assign({ t: x.t }, efficaciteFooting(x) || {})).filter(x => x.ef).slice(0, n);
+  return { courbe: puissanceCourbe(base), courbe6: puissanceCourbe(base, Date.now() - 42 * 864e5), velo, foot }; }
+function enduranceTxt(E) { const T = ["📈 PUISSANCE ET ENDURANCE — Journal d'activité", "", "Meilleure puissance (home-trainer) | Toujours | 6 dernières semaines"];
+  E.courbe.durees.forEach((x, i) => { const y = E.courbe6.durees[i]; T.push(x.nom + " | " + (x.w != null ? x.w + " W (" + jourTxt(isoJour(x.t)) + ")" : "–") + " | " + (y.w != null ? y.w + " W" : "–")); });
+  T.push("FTP estimée : " + (E.courbe.ftp != null ? E.courbe.ftp + " W" + (E.courbe.approx ? " (approximative, sans effort de 20 min)" : "") : "–"));
+  if (E.velo.length) { T.push("", "Home-trainer | Durée | Watts moy | FC moy | Watts/battement | Dérive"); E.velo.forEach(v => T.push(jourTxt(isoJour(v.t)) + " | " + dureeCourte(v.duree) + " | " + (v.ok ? v.wMoy + " | " + v.fcMoy + " | " + String(v.ef).replace(".", ",") + " | " + deriveTxt(v).replace("dérive ", "") : "– | – | – | " + v.raison))); }
+  if (E.foot.length) { T.push("", "Footing | Distance | Allure | FC moy | Mètres par minute ÷ FC"); E.foot.forEach(f => T.push(jourTxt(isoJour(f.t)) + " | " + kmTxt(f.dist) + " | " + f.allure + " | " + f.fc + " | " + String(f.ef).replace(".", ","))); }
+  return T.join("\n"); }
+
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
 const VELO_MODES = ["libre", "ERG", "pente", "résistance", "VTT"];
 /* code du rapport de Mon VTT : 302106 = 30×21 vitesse 6 (essai 42) ; ancien format 3021 = 30×21 */
@@ -1239,7 +1284,7 @@ function veloTranches(R, pas) { const V = R.velo, L = (V && V.l) || [], fc = {},
     q.forEach(x => { const k = x[4] ? VELO_MODES[x[4]] + (x[4] === 1 ? " " + Math.round(x[5] / 10) + " W" : x[4] === 2 ? " " + (x[5] / 10).toLocaleString("fr-FR") + " %" : x[4] === 4 ? vttCodeTxt(Math.round(x[5] / 10)) : " " + Math.round(x[5] / 10) + " %") : "libre"; modes[k] = (modes[k] || 0) + 1; });
     const moy = (a) => a.length ? Math.round(a.reduce((x, y) => x + y, 0) / a.length) : null; T.push({ debut: d, sec: q.length, w: moy(w), wMax: w.length ? Math.max(...w) : null, cad: moy(c), vit: v.length ? Math.round(v.reduce((x, y) => x + y, 0) / v.length * 10) / 10 : null, fc: moy(f), mode: Object.keys(modes).sort((a, b) => modes[b] - modes[a])[0] }); }
   return T; }
-function lignesVelo(R) { const V = R.velo; if (!V) return []; const T = ["", "HOME-TRAINER : " + veloResume(V).join(" · ") + (V.vitMoy != null ? " · " + String(V.vitMoy).replace(".", ",") + " km/h moy" : ""), "Tranche | Watts moy / max | Cadence | Vitesse | FC moy | Mode"];
+function lignesVelo(R) { const V = R.velo; if (!V) return []; const w0 = veloSecondes(R), D0 = deriveVelo(R), T = ["", "HOME-TRAINER : " + veloResume(V).join(" · ") + (V.vitMoy != null ? " · " + String(V.vitMoy).replace(".", ",") + " km/h moy" : ""), "Meilleurs : " + PUISS_DUREES.map(([d, nom]) => { const m = meilleurMoyen(w0, d); return m != null ? nom + " " + m + " W" : null; }).filter(Boolean).join(" · ") + " · " + deriveTxt(D0) + (D0.ok ? " · " + String(D0.ef).replace(".", ",") + " W par battement" : ""), "Tranche | Watts moy / max | Cadence | Vitesse | FC moy | Mode"];
   veloTranches(R).forEach(t => T.push([chrono(t.debut), (t.w != null ? t.w + " / " + t.wMax : "–"), (t.cad != null ? t.cad : "–"), (t.vit != null ? String(t.vit).replace(".", ",") + " km/h" : "–"), (t.fc || "–"), t.mode].join(" | ")));
   /* essai 42 : journal des changements — réaction du home-trainer (watts mesurés 1, 3 et 5 s après) */
   /* 🫀 essai 56 : récupérations cardiaques (panneaux « Récup ») en tableau à part */
@@ -1488,7 +1533,8 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
-  SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte };
+  SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
+  PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt };
 g.Noyau = N;
 if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : globalThis);

@@ -1144,10 +1144,21 @@ function htmlTableauBord() { const T = TB = N.tableauBord(BASE, Pont.santeLire()
     T.lignes.map(l => '<tr><td>' + J(l.date) + '</td><td class="n">' + (l.qualite ?? "–") + '</td><td class="n">' + (l.cafes ?? "–") + '</td><td class="n">' + (l.eau ? (l.eau / 1000).toFixed(1).replace(".", ",") : "–") + '</td><td>' + esc(l.seances || "–") + '</td></tr>').join("") + '</tbody></table>';
   const K = T.lien; h += '<div class="tbLien"><b>Ce que tes données montrent</b><span>' + (K.nPlus && K.nMoins ? 'Séances « plus que prévu » : nuit moyenne <b>' + String(K.plus).replace(".", ",") + '/10</b> (' + K.nPlus + '). Séances « moins » : <b>' + String(K.moins).replace(".", ",") + '/10</b> (' + K.nMoins + ').' : 'Note tes nuits (😴 Ma nuit) et ton ressenti après chaque séance : le lien entre les deux apparaîtra ici.') + '</span><small>' + K.nuits + ' nuit' + (K.nuits > 1 ? "s" : "") + ' notée' + (K.nuits > 1 ? "s" : "") + ' sur 60 jours · fiable à partir de ~10.</small></div>';
   return h + '<div class="ligne"><button class="main" data-do="tbCopier">📋 Copier pour Claude</button></div>'; }
+/* ===== 📈 Puissance et endurance (essai 78) : courbe de puissance, FTP estimée, dérive cardiaque, efficacité ===== */
+let ENDU = null;
+function htmlEndurance() { const E = ENDU = N.enduranceBilan(BASE, 8), C = E.courbe, C6 = E.courbe6, v2 = (x) => String(x).replace(".", ","), J = (t) => N.jourTxt(N.isoJour(t)); if (!E.velo.length && !E.foot.length) return "";
+  let h = '<h2>📈 Puissance et endurance</h2>';
+  if (E.velo.length) { h += '<table><thead><tr><th>Meilleure puissance</th><th class="n">Toujours</th><th class="n">6 semaines</th></tr></thead><tbody>' + C.durees.map((x, i) => '<tr><td>' + x.nom + '</td><td class="n">' + (x.w != null ? '<b>' + x.w + ' W</b><br><span class="pt">' + J(x.t) + '</span>' : "–") + '</td><td class="n">' + (C6.durees[i].w != null ? C6.durees[i].w + " W" : "–") + '</td></tr>').join("") +
+      '<tr><td><b>FTP estimée</b><br><span class="pt">' + (C.approx ? "approximative : fais un jour 20 min à fond" : "95 % du meilleur 20 min") + '</span></td><td class="n"><b>' + (C.ftp != null ? C.ftp + " W" : "–") + '</b></td><td class="n">' + (C6.ftp != null ? C6.ftp + " W" : "–") + '</td></tr></tbody></table>';
+    h += '<table><thead><tr><th>Home-trainer</th><th class="n">W moy</th><th class="n">FC</th><th class="n">W / batt.</th><th class="n">Dérive</th></tr></thead><tbody>' + E.velo.map(v => { const c = !v.ok ? "" : !v.regulier ? "#5a6470" : v.derive < 5 ? "#1f6b43" : v.derive < 8 ? "#8a5a00" : "#b71c1c";
+      return '<tr><td>' + J(v.t) + '<br><span class="pt">' + N.dureeCourte(v.duree) + '</span></td>' + (v.ok ? '<td class="n">' + v.wMoy + '</td><td class="n">' + v.fcMoy + '</td><td class="n"><b>' + v2(v.ef) + '</b></td><td class="n" style="color:' + c + '"><b>' + (v.derive > 0 ? "+" : "") + v2(v.derive) + ' %</b>' + (v.regulier ? "" : '<br><span class="pt">effort irrégulier</span>') + '</td>' : '<td colspan="4" class="pt">' + esc(v.raison) + '</td>') + '</tr>'; }).join("") + '</tbody></table>'; }
+  if (E.foot.length) h += '<table><thead><tr><th>Footing</th><th class="n">Distance</th><th class="n">FC</th><th class="n">m/min ÷ FC</th></tr></thead><tbody>' + E.foot.map(f => '<tr><td>' + J(f.t) + '<br><span class="pt">' + esc(f.allure) + '</span></td><td class="n">' + N.kmTxt(f.dist) + '</td><td class="n">' + f.fc + '</td><td class="n"><b>' + v2(f.ef) + '</b></td></tr>').join("") + '</tbody></table>';
+  return h + '<p class="aide"><b>Dérive</b> : à effort régulier, ta FC monte-t-elle au fil de la séance ? Moins de 5 % = endurance de base solide. <b>W / batt.</b> et <b>m/min ÷ FC</b> : ton efficacité ; à effort comparable, elle monte quand tu progresses. Les 10 premières minutes (échauffement) ne comptent pas.</p><div class="ligne"><button class="sec" data-do="enduCopier">📋 Copier pour Claude</button></div>'; }
+function enduCopier() { copie(N.enduranceTxt(ENDU || N.enduranceBilan(BASE, 8)), "Puissance et endurance"); }
 function tbCopier() { copie(N.tableauBordTxt(TB || N.tableauBord(BASE, Pont.santeLire(), Date.now()), Date.now()), "Tableau de bord"); }
 function vueBilans() { const lg = N.lignesHistorique(BASE), par = {}; lg.forEach(x => { const p = par[x.act] = par[x.act] || { n: 0, pompes: 0, der: 0 }; p.n++; p.pompes += x.pompes || 0; if (x.t > p.der) p.der = x.t; });
   titre("📊 Bilans", "tableau de bord et résumé par activité");
-  $("#vue").innerHTML = htmlTableauBord() + '<h2>Par activité</h2><table><thead><tr><th>Activité</th><th class="n">Lignes</th><th class="n">Pompes</th><th>Dernière</th></tr></thead><tbody>' +
+  $("#vue").innerHTML = htmlTableauBord() + htmlEndurance() + '<h2>Par activité</h2><table><thead><tr><th>Activité</th><th class="n">Lignes</th><th class="n">Pompes</th><th>Dernière</th></tr></thead><tbody>' +
     Object.keys(par).map(a => '<tr><td>' + esc(N.actNom(a)) + '</td><td class="n">' + par[a].n + '</td><td class="n">' + (par[a].pompes ? N.nb(par[a].pompes) : "") + '</td><td>' + esc(N.jourCourt(par[a].der)) + '</td></tr>').join("") + '</tbody></table>' +
     '<p class="aide">Les bilans complets (records, séances comparables, chaque repos en couleur) arrivent avec les pompes, à l\'étape 3. Rien n\'est perdu : ils seront calculés sur tout ton historique.</p>'; }
 
@@ -1863,6 +1874,7 @@ function remettreSeance(t, id) { if (N.restaurer(BASE, t, id)) { sauver(); toast
 
 /* ===== Tous les appuis passent par ici (un appui simple, jamais d'appui long) ===== */
 const ACTIONS = {
+  enduCopier,
   sortiePrevoir, sortieChoix, sortieDuree, sortieOk, sortieDetail, sortieCopier, sortieSuppr, sortieAide: () => { fermerFenetre(); aller("fiche", "sorties"); },
   v3dOuvrir, v3dFermer,
   panneauxChoix: (b) => { BASE.reglages["parcours-panneaux"] = b.dataset.m; sauver(); try { AndroidApp.panneauxRegler(b.dataset.m); } catch (e) {} b.parentNode.querySelectorAll(".chip").forEach(x => x.setAttribute("aria-pressed", String(x === b))); toast(b.textContent === "Auto" ? "🚦 Vitesses passées automatiquement." : b.textContent === "Rappel" ? "🚦 Rappel si tu n'es pas dans la bonne vitesse." : "🚦 Panneaux annoncés seulement.", 2000); },
