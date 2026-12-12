@@ -55,7 +55,7 @@ jobs:
         run: node activite/tests/test-respiration.js
       - name: Tester la VFC des moments calmes (essai 82)
         run: node activite/tests/test-vfc-calme.js
-      - name: Tester les zones de cardio d'une séance (essai 84)
+      - name: Tester les zones de cardio et l'effet de l'entraînement (essais 84-85)
         run: node activite/tests/test-zones.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }

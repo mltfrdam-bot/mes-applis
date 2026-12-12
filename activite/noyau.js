@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -860,7 +860,7 @@ function detailH10(T, R, imp, base, actL) { if (R.echaufInclus) T.push(echaufInc
     if (R.coupures) T.push("Reprises après fermeture de l'appli : " + R.coupures); }
   if (G) tablesGps(T, R, g);
   const fb = fantBilan(R); if (fb) lignesFantome(T, fb);
-  vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R, R.act || actL).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x)); zonesTxt(R, FC_PROFIL).forEach(x => T.push(x));
+  vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R, R.act || actL).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x)); zonesTxt(R, FC_PROFIL).forEach(x => T.push(x)); teTxt(R, base).forEach(x => T.push(x));
   T.push("", "Minute | " + (G ? "Distance (m) | Allure | " : "") + "FC moy | FC max | Impacts | Mouvement moy (g) | Force max (g) | Secondes");
   const parMin = new Map(); L.forEach(x => { const k = Math.floor(x[0] / 60); if (!parMin.has(k)) parMin.set(k, []); parMin.get(k).push(x); });
   if (G) for (let k = 0; k * 60 < G.duree; k++) if (!parMin.has(k)) parMin.set(k, []);
@@ -1166,6 +1166,40 @@ function fcCourbe(R, pas) { pas = pas || 10; const m = new Map(); (R.l || []).fo
   return [...m.keys()].sort((a, b) => a - b).map(k => [k * pas, Math.round(m.get(k)[0] / m.get(k)[1])]); }
 function zonesTxt(R, P) { P = P || FC_PROFIL; const Z = zonesSeance(R, P); if (!Z.tot) return []; const T = ["", "❤️ Zones de cardio (FC max " + P.max + ")", "Zone | FC | Temps | Part"];
   Z.zones.forEach(z => T.push(z.n + " " + z.nom + " | " + (z.haut ? z.bas + "-" + z.haut : "≥ " + z.bas) + " | " + dureeCourte(z.sec) + " | " + z.part + " %")); return T; }
+
+/* ===== 🎯 Effet de l'entraînement aérobie / anaérobique (essai 85, validé le 12/12/2026) — ESTIMATION, pas le calcul de COROS =====
+   Aérobie : méthode Firstbeat publiée — l'EPOC (dette d'oxygène) s'accumule seconde par seconde selon l'intensité
+   (% de la réserve cardiaque ≈ % du VO2max), s'efface lentement au calme ; on garde le pic. Pic d'EPOC → note 0-5 (table), multiplié par un
+   facteur f appris sur les valeurs COROS qu'il entre (moyenne géométrique des 10 dernières).
+   Anaérobique : points des efforts au-dessus de 75 % de la réserve (au carré : un effort à fond compte bien plus) → 5 × (1 − e^(−h × points)), h appris pareil.
+   Défauts (f, h) calés sur le tennis du 12/12/2026 (COROS 4,3 / 2,7). */
+const TE_TABLE = [[0, 0], [8, 1], [25, 2], [60, 3], [120, 4], [220, 5]], TE_F = 0.77, TE_H = 0.012;
+const TE_AER = [[1, "Aucun"], [2, "Récupération"], [3, "Maintien"], [4, "Amélioration"], [5, "Optimisé"], [99, "Surcharge"]], TE_ANA = [[1, "Aucun"], [2, "Léger"], [3, "Maintien"], [4, "Amélioration"], [5, "Forte amélioration"], [99, "Surcharge"]];
+const teNom = (v, T) => T.find(x => v < x[0])[1];
+function teTable(e) { if (e <= 0) return 0; for (let k = 1; k < TE_TABLE.length; k++) { const [a, ta] = TE_TABLE[k - 1], [b, tb] = TE_TABLE[k]; if (e <= b) return ta + (tb - ta) * (e - a) / (b - a); } return 5; }
+function teTableInv(t) { if (t <= 0) return 0; for (let k = 1; k < TE_TABLE.length; k++) { const [a, ta] = TE_TABLE[k - 1], [b, tb] = TE_TABLE[k]; if (t <= tb) return a + (b - a) * (t - ta) / (tb - ta); } return TE_TABLE[TE_TABLE.length - 1][0]; }
+function teBrut(R, P) { P = P || FC_PROFIL; const L = (R.l || []).filter(x => x[1] > 0).sort((a, b) => a[0] - b[0]), res = P.max - P.repos; let E = 0, pic = 0, pts = 0;
+  for (let k = 1; k < L.length; k++) { const dt = L[k][0] - L[k - 1][0]; if (dt <= 0 || dt > 10) continue; const i = Math.max(0, Math.min(1.1, (L[k][1] - P.repos) / res));
+    const gain = i > 0.35 ? 0.25 * (Math.exp(4.5 * i) - Math.exp(4.5 * 0.35)) : 0, tau = i < 0.5 ? 15 : 60;
+    E = E * Math.exp(-dt / 60 / tau) + gain * dt / 60; if (E > pic) pic = E; if (i > 0.75) pts += dt * Math.pow((i - 0.75) / 0.25, 2); }
+  return { epoc: Math.round(pic * 10) / 10, pts: Math.round(pts * 10) / 10 }; }
+function teCorosListe(base) { return lireListe(base && base.reglages && base.reglages["te-coros"]).filter(x => x && x.t && (x.aer != null || x.ana != null)); }
+function teCalage(base) { const P = fcProfil(base), lf = [], lh = []; const recs = new Map(); paires((base && base.courses) || []).forEach(({ n }) => { if (n.h10rec && !n.h10rec.importe) recs.set(n.h10rec.debut, n.h10rec); });
+  const vus = new Map(); teCorosListe(base).forEach(e => { const a = vus.get(e.t); if (!a || (e.quand || 0) >= (a.quand || 0)) vus.set(e.t, e); }); [...vus.values()].sort((a, b) => a.t - b.t).forEach(e => { const R = recs.get(e.t); if (!R) return; const b = teBrut(R, P);
+    if (e.aer > 0 && e.aer < 5 && b.epoc > 1) lf.push(teTableInv(e.aer) / b.epoc);
+    if (e.ana > 0 && b.pts > 1) lh.push(-Math.log(1 - Math.min(e.ana, 4.9) / 5) / b.pts); });
+  const geo = (l, d) => { const r = l.slice(-10); return r.length ? Math.exp(r.reduce((a, v) => a + Math.log(v), 0) / r.length) : d; };
+  return { f: geo(lf, TE_F), h: geo(lh, TE_H), nf: Math.min(10, lf.length), nh: Math.min(10, lh.length) }; }
+function teSeance(R, base) { const P = fcProfil(base), b = teBrut(R, P); if (!(R.l || []).length) return null; const C = teCalage(base);
+  const aer = Math.min(5, Math.round(teTable(b.epoc * C.f) * 10) / 10), ana = Math.min(5, Math.round(5 * (1 - Math.exp(-C.h * b.pts)) * 10) / 10);
+  const co = teCorosListe(base).filter(x => x.t === R.debut).sort((a, b) => (a.quand || 0) - (b.quand || 0)).pop() || null; return { aer, ana, nomAer: teNom(aer, TE_AER), nomAna: teNom(ana, TE_ANA), brut: b, calage: C, coros: co }; }
+function teTxt(R, base) { const E = teSeance(R, base); if (!E) return []; const v = (x) => String(x).replace(".", ",");
+  const T = ["", "🎯 Effet de l'entraînement (estimation de l'appli) : aérobie " + v(E.aer) + " " + E.nomAer + " · anaérobique " + v(E.ana) + " " + E.nomAna];
+  T.push("Calcul : pic d'EPOC " + v(E.brut.epoc) + " · points d'efforts intenses " + v(E.brut.pts) + " · " + (E.calage.nf || E.calage.nh ? "calé sur " + E.calage.nf + " séance" + (E.calage.nf > 1 ? "s" : "") + " COROS (aérobie) et " + E.calage.nh + " (anaérobique)" : "pas encore calé sur la montre"));
+  if (E.coros) T.push("⌚ COROS pour cette séance : aérobie " + (E.coros.aer != null ? v(E.coros.aer) : "–") + " · anaérobique " + (E.coros.ana != null ? v(E.coros.ana) : "–"));
+  return T; }
+function teCorosNoter(base, t, aer, ana) { const l = teCorosListe(base).filter(x => x.t !== t); const e = { t, quand: Date.now() }; if (aer != null && isFinite(aer)) e.aer = Math.max(0, Math.min(5, aer)); if (ana != null && isFinite(ana)) e.ana = Math.max(0, Math.min(5, ana));
+  l.push(e); base.reglages["te-coros"] = JSON.stringify(l.slice(-300)); return e; }
 
 /* ===== 📊 Tableau de bord façon COROS (essai 61, validé le 08/12) =====
    Fatigue = charge des 7 derniers jours ; forme de fond = moyenne d'une semaine sur les 4 dernières (comme le 📋 rapport) ; rapport = fatigue ÷ fond.
@@ -1639,7 +1673,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
-  respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES };
+  respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES, teBrut, teSeance, teTxt, teCalage, teCorosNoter, teCorosListe, teTable, teTableInv };
 g.Noyau = N;
 if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : globalThis);
