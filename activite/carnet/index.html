@@ -7760,7 +7760,10 @@ table.pa td.ac { color: var(--accent); }
       var lim60 = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), cpt = {}; (state.alimentation || []).forEach(function (e) { if (e && e.fav && e.date >= lim60) cpt[e.fav] = (cpt[e.fav] || 0) + 1; });
       var ftop = (favs || []).filter(function (x) { return x && x.nom && !(fe && x.id === fe.id); }).map(function (x) { var q = qVoix(x); return { id: x.id, nom: x.nom, u: x.unite || "portion", q: q, lib: descFor(x, q), n: cpt[x.id] || 0 }; })
         .sort(function (a, b) { return b.n - a.n || a.nom.localeCompare(b.nom, "fr"); });
-      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl, alim: alim, alimJour: td, favs: ftop });
+      /* ⛽ essai 76 : glucides et protéines des repas des 3 derniers jours (avec l'heure), pour les réserves estimées du Journal */
+      var lim3 = j[3].date, nut = (state.alimentation || []).filter(function (e) { return e && e.date >= lim3 && ((num(e.glucides_g) || 0) > 0 || (num(e.proteines_g) || 0) > 0); })
+        .map(function (e) { return { d: e.date, h: String(e.heure || "").slice(0, 5), g: Math.round((num(e.glucides_g) || 0) * 10) / 10, p: Math.round((num(e.proteines_g) || 0) * 10) / 10 }; });
+      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl, alim: alim, alimJour: td, favs: ftop, nut: nut });
       if (t !== dernierSante) { dernierSante = t; A.santeEtat(t); } } catch (e) {} }
     async function rangerSante(x) { var d = x.date, h = x.t;
       if (x.type === "tension") { var ref = db.collection("sante").doc(dayId(d)), snap = await ref.get(), cur = snap.exists ? Object.assign({}, snap.data()) : { date: d };

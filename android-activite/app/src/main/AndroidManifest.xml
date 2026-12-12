@@ -76,6 +76,9 @@
             </intent-filter>
         </receiver>
 
+        <!-- 📅 Sorties prévues (essai 76) : rappel 1 h avant le départ -->
+        <receiver android:name=".RappelSortie" android:exported="false" />
+
         <!-- 💧 Widget de l'eau sur l'écran d'accueil -->
         <receiver android:name=".WidgetTelecommande" android:exported="false" android:label="🎮 Télécommande">
             <intent-filter>

@@ -326,6 +326,17 @@ public class DicteeRepas extends Activity {
             } catch (Exception e) { Bug.note(this, "Dictée repas", "ERREUR en notant " + it.nom + " : " + e); }
         }
         for (Dictee.Sante x : res.sante) {   // 🩺 essai 34 : même chemin que 🩺 Santé du Journal (le carnet range)
+            if (x.type.equals("sortie")) {   // 📅 essai 76 : la sortie va au Journal (rappel 1 h avant programmé tout de suite)
+                try {
+                    long t;
+                    if (x.heure != null) { java.util.Calendar k = java.util.Calendar.getInstance(); String[] hm2 = x.heure.split(":"); k.set(java.util.Calendar.HOUR_OF_DAY, Integer.parseInt(hm2[0])); k.set(java.util.Calendar.MINUTE, Integer.parseInt(hm2[1])); k.set(java.util.Calendar.SECOND, 0); k.set(java.util.Calendar.MILLISECOND, 0);
+                        if (k.getTimeInMillis() < System.currentTimeMillis() - 5 * 60000L) k.add(java.util.Calendar.DAY_OF_MONTH, 1); t = k.getTimeInMillis(); }
+                    else t = Math.round((System.currentTimeMillis() + x.dans * 60000L) / 60000.0) * 60000L;
+                    JSONObject o = new JSONObject().put("id", "s" + Long.toString(ts, 36)).put("t", t).put("act", x.act).put("duree", x.duree).put("intensite", x.intensite).put("titre", x.ecrit + " — dans 1 h");
+                    RappelSortie.ajouterDictee(this, o); n++;
+                } catch (Exception e) { Bug.note(this, "Dictée repas", "ERREUR en notant la sortie : " + e); }
+                continue;
+            }
             try {
                 JSONObject o = new JSONObject().put("ts", ts).put("vts", ts).put("type", x.type).put("heure", hm);
                 if (x.type.equals("tension")) { o.put("sys", (int) x.sys).put("dia", (int) x.dia).put("note", "Noté à la voix"); if (x.pouls > 0) o.put("pouls", (int) x.pouls); }

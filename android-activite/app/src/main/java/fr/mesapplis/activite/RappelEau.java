@@ -43,7 +43,7 @@ public class RappelEau extends BroadcastReceiver {
         if (ACTION_BOIRE.equals(a)) { boire(c, i.getIntExtra("ml", 250), i.getBooleanExtra("discret", false)); return; }
         if (ACTION_PLUS_TARD.equals(a)) { plusTard(c); return; }
         if (ACTION_VERIFIER.equals(a)) { verifier(c, false); rafraichir(c); }   // aussi : le widget change de jour à minuit
-        else ServiceEau.lancerSiVoulu(c);   // redémarrage du téléphone / mise à jour : la notification permanente revient
+        else { ServiceEau.lancerSiVoulu(c); RappelSortie.planifier(c); }   // redémarrage du téléphone / mise à jour : la notification permanente et les rappels de sortie reviennent
         programmer(c);   // BOOT_COMPLETED, mise à jour de l'appli, ou vérification : la suivante dans 30 min
     }
 

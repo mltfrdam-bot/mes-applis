@@ -1011,6 +1011,9 @@ public class MainActivity extends Activity {
         /** Boissons notées avec la manette pendant la séance : la page les range dans la séance, puis vide la liste. */
         @JavascriptInterface public String manetteEvts() { SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE); String t = p.getString("manetteEvts", "[]"); p.edit().putString("manetteEvts", "[]").apply(); return t; }
         @JavascriptInterface public void santeEtat(String json) { RappelEau.prefs(MainActivity.this).edit().putString("sante", json).apply(); }
+        /* 📅 Sorties prévues (essai 76) */
+        @JavascriptInterface public void sortiesProgrammer(String json) { RappelSortie.programmer(MainActivity.this, json); }
+        @JavascriptInterface public String sortiesDictees() { return RappelSortie.dictees(MainActivity.this); }
         @JavascriptInterface public String santeLire() { return RappelEau.prefs(MainActivity.this).getString("sante", "{}"); }
         @JavascriptInterface public boolean santeNoter(String json) { boolean ok = RappelEau.noter(MainActivity.this, json); if (webCarnet != null) runOnUiThread(() -> webCarnet.evaluateJavascript("window.dispatchEvent && window.dispatchEvent(new Event('apk-visible'))", null)); return ok; }
         /* 🎙️ Dictée de l'alimentation (essai 31) */

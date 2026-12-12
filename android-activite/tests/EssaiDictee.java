@@ -18,7 +18,7 @@ public class EssaiDictee {
             Dictee.Resultat r = Dictee.analyser(p, favs);
             StringBuilder sb = new StringBuilder();
             for (Dictee.Item it : r.items) { if (sb.length() > 0) sb.append(" ; "); sb.append(it.id).append('=').append(Dictee.nb(it.q)).append(it.defaut ? "*" : ""); }
-            for (Dictee.Sante x : r.sante) { if (sb.length() > 0) sb.append(" ; "); sb.append(x.type).append('=').append(x.type.equals("tension") ? Dictee.nb(x.sys) + "/" + Dictee.nb(x.dia) + (x.pouls > 0 ? "p" + Dictee.nb(x.pouls) : "") : x.type.equals("poids") ? Dictee.nb(x.kg) : x.zone + ":" + Dictee.nb(x.niveau) + (x.fini ? ":fini" : "") + (x.note.isEmpty() ? "" : ":" + x.note)); }
+            for (Dictee.Sante x : r.sante) { if (sb.length() > 0) sb.append(" ; "); sb.append(x.type).append('=').append(x.type.equals("tension") ? Dictee.nb(x.sys) + "/" + Dictee.nb(x.dia) + (x.pouls > 0 ? "p" + Dictee.nb(x.pouls) : "") : x.type.equals("poids") ? Dictee.nb(x.kg) : x.type.equals("sortie") ? x.act + ":" + (x.heure != null ? x.heure : "+" + x.dans) + ":" + x.duree + ":" + x.intensite : x.zone + ":" + Dictee.nb(x.niveau) + (x.fini ? ":fini" : "") + (x.note.isEmpty() ? "" : ":" + x.note)); }
             sb.append(" | ?").append(String.join(" / ", r.incompris));
             if (r.heure != null) sb.append(" @").append(r.heure);
             System.out.println(sb);

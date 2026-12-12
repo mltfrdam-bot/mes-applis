@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -1087,6 +1087,8 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
   const NM = {}; nuitsMontre(base).forEach(n => { if (!NM[n.date]) NM[n.date] = n; });
   { const W = jours.map(d => NM[d]).filter(Boolean); if (W.length) { const sc = W.filter(n => n.score != null), dm = W.filter(n => n.dormi != null);
       T.push("Sommeil ⌚ COROS : " + pl(W.length, "nuit") + (dm.length ? " · dormi en moyenne " + hm(dm.reduce((a, n) => a + n.dormi, 0) / dm.length * 60) : "") + (sc.length ? " · note moyenne " + Math.round(sc.reduce((a, n) => a + n.score, 0) / sc.length) + "/100" : "")); } }
+  if (S.nut) { const RV = reservesBilan(base, S, now); T.push("⛽ Réserves de sucre estimées : " + RV.pct + " % (muscles " + RV.pctM + " %, foie " + RV.pctF + " %)" + (RV.fiable ? "" : " — repas pas assez notés sur 48 h"));
+    sortiesLire(base, now).filter(s => s.t > now).forEach(s => { const B = sortieBilan(base, S, s, now); T.push("📅 Sortie prévue : " + B.titre + " · réserves au départ ~" + B.pctDepart + " %, à l'arrivée ~" + B.pctApres + " %"); }); }
   const DA = douleursActives(S); if (DA.length) T.push("Douleurs en cours : " + DA.map(d => d.zone + (d.dernier ? " " + d.dernier.niveau + "/10 (" + jourTxt(d.dernier.date) + ")" : d.intensite ? " (" + d.intensite.toLowerCase() + ")" : "")).join(" · "));
   { const P = ((S.sante) || []).filter(e => e.poids && jours.includes(e.date)).sort((a, b) => a.date.localeCompare(b.date)); if (P.length) T.push("Poids : " + P.map(e => jourTxt(e.date) + " " + String(e.poids).replace(".", ",") + " kg").join(" · ")); }
   { const NL = notesLire(base).filter(n => jours.includes(isoJour(n.ts)) && !n.fait && n.cat !== "btp"); if (NL.length) T.push("📝 Notes « à regarder plus tard » : " + NL.length + " (rapport à part, dans 📝)"); }
@@ -1147,6 +1149,84 @@ function tableauBordTxt(TB, maintenant) { const T = ["📊 TABLEAU DE BORD — "
   if (TB.lignes.length) { T.push("", "Sommeil, café, eau et séances :", "Jour | Nuit /10 | Cafés | Eau | Séances (ressenti)"); TB.lignes.forEach(l => T.push(jourTxt(l.date) + " | " + (l.qualite ?? "–") + " | " + (l.cafes ?? "–") + " | " + (l.eau ? (l.eau / 1000).toFixed(1).replace(".", ",") + " L" : "–") + " | " + (l.seances || "–"))); }
   const K = TB.lien; if (K.nPlus || K.nMoins) T.push("Nuit moyenne avant une séance « plus que prévu » : " + (K.plus ?? "–") + "/10 (" + K.nPlus + ") · « moins » : " + (K.moins ?? "–") + "/10 (" + K.nMoins + ")");
   return T.join("\n"); }
+
+/* ===== ⛽ essai 76 : réserves de sucre (glycogène) ESTIMÉES + 📅 sorties prévues =====
+   Une estimation, jamais une mesure. Modèle simple, quart d'heure par quart d'heure sur les 48 dernières heures :
+   - stocks pleins : muscles 6 g par kg de poids, foie 100 g ; départ supposé il y a 48 h : muscles 70 %, foie 60 % ;
+   - les glucides d'un repas passent dans le sang en 3 h ; le cerveau, le sang et le corps au repos en brûlent ~8 g/h ;
+   - à jeun, le foie couvre 60 % de ce besoin (le reste est fabriqué par le corps) : la nuit vide le foie (jamais sous 10 g) ;
+   - 60 % du surplus est stocké (le reste est brûlé) : le foie d'abord (la moitié, 15 g/h au plus), puis les muscles (0,5 g/kg/h au plus,
+     plus lentement quand ils sont presque pleins) ; au-delà, brûlé ou stocké en graisse ;
+   - une séance brûle le sucre estimé d'après le cœur (ravitoConseil) : 80 % pris aux muscles, 20 % au foie ;
+     ce qui est mangé pendant l'effort passe en premier.
+   Le travail physique de la journée (chantier) n'est pas compté : l'estimation est plutôt haute ces jours-là. */
+const SORTIE_INT = { facile: 0.65, moyen: 0.75, dur: 0.85 }, SORTIE_INT_TXT = { facile: "facile", moyen: "moyen", dur: "dur" };
+const ACT_INT = { footing: 0.78, tennis: 0.75, pompes: 0.6, muscu: 0.62, velo: 0.72, marche: 0.55, ht: 0.72 };
+function sucreSeance(sec, fcMoy, P, poids, act) { const max = (P && P.max) || 185, fc = fcMoy || Math.round((ACT_INT[act] || 0.65) * max); return ravitoConseil({ sec, fcMoy: fc, fcMax: max, poids }).sucreBrule; }
+/* Séances des 48 dernières heures (et la sortie prévue éventuelle) pour le calcul */
+function seancesPourReserves(base, now, poids) { const P = fcProfil(base), lim = now - 50 * 3600e3;
+  return lignesHistorique(base).filter(x => x.t > lim && x.t <= now && x.duree > 0).map(x => { const R = x.ref && x.ref.n && x.ref.n.h10rec, fc = R && R.res && R.res.fcMoy;
+    return { debut: x.t, fin: x.t + x.duree * 1000, sucre: sucreSeance(x.duree, fc, P, poids, x.act), act: x.act }; }); }
+/* o = {now, poids, repas: [{ts, g}], seances: [{debut, fin, sucre}], jusqua} → état à o.now (et à o.jusqua si donné, sans nouveau repas) */
+function reservesCalc(o) { const now = o.now || Date.now(), poids = o.poids > 30 ? o.poids : 72, pas = 15 * 60000, t0 = now - 48 * 3600e3, fin = Math.max(now, o.jusqua || 0), RA = 3 * 3600e3;
+  const mMax = Math.round(6 * poids), fMax = 100; let m = mMax * 0.7, f = fMax * 0.6, aNow = null;
+  const repas = (o.repas || []).filter(r => r && r.g > 0 && r.ts > t0 - RA && r.ts <= now), seances = (o.seances || []).filter(s => s && s.sucre > 0 && s.fin > t0 && s.debut < fin && s.fin > s.debut);
+  for (let t = t0; t < fin; t += pas) { if (aNow == null && t >= now) aNow = { m, f };
+    const dt = Math.min(pas, fin - t) / 3600e3, t2 = t + dt * 3600e3; let entre = 0, sport = 0;
+    repas.forEach(r => { const a = Math.max(t, r.ts), b = Math.min(t2, r.ts + RA); if (b > a) entre += r.g * (b - a) / RA; });
+    seances.forEach(s => { const a = Math.max(t, s.debut), b = Math.min(t2, s.fin); if (b > a) sport += s.sucre * (b - a) / (s.fin - s.debut); });
+    let reste = entre - 8 * dt; if (reste < 0) { f -= Math.max(0, Math.min(f - 10, -reste * 0.6)); reste = 0; }
+    const pris = Math.min(sport, reste); sport -= pris; reste -= pris; m -= Math.min(m, sport * 0.8); f -= Math.max(0, Math.min(f - 10, sport * 0.2));
+    if (reste > 0) { reste *= 0.6; const vf = Math.min(reste * 0.5, fMax - f, 15 * dt); f += vf; reste -= vf; const vm = Math.min(reste, mMax - m, 0.5 * poids * dt * Math.min(1, (mMax - m) / (0.3 * mMax))); m += vm; reste -= vm;
+      if (reste > 0) f += Math.min(reste, fMax - f, Math.max(0, 15 * dt - vf)); } }
+  const etat = (x) => ({ muscle: Math.round(x.m), foie: Math.round(x.f), pct: Math.round(100 * (x.m + x.f) / (mMax + fMax)), pctM: Math.round(100 * x.m / mMax), pctF: Math.round(100 * x.f / fMax) });
+  const j1 = repas.filter(r => r.ts > now - 24 * 3600e3).length, j2 = repas.filter(r => r.ts <= now - 24 * 3600e3 && r.ts > t0).length;
+  return Object.assign(etat(aNow || { m, f }), { mMax, fMax, poids, nRepas: repas.length, fiable: j1 >= 2 && j2 >= 2, depart: o.jusqua ? etat({ m, f }) : null }); }
+/* 📅 sorties prévues : liste « sorties-prevues » [{id, t, act, duree (min), intensite, cree, annule}] (fusionnable) */
+function sortiesLire(base, now) { const par = {}; lireListe(base.reglages["sorties-prevues"]).forEach(s => { if (!s || !s.id || !(s.t > 0)) return; const p = par[s.id]; par[s.id] = p ? Object.assign({}, p, s, { annule: p.annule || s.annule }) : Object.assign({}, s); });
+  const n = now || Date.now(); return Object.values(par).filter(s => !s.annule && s.t + (s.duree || 60) * 60000 > n - 3 * 3600e3).sort((a, b) => a.t - b.t); }
+function sortieAjouter(base, s) { const l = lireListe(base.reglages["sorties-prevues"]), x = Object.assign({ id: "s" + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36), cree: Date.now() }, s); l.push(x);
+  const lim = Date.now() - 30 * 864e5; base.reglages["sorties-prevues"] = JSON.stringify(l.filter(y => y && y.t > lim)); return x; }
+function sortieAnnuler(base, id) { const l = lireListe(base.reglages["sorties-prevues"]); let ok = false; l.forEach(s => { if (s && s.id === id) { s.annule = true; ok = true; } }); base.reglages["sorties-prevues"] = JSON.stringify(l); return ok; }
+/* Dernière durée connue pour une activité (séances de l'Historique ou sorties prévues), sinon 60 min */
+function sortieDureeDefaut(base, act) { const s = sortiesLire(base, 0).filter(x => x.act === act).pop(), h = lignesHistorique(base).filter(x => x.act === act && x.duree > 300).sort((a, b) => b.t - a.t)[0];
+  if (s && (!h || s.cree > h.t)) return s.duree; return h ? Math.max(15, Math.round(h.duree / 60 / 15) * 15) : 60; }
+/* Exemples d'aliments pour une quantité de glucides : repas (≥ 2 h 30 avant), collation (1 h à 2 h 30), petit en-cas (< 1 h) */
+function exemplesGlucides(g, min) { if (g <= 0) return ""; const ban = (n) => n + " banane" + (n > 1 ? "s" : "");
+  if (min >= 150) { const riz = Math.max(100, Math.round((g - 25) / 0.3 / 50) * 50); return "≈ " + riz + " g de riz cuit (ou de pâtes) + 1 banane"; }
+  if (min >= 60) return g >= 45 ? ban(1) + " + 2 c. à soupe de miel (ou 2 tranches de pain avec du miel)" : g >= 30 ? ban(1) + " + 1 c. à soupe de miel" : ban(1);
+  return g >= 25 ? ban(1) + " ou 30 cl de ta boisson sucre-sel" : "quelques gorgées de ta boisson sucre-sel ou 1 c. à soupe de miel"; }
+/* Bilan d'une sortie prévue : R = reservesCalc(... jusqua: s.t) ; min = minutes avant le départ */
+function sortieConseil(R, s, besoin, min) { const D = R.depart || R, tot = R.mMax + R.fMax, stock = D.muscle + D.foie, apres = Math.max(0, Math.round(100 * (stock - besoin) / tot));
+  const niveau = D.pct >= 75 && apres >= 40 ? "ok" : D.pct < 50 || apres < 25 ? "bas" : "moyen", L = [];
+  let g = 0; if (min >= 150) g = niveau === "ok" ? 0 : Math.round((niveau === "bas" ? 1.5 : 1) * R.poids / 5) * 5;
+  else if (min >= 60) g = niveau === "bas" ? 60 : niveau === "moyen" ? 40 : 20; else g = niveau === "bas" ? 30 : niveau === "moyen" ? 20 : 0;
+  const quand = min >= 150 ? "Mange maintenant un repas" : min >= 60 ? "Prends une collation" : "Juste un petit en-cas facile à digérer";
+  if (g > 0) L.push("🍽️ " + quand + " avec ~" + g + " g de glucides : " + exemplesGlucides(g, min) + (min >= 150 ? ", peu gras." : "."));
+  else L.push(min < 60 ? "✅ Réserves correctes : pas besoin de manger avant de partir." : "✅ Réserves correctes : un repas habituel suffit.");
+  if (D.pctF < 50) L.push("🌅 Ton foie est bas (" + D.pctF + " %, la nuit le vide) : un peu de sucre avant de partir le recharge vite.");
+  L.push("💧 Bois " + (min >= 90 ? "40 à 50 cl d'ici le départ, par petites gorgées." : "20 à 30 cl avant de partir."));
+  if ((s.duree >= 60 && s.intensite !== "facile") || s.duree >= 90 || besoin > stock * 0.4) L.push("🍬 Prends ta gourde sucre-sel : 30 à 60 g de sucre par heure pendant la sortie.");
+  if (!R.fiable) L.push("⚠️ Repas pas assez notés sur 48 h : estimation fragile.");
+  return { niveau, pctDepart: D.pct, pctApres: apres, besoin, glucides: g, lignes: L }; }
+function sortieTitre(s) { const d = new Date(s.t), j = isoJour(s.t) === isoJour(Date.now()) ? "" : isoJour(s.t) === isoJour(Date.now() + 864e5) ? "demain " : jourTxt(isoJour(s.t)) + " ";
+  return actNom(s.act) + " " + j + "à " + heure(s.t) + " · " + dureeCourte((s.duree || 60) * 60) + " · " + (SORTIE_INT_TXT[s.intensite] || "moyen"); }
+/* Tout en un : bilan d'une sortie à partir de la base et du résumé santé du carnet */
+function sortieBilan(base, sante, s, maintenant) { const now = maintenant || Date.now(), poids = poidsActuel(sante), P = fcProfil(base);
+  const besoin = sucreSeance((s.duree || 60) * 60, Math.round((SORTIE_INT[s.intensite] || 0.75) * P.max), P, poids, s.act);
+  const R = reservesCalc({ now, poids, repas: repasDeSante(sante), seances: seancesPourReserves(base, now, poids), jusqua: Math.max(now, s.t) });
+  const C = sortieConseil(R, s, besoin, Math.round((s.t - now) / 60000)); return Object.assign({ R, titre: sortieTitre(s) }, C); }
+function sortieBilanTxt(B) { return "📅 " + B.titre + "\n⛽ Réserves estimées : " + B.R.pct + " % maintenant · " + B.pctDepart + " % au départ · ~" + B.pctApres + " % à l'arrivée (la sortie brûle ~" + B.besoin + " g de sucre)\n" + B.lignes.join("\n"); }
+function poidsActuel(sante) { const l = ((sante && sante.sante) || []).filter(x => x && x.poids > 30).sort((a, b) => a.date < b.date ? 1 : -1); return l.length ? Number(l[0].poids) : 72; }
+/* Repas publiés par le carnet : sante.nut = [{d: "AAAA-MM-JJ", h: "HH:MM", g, p}] (heure de La Réunion) */
+function repasDeSante(sante) { return ((sante && sante.nut) || []).map(x => { const m = String(x.d || "").match(/(\d{4})-(\d\d)-(\d\d)/), h = String(x.h || "12:00").match(/(\d\d?):(\d\d)/);
+  return m ? { ts: reunion(Number(m[1]), Number(m[2]), Number(m[3]), h ? Number(h[1]) : 12, h ? Number(h[2]) : 0), g: Number(x.g) || 0, p: Number(x.p) || 0 } : null; }).filter(Boolean); }
+function reservesBilan(base, sante, maintenant) { const now = maintenant || Date.now(), poids = poidsActuel(sante); return reservesCalc({ now, poids, repas: repasDeSante(sante), seances: seancesPourReserves(base, now, poids) }); }
+/* 🎙️ sortie dictée (Java) : act = texte entendu (« velo », « home trainer »…) → identifiant d'activité */
+function actDepuisTexte(base, t) { const n = String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[-']/g, " ");
+  const syn = [[/home ?trainer|hometrainer|trainer|kickr/, "ht"], [/\b(velo|vtt|bicyclette)\b/, "velo"], [/\b(course|footing|courir|jogging|running)\b/, "footing"], [/\btennis\b/, "tennis"], [/\b(muscu|musculation|renfo|renforcement)\b/, "muscu"], [/\bpompes?\b/, "pompes"], [/\b(marche|balade|randonnee|rando)\b/, "marche"]];
+  for (const [re, a] of syn) if (re.test(n)) return a;
+  const perso = toutesActs(base).find(a => { const nom = actInfo(a).nom.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); return nom.length >= 3 && n.indexOf(nom) >= 0; }); return perso || null; }
 
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
 const VELO_MODES = ["libre", "ERG", "pente", "résistance", "VTT"];
@@ -1407,7 +1487,8 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
-  baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter };
+  baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
+  SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte };
 g.Noyau = N;
 if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : globalThis);

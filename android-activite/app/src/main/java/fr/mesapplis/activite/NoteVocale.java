@@ -307,7 +307,7 @@ public class NoteVocale extends Activity {
     /** Note qui commence par un mot-code (alimentation, tension, douleur, poids) : renvoie la phrase pour la dictée, ou null. */
     static String debutAlimentation(String t) {
         // essai 34 : aussi « tension », « douleur », « poids » (la phrase entière part dans la dictée, qui sait les enchaîner)
-        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?iu)^[\\s,.]*(?:ma\\s+|mon\\s+|une\\s+)?(?:alimentations?|aliments?|tensions?|douleurs?|poids)(?![\\p{L}\\p{N}_])").matcher(t);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?iu)^[\\s,.]*(?:ma\\s+|mon\\s+|une\\s+)?(?:alimentations?|aliments?|tensions?|douleurs?|poids|sorties?)(?![\\p{L}\\p{N}_])").matcher(t);
         return m.find() ? t.trim() : null;
     }
 

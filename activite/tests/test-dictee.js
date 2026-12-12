@@ -54,6 +54,15 @@ const cas = [
   ["douleur épaule gauche", " | ?douleur épaule gauche : je n'ai pas compris le niveau de 0 à 10"],
   ["poids 62,3, tension 13 8, alimentation eau 20 cl", "e=200 ; poids=62,3 ; tension=130/80 | ?"],
   ["alimentation 5h du matin de l'eau 20 cl tension 12 7", "e=200 ; tension=120/70 | ? @05:00"],
+  // essai 76 : 📅 sortie dictée
+  ["sortie vélo dans 2 heures, 1 h 30, dur", "sortie=velo:+120:90:dur | ?"],
+  ["sortie home trainer à 17 h 30 une heure facile", "sortie=home trainer:17:30:60:facile | ?"],
+  ["sortie course dans une demi-heure 45 minutes", "sortie=course:+30:45: | ?"],
+  ["sortie tennis à 6 h du soir pendant une heure et demie", "sortie=tennis:18:00:90: | ?"],
+  ["sortie vélo dans 1 h 30", "sortie=velo:+90:0: | ?"],
+  ["sortie vélo", " | ?sortie : dis quand (« dans 2 heures » ou « à 9 h 30 »)"],
+  ["poids 72,4 sortie vélo dans 2 heures moyen", "sortie=velo:+120:0:moyen ; poids=72,4 | ?"],
+  ["sortie vélo dans 2 heures alimentation eau 20 cl", "e=200 ; sortie=velo:+120:0: | ?"],
 ];
 fs.writeFileSync(path.join(tmp, "f.txt"), favs.join("\n") + "\n"); fs.writeFileSync(path.join(tmp, "p.txt"), cas.map(c => c[0]).join("\n") + "\n");
 const sortie = execFileSync("java", ["-cp", path.join(tmp, "classes"), "fr.mesapplis.activite.EssaiDictee", path.join(tmp, "f.txt"), path.join(tmp, "p.txt")], { encoding: "utf8" }).trim().split("\n");

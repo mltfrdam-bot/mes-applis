@@ -45,6 +45,8 @@ jobs:
         run: node activite/tests/test-programmes.js
       - name: Tests VFC (seuil aérobie, DFA alpha 1)
         run: node activite/tests/test-vfc.js
+      - name: Tester les réserves estimées et les sorties prévues (essai 76)
+        run: node activite/tests/test-reserves.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK

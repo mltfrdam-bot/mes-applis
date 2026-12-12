@@ -29,7 +29,8 @@ public class Dictee {
     static class Resultat { final List<Item> items = new ArrayList<>(); final List<String> incompris = new ArrayList<>(); final List<Sante> sante = new ArrayList<>(); String heure = null; }
 
     /** 🩺 Mesure de santé dictée (essai 34) : tension, douleur ou poids. */
-    static class Sante { String type, zone = "", note = ""; double sys, dia, pouls, kg, niveau; boolean fini; String ecrit, oral; }
+    static class Sante { String type, zone = "", note = ""; double sys, dia, pouls, kg, niveau; boolean fini; String ecrit, oral;
+        String act = "", heure = null, intensite = ""; int dans = -1, duree = 0; }   // 📅 sortie dictée (essai 76)
 
     private static final java.util.regex.Pattern MOT_CODE = java.util.regex.Pattern.compile("(?iu)(?<![\\p{L}\\p{N}_])(alimentations?|aliments?|tensions?|douleurs?|poids)(?![\\p{L}\\p{N}_])");
 
@@ -39,7 +40,12 @@ public class Dictee {
      */
     static Resultat analyser(String phrase, List<Fav> favs) {
         Resultat r = new Resultat();
-        String t = oterHeureBrute(phrase == null ? "" : phrase, r);
+        String p0 = phrase == null ? "" : phrase;
+        // 📅 essai 76 : « sortie vélo dans 2 heures, 1 h 30, dur » — lu à part AVANT l'heure des repas (« dans 2 heures » n'est pas l'heure d'un repas)
+        java.util.regex.Matcher ms = SORTIE.matcher(p0);
+        if (ms.find()) { java.util.regex.Matcher mn = MOT_CODE.matcher(p0); int fin = p0.length(); while (mn.find()) if (mn.start() >= ms.end()) { fin = mn.start(); break; }
+            sortie(p0.substring(ms.end(), fin), r); p0 = p0.substring(0, ms.start()) + " , " + p0.substring(fin); }
+        String t = oterHeureBrute(p0, r);
         java.util.regex.Matcher m = MOT_CODE.matcher(t);
         List<int[]> pos = new ArrayList<>(); List<String> quoi = new ArrayList<>();
         while (m.find()) { pos.add(new int[]{m.start(), m.end()}); String w = m.group(1).toLowerCase(Locale.FRANCE); quoi.add(w.startsWith("tension") ? "tension" : w.startsWith("douleur") ? "douleur" : w.startsWith("poids") ? "poids" : "alimentation"); }
@@ -121,6 +127,57 @@ public class Dictee {
         x.ecrit = "⚖️ Poids " + nb(x.kg).replace('.', ',') + " kg"; x.oral = "Poids " + nb(x.kg).replace('.', ',') + " kilos";
         r.sante.add(x);
     }
+
+    private static final java.util.regex.Pattern SORTIE = java.util.regex.Pattern.compile("(?iu)(?<![\\p{L}\\p{N}_])sorties?(?![\\p{L}\\p{N}_])");
+    private static final java.util.Set<String> FACILE = new java.util.HashSet<>(java.util.Arrays.asList("facile", "tranquille", "cool", "leger", "legere", "doux", "douce", "souple", "calme"));
+    private static final java.util.Set<String> MOYEN = new java.util.HashSet<>(java.util.Arrays.asList("moyen", "moyenne", "normal", "normale", "modere", "moderee"));
+    private static final java.util.Set<String> DUR = new java.util.HashSet<>(java.util.Arrays.asList("dur", "dure", "intense", "difficile", "fort", "forte", "rapide", "costaud"));
+    private static final java.util.Set<String> SORTIE_VIDES = new java.util.HashSet<>(java.util.Arrays.asList("pendant", "pour", "de", "d", "du", "en", "une", "un", "la", "le", "les", "ma", "mon", "je", "vais", "fais", "faire", "prevue", "prevu", "intensite", "duree", "et", ",", "a", "vers", "ce", "cet", "matin", "soir", "apres", "midi", "aujourd", "hui", "demain"));
+
+    /** Durée dite à la position i : « 2 heures », « 1 h 30 », « une heure et demie », « une demi heure », « 90 minutes ». {minutes, position suivante} ou null. */
+    static int[] lireDuree(String[] mots, int i) {
+        double[] n = lireNombre(mots, i, true); if (n == null) return null; int j = (int) n[1]; if (j >= mots.length) return null;
+        String u = mots[j];
+        if (u.equals("h") || u.equals("heure") || u.equals("heures")) { double min = n[0] * 60; j++;
+            if (j + 1 < mots.length && mots[j].equals("et") && mots[j + 1].equals("demi")) { min += 30; j += 2; }
+            else if (n[0] == Math.rint(n[0]) && j < mots.length && mots[j].matches("\\d{1,2}") && Integer.parseInt(mots[j]) < 60) { min += Integer.parseInt(mots[j]); j++; if (j < mots.length && (mots[j].equals("min") || mots[j].equals("mn") || mots[j].startsWith("minute"))) j++; }
+            return new int[]{(int) Math.round(min), j}; }
+        if (u.equals("min") || u.equals("mn") || u.startsWith("minute")) return new int[]{(int) Math.round(n[0]), j + 1};
+        return null;
+    }
+
+    /** 📅 Sortie dictée (essai 76) : activité, quand (« dans 2 heures » ou « à 9 h 30 »), durée, intensité. */
+    static void sortie(String seg, Resultat r) {
+        String[] mots = norm(seg).replace("demie", "demi").split(" ");
+        boolean[] pris = new boolean[mots.length];
+        Sante x = new Sante(); x.type = "sortie";
+        for (int i = 0; i < mots.length; i++) if (mots[i].equals("dans")) { int[] d = lireDuree(mots, i + 1); if (d != null) { x.dans = d[0]; for (int k = i; k < d[1]; k++) pris[k] = true; } break; }
+        for (int i = 0; i + 1 < mots.length && x.dans < 0 && x.heure == null; i++) {
+            if (pris[i] || !(mots[i].equals("a") || mots[i].equals("vers"))) continue;
+            if (mots[i + 1].equals("midi")) { x.heure = "12:00"; pris[i] = pris[i + 1] = true; break; }
+            double[] h = lireNombre(mots, i + 1, true); if (h == null) continue; int j = (int) h[1];
+            if (j >= mots.length || !(mots[j].equals("h") || mots[j].startsWith("heure")) || h[0] != Math.rint(h[0])) continue;
+            int hh = (int) h[0], mm = 0; for (int k = i; k <= j; k++) pris[k] = true; j++;
+            if (j < mots.length && mots[j].matches("\\d{1,2}") && Integer.parseInt(mots[j]) < 60) { mm = Integer.parseInt(mots[j]); pris[j] = true; j++; }
+            String reste = String.join(" ", java.util.Arrays.copyOfRange(mots, Math.min(j, mots.length), mots.length));
+            if (hh < 12 && (reste.startsWith("du soir") || reste.startsWith("ce soir") || reste.startsWith("de l apres midi") || reste.startsWith("cet apres midi"))) hh += 12;
+            if (hh <= 23) x.heure = String.format(Locale.ROOT, "%02d:%02d", hh, mm);
+            break;
+        }
+        for (int i = 0; i < mots.length && x.duree == 0; i++) if (!pris[i]) { int[] d = lireDuree(mots, i); if (d != null) { x.duree = d[0]; for (int k = i; k < d[1]; k++) pris[k] = true; } }
+        StringBuilder act = new StringBuilder();
+        for (int i = 0; i < mots.length; i++) { if (pris[i]) continue; String w = mots[i];
+            if (FACILE.contains(w)) x.intensite = "facile"; else if (MOYEN.contains(w)) x.intensite = "moyen"; else if (DUR.contains(w)) x.intensite = "dur";
+            else if (!SORTIE_VIDES.contains(w) && !w.matches("[\\d.,]+") && !NOMBRES.containsKey(w) && !w.isEmpty() && act.length() < 30) act.append(act.length() > 0 ? " " : "").append(w); }
+        x.act = act.toString();
+        if (x.dans < 0 && x.heure == null) { r.incompris.add("sortie : dis quand (« dans 2 heures » ou « à 9 h 30 »)"); return; }
+        String quand = x.heure != null ? "à " + x.heure.replace(":", " h ").replace(" h 00", " h") : "dans " + dureeTxt(x.dans);
+        x.ecrit = "📅 Sortie " + (x.act.isEmpty() ? "" : x.act + " ") + quand + (x.duree > 0 ? ", " + dureeTxt(x.duree) : "") + (x.intensite.isEmpty() ? "" : ", " + x.intensite);
+        x.oral = "Sortie " + (x.act.isEmpty() ? "" : x.act + " ") + quand + (x.duree > 0 ? ", " + dureeTxt(x.duree) : "") + (x.intensite.isEmpty() ? "" : ", " + x.intensite) + ". Je te donne ton bilan dans le Journal";
+        r.sante.add(x);
+    }
+
+    static String dureeTxt(int min) { return min < 60 ? min + " min" : (min / 60) + " h" + (min % 60 == 0 ? "" : " " + String.format(Locale.ROOT, "%02d", min % 60)); }
 
     /** « genou droit 4 », « genou droit 4 sur 10, après le tennis », « genou droit finie ». */
     static void douleur(String seg, Resultat r) {
