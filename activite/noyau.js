@@ -766,12 +766,17 @@ function rrTexte(R) { const L = rrListe(R); if (!L.length) return ""; const T = 
    Réveil (allongé) et avant séance (assis) : 1 min pour se poser + 2 min de mesure. Après séance : 5 min assis, chute de FC à 1 et 2 min
    (si commencé dans les 2 min après la fin) et VFC sur les 2 dernières minutes. VFC = RMSSD (ms) sur les battements propres consécutifs.
    Feu : comparé aux 7 derniers tests fiables du même type (après séance : même délai après la séance), quel que soit le nombre de jours. */
-const VFC_TYPES = { reveil: { ic: "🌅", nom: "Réveil", stab: 60, dur: 180, pos: "allongé" }, avant: { ic: "🎾", nom: "Avant séance", stab: 60, dur: 180, pos: "assis" }, apres: { ic: "🛑", nom: "Après séance", stab: 180, dur: 300, pos: "assis" } };
+const VFC_TYPES = { reveil: { ic: "🌅", nom: "Réveil", stab: 60, dur: 180, pos: "allongé" }, avant: { ic: "🎾", nom: "Avant séance", stab: 60, dur: 180, pos: "assis" }, apres: { ic: "🛑", nom: "Après séance", stab: 180, dur: 300, pos: "assis" }, ortho: { ic: "🧍", nom: "Couché → debout", stab: 60, dur: 240, lever: 120, pos: "allongé, puis debout" } };
 function vfcRepos(R, type) { const T = VFC_TYPES[type] || VFC_TYPES.reveil, L = rrListe(R); if (L.length < 30) return null; const ok = rrArtefacts(L);
   const garde = (i) => L[i][0] >= T.stab; let n = 0, bons = 0, sd = 0, nd = 0, som = 0;
   for (let i = 0; i < L.length; i++) { if (!garde(i)) continue; n++; if (!ok[i]) continue; bons++; som += L[i][1]; if (i > 0 && ok[i - 1] && garde(i - 1)) { const d = L[i][1] - L[i - 1][1]; sd += d * d; nd++; } }
   if (bons < 30 || nd < 20) return null; const rmssd = Math.sqrt(sd / nd), r = { n, art: Math.round((n - bons) / n * 1000) / 10, rmssd: Math.round(rmssd * 10) / 10, ln: Math.round(Math.log(rmssd) * 100) / 100, fc: Math.round(60000 * bons / som), duree: L[L.length - 1][0] };
   r.fiable = r.art <= 5;
+  { const rp = respiration(L, T.stab, type === "ortho" ? T.lever : 1e9, 0.1, 0.6); if (rp) r.resp = rp.br; }
+  if (type === "ortho") { const seg = (a, b) => { let s2 = 0, n2 = 0, sm = 0, nb2 = 0; for (let i = 1; i < L.length; i++) { if (L[i][0] < a || L[i][0] > b || !ok[i] || !ok[i - 1]) continue; const d = L[i][1] - L[i - 1][1]; s2 += d * d; n2++; } for (let i = 0; i < L.length; i++) if (L[i][0] >= a && L[i][0] <= b && ok[i]) { sm += L[i][1]; nb2++; }
+      return nb2 >= 10 && n2 >= 8 ? { fc: Math.round(60000 * nb2 / sm), rmssd: Math.round(Math.sqrt(s2 / n2) * 10) / 10 } : null; };
+    const C = seg(T.stab, T.lever), D = seg(T.lever + 60, T.dur), pic = L.filter((x, i) => x[0] >= T.lever && x[0] <= T.lever + 40 && ok[i]).reduce((m, x) => Math.max(m, Math.round(60000 / x[1])), 0);
+    if (!C || !D) return null; Object.assign(r, { fc: C.fc, rmssd: C.rmssd, ln: Math.round(Math.log(C.rmssd) * 100) / 100, fcDebout: D.fc, rmssdDebout: D.rmssd, montee: D.fc - C.fc, pic: pic || null }); r.fiable = r.art <= 8; }
   if (type === "apres") { const fcA = (a, b) => { const v = (R.l || []).filter(x => x[0] >= a && x[0] <= b && x[1] > 0).map(x => x[1]); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
     const f0 = fcA(0, 9), f1 = fcA(55, 65), f2 = fcA(115, 125); if (f0 != null) { r.fc0 = Math.round(f0); if (f1 != null) r.chute1 = Math.round(f0 - f1); if (f2 != null) r.chute2 = Math.round(f0 - f2); } }
   return r; }
@@ -782,6 +787,8 @@ const vfcDelai = (min) => VFC_DELAIS.find(d => min >= d[0] && min < d[1]) || VFC
 function vfcTests(base) { return lireListe(base.reglages["vfc-tests"]).filter(x => x && x.t && x.type).sort((a, b) => a.t - b.t); }
 function vfcFeu(liste, e) { const memes = liste.filter(x => x.t < e.t && x.type === e.type && x.fiable && x.ln != null && (e.type !== "apres" || (x.apres && e.apres && vfcDelai(x.apres.min)[2] === vfcDelai(e.apres.min)[2])));
   const ref = memes.slice(-7); if (ref.length < 7) return { feu: null, n: ref.length };
+  if (e.type === "ortho" && e.montee != null) { const mm = ref.filter(x => x.montee != null), mo = mm.length ? mm.reduce((a, x) => a + x.montee, 0) / mm.length : null; if (mo != null) { const ec = e.montee - mo, f2 = !e.fiable ? null : ec <= 3 ? "🟢" : ec <= 6 ? "🟠" : "🔴";
+    return { feu: f2, n: 7, moy: Math.round(Math.exp(ref.reduce((a, x) => a + x.ln, 0) / 7) * 10) / 10, fcMoy: Math.round(ref.reduce((a, x) => a + x.fc, 0) / 7), monteeMoy: Math.round(mo) }; } }
   const m = ref.reduce((a, x) => a + x.ln, 0) / 7, sd = Math.max(0.05, Math.sqrt(ref.reduce((a, x) => a + (x.ln - m) ** 2, 0) / 6)), moyR = Math.round(Math.exp(m) * 10) / 10;
   const feu = !e.fiable ? null : e.ln >= m - 0.5 * sd ? "🟢" : e.ln >= m - sd ? "🟠" : "🔴"; return { feu, n: 7, moy: moyR, fcMoy: Math.round(ref.reduce((a, x) => a + x.fc, 0) / 7) }; }
 function vfcTestNoter(base, R, type) { const r = vfcRepos(R, type); if (!r) return null; const e = Object.assign({ t: R.debut, type }, r, { rr: rrListe(R).map(x => x[1]) });
@@ -791,11 +798,13 @@ const FEU_TXT = { "🟢": "en forme, comme d'habitude ou mieux", "🟠": "un peu
 function vfcTestTxt(e, liste) { const T = VFC_TYPES[e.type] || VFC_TYPES.reveil, v = e.verdict || vfcFeu(liste || [], e), L = [];
   L.push("🧘 TEST VFC — " + T.ic + " " + T.nom + " — " + dateHeure(e.t) + (e.apres ? " — " + (e.apres.min >= 999 ? "pas de séance avant" : e.apres.min + " min après " + actInfo(e.apres.act).nom.toLowerCase()) : ""));
   L.push("VFC (RMSSD) : " + String(e.rmssd).replace(".", ",") + " ms · FC de repos : " + e.fc + " · " + e.n + " battements, " + String(e.art).replace(".", ",") + " % d'artefacts" + (e.fiable ? "" : " ⚠️ pas fiable (ceinture à mouiller ou resserrer, ne pas bouger)"));
+  if (e.type === "ortho") L.push("Couché : FC " + e.fc + ", VFC " + String(e.rmssd).replace(".", ",") + " ms · Debout : FC " + e.fcDebout + ", VFC " + String(e.rmssdDebout).replace(".", ",") + " ms · Montée en te levant : +" + e.montee + (e.pic ? " (pic " + e.pic + ")" : "") + (v.monteeMoy != null ? " — habitude +" + v.monteeMoy : ""));
+  if (e.resp) L.push("Respiration estimée : " + e.resp + " par minute");
   if (e.type === "apres") L.push(e.apres && e.apres.min <= 2 && e.chute1 != null ? "Chute de FC : −" + e.chute1 + " en 1 min" + (e.chute2 != null ? ", −" + e.chute2 + " en 2 min" : "") + " (départ " + e.fc0 + ")" : "Chute de FC à 1 et 2 min : pas mesurée (test commencé plus de 2 min après la fin de la séance)");
   L.push(v.feu ? v.feu + " " + FEU_TXT[v.feu] + " (habitude : " + String(v.moy).replace(".", ",") + " ms, FC " + v.fcMoy + (e.type === "apres" ? ", tests faits " + vfcDelai(e.apres.min)[2] + " après la séance" : "") + ")" : e.fiable ? "Pas encore de feu : " + v.n + " test" + (v.n > 1 ? "s" : "") + " de ce type sur 7" + (e.type === "apres" ? " (même délai : " + vfcDelai(e.apres ? e.apres.min : 999)[2] + ")" : "") : "Pas de feu : mesure pas fiable.");
   return L.join("\n"); }
 function vfcTestsTableTxt(base) { const l = vfcTests(base); if (!l.length) return ""; const T = ["🧘 TESTS VFC AU REPOS (" + l.length + ")", "Date | Heure | Test | Après séance | FC repos | VFC (ms) | Artefacts | Feu"];
-  l.slice().reverse().forEach(e => { const v = vfcFeu(l, e); T.push(jourCourt(e.t) + " | " + heure(e.t) + " | " + (VFC_TYPES[e.type] || {}).nom + " | " + (e.apres ? (e.apres.min >= 999 ? "–" : e.apres.min + " min" + (e.chute1 != null && e.apres.min <= 2 ? " (−" + e.chute1 + " en 1 min)" : "")) : "") + " | " + e.fc + " | " + String(e.rmssd).replace(".", ",") + " | " + String(e.art).replace(".", ",") + " %" + (e.fiable ? "" : " ⚠️") + " | " + (v.feu || v.n + "/7")); });
+  l.slice().reverse().forEach(e => { const v = vfcFeu(l, e); T.push(jourCourt(e.t) + " | " + heure(e.t) + " | " + (VFC_TYPES[e.type] || {}).nom + " | " + (e.apres ? (e.apres.min >= 999 ? "–" : e.apres.min + " min" + (e.chute1 != null && e.apres.min <= 2 ? " (−" + e.chute1 + " en 1 min)" : "")) : e.type === "ortho" && e.montee != null ? "debout +" + e.montee : "") + " | " + e.fc + " | " + String(e.rmssd).replace(".", ",") + " | " + String(e.art).replace(".", ",") + " %" + (e.fiable ? "" : " ⚠️") + " | " + (v.feu || v.n + "/7")); });
   return T.join("\n"); }
 
 /* ===== 📋 Détail d'une séance, à coller dans la conversation (validé le 13/11/2026) =====
@@ -815,7 +824,7 @@ function detailH10(T, R, imp) { if (R.echaufInclus) T.push(echaufInclusTxt(R)); 
     if (R.coupures) T.push("Reprises après fermeture de l'appli : " + R.coupures); }
   if (G) tablesGps(T, R, g);
   const fb = fantBilan(R); if (fb) lignesFantome(T, fb);
-  vfcTxt(R).forEach(x => T.push(x));
+  vfcTxt(R).forEach(x => T.push(x)); respTxt(R).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x));
   T.push("", "Minute | " + (G ? "Distance (m) | Allure | " : "") + "FC moy | FC max | Impacts | Mouvement moy (g) | Force max (g) | Secondes");
   const parMin = new Map(); L.forEach(x => { const k = Math.floor(x[0] / 60); if (!parMin.has(k)) parMin.set(k, []); parMin.get(k).push(x); });
   if (G) for (let k = 0; k * 60 < G.duree; k++) if (!parMin.has(k)) parMin.set(k, []);
@@ -1296,6 +1305,29 @@ function rirCalib(base, exo) { const r = seriesExo(base, exo).filter(x => x.diff
   return r.length ? { Rf: Math.max(1.3, Math.min(3, r[Math.floor(r.length / 2)])), n: r.length } : { Rf: 1.8, n: 0 }; }
 function repsReserve(tl, calib) { const r = repsRalenti(tl); if (!r) return null; const c = calib || { Rf: 1.8, n: 0 }; return Object.assign(r, { rir: rirDepuisRatio(r.ratio, c.Rf), appris: c.n > 0 }); }
 
+/* ===== 🌬️ essai 80 : fréquence respiratoire (ESTIMATION) lue dans les battements =====
+   Le cœur accélère un peu quand on inspire et ralentit quand on expire : les intervalles RR « ondulent » au rythme de la respiration.
+   On rééchantillonne les RR à 4 par seconde, on enlève la tendance, puis on cherche l'ondulation la plus forte entre fmin et fmax (Hz). */
+function respiration(L, de, a, fmin, fmax) { const P = (L || []).filter(x => x[0] >= de && x[0] <= a && x[1] > 250 && x[1] < 2000); if (P.length < 40) return null;
+  const t0 = P[0][0], t1 = P[P.length - 1][0]; if (t1 - t0 < 50) return null; const v = []; let j = 0;
+  for (let t = t0; t <= t1; t += 0.25) { while (j + 1 < P.length && P[j + 1][0] < t) j++; const p = P[j], q = P[Math.min(j + 1, P.length - 1)]; v.push(q[0] > p[0] ? p[1] + (q[1] - p[1]) * (t - p[0]) / (q[0] - p[0]) : p[1]); }
+  const n = v.length, k = 20, lisse = v.map((_, i) => { let s = 0, c = 0; for (let m = Math.max(0, i - k); m <= Math.min(n - 1, i + k); m++) { s += v[m]; c++; } return s / c; });
+  const y = v.map((x, i) => (x - lisse[i]) * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / (n - 1))));
+  let best = 0, bf = 0, tot = 0; for (let f = fmin || 0.1; f <= (fmax || 0.6) + 1e-9; f += 0.005) { let re = 0, im = 0; for (let i = 0; i < n; i++) { const ang = 2 * Math.PI * f * i * 0.25; re += y[i] * Math.cos(ang); im += y[i] * Math.sin(ang); } const pw = re * re + im * im; tot += pw; if (pw > best) { best = pw; bf = f; } }
+  if (!tot) return null; const conf = Math.round(best / tot * 1000) / 1000; return { br: Math.round(bf * 60), conf }; }
+/* pendant une séance : une estimation toutes les 2 minutes (6 à 60 par minute), gardée seulement si l'ondulation est nette */
+function respirationSeance(R) { const L = rrListe(R); if (L.length < 100) return []; const ok = rrArtefacts(L), P = L.filter((x, i) => ok[i]), fin = P.length ? P[P.length - 1][0] : 0, out = [];
+  for (let d = 0; d + 120 <= fin + 1; d += 120) { const r = respiration(P, d, d + 120, 0.1, 1); out.push(r && r.conf >= 0.04 ? Object.assign({ min: d / 60 }, r) : { min: d / 60, br: null }); } return out; }
+/* ===== ❤️ récupération après chaque effort : FC perdue en 1 minute après un pic (≥ 80 % de la FC max, pics séparés d'au moins 2 min) ===== */
+function recupEfforts(R, P) { const f = {}; (R.l || []).forEach(x => { if (x[0] >= 0 && x[1] > 0) f[x[0]] = x[1]; }); const ks = Object.keys(f).map(Number).sort((a, b) => a - b); if (ks.length < 300) return [];
+  const max = (P && P.max) || 185, fcA = (t) => { for (let d = 0; d <= 3; d++) { if (f[t + d] != null) return f[t + d]; if (f[t - d] != null) return f[t - d]; } return null; }, out = []; let der = -1e9;
+  for (const t of ks) { const v = f[t]; if (v < 0.8 * max || t - der < 120) continue; let estPic = true; for (let d = -30; d <= 30 && estPic; d++) { const w = f[t + d]; if (w != null && (w > v || (w === v && d < 0))) estPic = false; }
+    if (!estPic) continue; const apres = fcA(t + 60); if (apres == null || v - apres < 8) continue; out.push({ t, pic: v, apres, chute: v - apres }); der = t; }
+  return out.slice(0, 20); }
+function recupTxt(R, P) { const E = recupEfforts(R, P); if (!E.length) return []; const moy = Math.round(E.reduce((a, x) => a + x.chute, 0) / E.length);
+  return ["", "❤️ Récupération après chaque effort (FC perdue en 1 min) : moyenne −" + moy + " · " + E.map((x, i) => (i + 1) + ") " + Math.floor(x.t / 60) + "e min " + x.pic + " → −" + x.chute).join(" · ") + " (plus la chute est grande, meilleur est le cardio ; au-dessus de 20, c'est bien)"]; }
+function respTxt(R) { const l = respirationSeance(R).filter(x => x.br); if (l.length < 2) return []; return ["🌬️ Respiration estimée (toutes les 2 min, expérimental) : " + l.map(x => Math.round(x.min) + "e min " + x.br).join(" · ") + " par minute"]; }
+
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
 const VELO_MODES = ["libre", "ERG", "pente", "résistance", "VTT"];
 /* code du rapport de Mon VTT : 302106 = 30×21 vitesse 6 (essai 42) ; ancien format 3021 = 30×21 */
@@ -1558,7 +1590,8 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
-  RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule };
+  RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
+  respiration, respirationSeance, recupEfforts, recupTxt, respTxt };
 g.Noyau = N;
 if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : globalThis);
