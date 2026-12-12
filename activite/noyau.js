@@ -860,7 +860,7 @@ function detailH10(T, R, imp, base, actL) { if (R.echaufInclus) T.push(echaufInc
     if (R.coupures) T.push("Reprises après fermeture de l'appli : " + R.coupures); }
   if (G) tablesGps(T, R, g);
   const fb = fantBilan(R); if (fb) lignesFantome(T, fb);
-  vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x));
+  vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R, R.act || actL).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x));
   T.push("", "Minute | " + (G ? "Distance (m) | Allure | " : "") + "FC moy | FC max | Impacts | Mouvement moy (g) | Force max (g) | Secondes");
   const parMin = new Map(); L.forEach(x => { const k = Math.floor(x[0] / 60); if (!parMin.has(k)) parMin.set(k, []); parMin.get(k).push(x); });
   if (G) for (let k = 0; k * 60 < G.duree; k++) if (!parMin.has(k)) parMin.set(k, []);
@@ -1362,7 +1362,9 @@ function recupEfforts(R, P) { const f = {}; (R.l || []).forEach(x => { if (x[0] 
   return out.slice(0, 20); }
 function recupTxt(R, P) { const E = recupEfforts(R, P); if (!E.length) return []; const moy = Math.round(E.reduce((a, x) => a + x.chute, 0) / E.length);
   return ["", "❤️ Récupération après chaque effort (FC perdue en 1 min) : moyenne −" + moy + " · " + E.map((x, i) => (i + 1) + ") " + Math.floor(x.t / 60) + "e min " + x.pic + " → −" + x.chute).join(" · ") + " (plus la chute est grande, meilleur est le cardio ; au-dessus de 20, c'est bien)"]; }
-function respTxt(R) { const l = respirationSeance(R).filter(x => x.br); if (l.length < 2) return []; return ["🌬️ Respiration estimée (toutes les 2 min, expérimental) : " + l.map(x => Math.round(x.min) + "e min " + x.br).join(" · ") + " par minute"]; }
+/* 12/12/2026 : retirée là où elle ne marche pas (tennis, chantier/Vrd : 6-9 par minute à 150 de FC, impossible). Gardée pour les efforts continus. */
+const RESP_ACTS = ["footing", "velo", "ht"];
+function respTxt(R, act) { act = act || (R && R.act); if (act && !RESP_ACTS.includes(act)) return []; const l = respirationSeance(R).filter(x => x.br); if (l.length < 2) return []; return ["🌬️ Respiration estimée (toutes les 2 min, expérimental) : " + l.map(x => Math.round(x.min) + "e min " + x.br).join(" · ") + " par minute"]; }
 
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
 const VELO_MODES = ["libre", "ERG", "pente", "résistance", "VTT"];

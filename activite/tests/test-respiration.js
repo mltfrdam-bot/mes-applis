@@ -15,7 +15,7 @@ test("respiration au repos : ondulation à 15 par minute retrouvée (et 9 par mi
 test("pendant l'effort : 30 par minute à 150 de FC, une valeur toutes les 2 minutes", () => {
   const R = { rr: rrDe(600, t => 400 + 12 * Math.sin(2 * Math.PI * 0.5 * t) + 4 * (hasard() - 0.5)) };
   const l = N.respirationSeance(R).filter(x => x.br); assert.ok(l.length >= 4); l.forEach(x => assert.ok(Math.abs(x.br - 30) <= 2, JSON.stringify(x)));
-  assert.ok(/Respiration estimée/.test(N.respTxt(R).join(""))); });
+  assert.ok(/Respiration estimée/.test(N.respTxt(R).join(""))); assert.ok(/Respiration estimée/.test(N.respTxt(R, "ht").join(""))); ["tennis", "Vrd", "pompes", "muscu", "marche"].forEach(a => assert.deepStrictEqual(N.respTxt(R, a), [])); });
 
 test("test couché → debout : FC couché, FC debout, montée ; feu d'après la montée habituelle", () => {
   const R = { debut: Date.UTC(2026, 11, 13, 1), l: [], res: {}, rr: rrDe(240, t => t < 120 ? 1100 + 30 * Math.sin(2 * Math.PI * 0.2 * t) : t < 150 ? 600 : 800 + 15 * Math.sin(2 * Math.PI * 0.2 * t)) };
