@@ -27,6 +27,7 @@ final class Nuit {
     static final String ACTION_RAPPEL = "fr.mesapplis.activite.NUIT_RAPPEL";
     static final String ACTION_REVEIL = "fr.mesapplis.activite.NUIT_REVEIL";   // ouvre l'appli (MainActivity)
     static final String CANAL = "nuit";
+    static final String CANAL_CALME = "nuit-calme";
     static final int ID_NOTIF = 2101;
     static final long NUIT_MAX = 14 * 3600000L;     // nuit oubliée : finie d'office au bout de 14 h
     static final long MATIN_MAX = 60 * 60000L;      // enchaînement pas fini : l'eau reprend 1 h après le réveil
@@ -113,14 +114,16 @@ final class Nuit {
         try {
             NotificationManager nm = (NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null || !nm.areNotificationsEnabled()) return;
-            canal(nm);
+            NotificationChannel calme = new NotificationChannel(CANAL_CALME, "Nuit en cours", NotificationManager.IMPORTANCE_LOW);
+            calme.setDescription("Notification silencieuse pendant la nuit, avec le bouton ☀️ Réveil.");
+            nm.createNotificationChannel(calme);
             String h = String.format(Locale.ROOT, "%02d:%02d", minutes(ts) / 60, minutes(ts) % 60);
-            Notification n = new Notification.Builder(c, CANAL).setSmallIcon(R.drawable.ic_seance)
+            Notification n = new Notification.Builder(c, CANAL_CALME).setSmallIcon(R.drawable.ic_seance)
                     .setContentTitle("😴 Nuit commencée à " + h)
                     .setContentText("Pas de rappel d'eau jusqu'au réveil. Au lever : ☀️ Réveil.")
                     .setContentIntent(ouvrirReveil(c))
                     .addAction(new Notification.Action.Builder((android.graphics.drawable.Icon) null, "☀️ Réveil", ouvrirReveil(c)).build())
-                    .setOngoing(true).setOnlyAlertOnce(true).setSilent(true)
+                    .setOngoing(true).setOnlyAlertOnce(true)
                     .setCategory(Notification.CATEGORY_STATUS).setVisibility(Notification.VISIBILITY_PUBLIC).build();
             nm.notify(ID_NOTIF, n);
         } catch (Exception ignored) {}
