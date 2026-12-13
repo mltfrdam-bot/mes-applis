@@ -42,8 +42,10 @@ public class RappelEau extends BroadcastReceiver {
         String a = i.getAction() == null ? "" : i.getAction();
         if (ACTION_BOIRE.equals(a)) { boire(c, i.getIntExtra("ml", 250), i.getBooleanExtra("discret", false)); return; }
         if (ACTION_PLUS_TARD.equals(a)) { plusTard(c); return; }
+        if (Nuit.ACTION_COUCHER.equals(a)) { Nuit.coucher(c, System.currentTimeMillis()); return; }   // 🌙 essai 86 : bouton de la notification de 20 h 30
+        if (Nuit.ACTION_RAPPEL.equals(a)) { Nuit.rappel(c); return; }
         if (ACTION_VERIFIER.equals(a)) { verifier(c, false); rafraichir(c); }   // aussi : le widget change de jour à minuit
-        else { ServiceEau.lancerSiVoulu(c); RappelSortie.planifier(c); }   // redémarrage du téléphone / mise à jour : la notification permanente et les rappels de sortie reviennent
+        else { ServiceEau.lancerSiVoulu(c); RappelSortie.planifier(c); Nuit.programmer(c); if (Nuit.enCours(c, System.currentTimeMillis())) Nuit.notifNuit(c, prefs(c).getLong("nuitDebut", 0)); }   // redémarrage du téléphone / mise à jour : la notification permanente et les rappels de sortie reviennent
         programmer(c);   // BOOT_COMPLETED, mise à jour de l'appli, ou vérification : la suivante dans 30 min
     }
 
@@ -98,10 +100,14 @@ public class RappelEau extends BroadcastReceiver {
         Calendar k = Calendar.getInstance();
         int maintenant = k.get(Calendar.HOUR_OF_DAY) * 60 + k.get(Calendar.MINUTE);
         int[] j = journee(c, aujourdhui(k));
+        int debut = debutJournee(c, j[3]);
         for (int m = maintenant + 1; m < j[4] - 60; m++)
-            if (m >= j[3] + 30 && retardA(m, j[0], j[2], j[3], j[4]) >= SEUIL_RETARD) return m - maintenant;
+            if (m >= debut && retardA(m, j[0], j[2], j[3], j[4]) >= SEUIL_RETARD) return m - maintenant;
         return 100000;
     }
+
+    /** Début des rappels : fin de l'enchaînement du matin (ou réveil + 1 h) si ☀️ Réveil appuyé aujourd'hui, sinon lever + 30 min. */
+    static int debutJournee(Context c, int lever) { int d = Nuit.debutEau(c, System.currentTimeMillis()); return d >= 0 ? d : lever + 30; }
 
     static String aujourdhui(Calendar k) { return String.format(Locale.ROOT, "%04d-%02d-%02d", k.get(Calendar.YEAR), k.get(Calendar.MONTH) + 1, k.get(Calendar.DAY_OF_MONTH)); }
 
@@ -111,6 +117,7 @@ public class RappelEau extends BroadcastReceiver {
         try {
             JSONObject e = new JSONObject(prefs(c).getString("etat", "{}"));
             lever = e.optInt("lever", lever); bed = e.optInt("bed", bed);
+            int rv = Nuit.reveilDuJour(c, System.currentTimeMillis()); if (rv >= 0) lever = rv;   // ☀️ essai 86 : le rythme d'eau part du réveil réel
             if (jour.equals(e.optString("date"))) { ml = e.optInt("ml", 0); dernier = e.optInt("dernier", -1); goal = e.optInt("goal", goal); }
             JSONArray l = new JSONArray(prefs(c).getString("attente", "[]"));
             for (int k = 0; k < l.length(); k++) {
@@ -135,7 +142,8 @@ public class RappelEau extends BroadcastReceiver {
         if (!essai) {
             if (!r.optBoolean("on", true)) return "rappels coupés";
             if (ServiceSeance.seanceEnCours()) return "séance en cours (rappel de séance à la place)";
-            if (maintenant < lever + 30 || maintenant >= bed - 60) return "en dehors de la journée";
+            if (Nuit.enCours(c, System.currentTimeMillis())) return "nuit en cours (😴 Coucher appuyé)";
+            if (maintenant < debutJournee(c, lever) || maintenant >= bed - 60) return Nuit.reveilDuJour(c, System.currentTimeMillis()) >= 0 && maintenant < debutJournee(c, lever) ? "enchaînement du matin pas fini" : "en dehors de la journée";
             String rc = verifierRecup(c, r);
             if (rc != null) return rc;
             if (ml >= goal) return "objectif atteint";

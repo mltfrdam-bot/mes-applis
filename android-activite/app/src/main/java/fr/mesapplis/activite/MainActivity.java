@@ -208,6 +208,8 @@ public class MainActivity extends Activity {
         setContentView(cadre);
         web.loadUrl(URL_JOURNAL);
         if ("carnet".equals(getIntent().getStringExtra("page"))) montrerCarnet();
+        reveilNotif(getIntent());
+        Nuit.programmer(this);   // 🌙 rappel de l'heure du coucher
         Coros.surConnexion = (ok, txt) -> { MainActivity m = courante.get(); if (m != null) m.js("window.corosFin && window.corosFin(" + ok + "," + Json.texte(txt) + ")"); };
         corosRetourNavigateur(getIntent());
     }
@@ -1014,6 +1016,12 @@ public class MainActivity extends Activity {
         /* 📅 Sorties prévues (essai 76) */
         @JavascriptInterface public void sortiesProgrammer(String json) { RappelSortie.programmer(MainActivity.this, json); }
         @JavascriptInterface public String sortiesDictees() { return RappelSortie.dictees(MainActivity.this); }
+        /* 🌙 ☀️ Coucher / Réveil (essai 86) */
+        @JavascriptInterface public String nuitEtat() { return Nuit.etat(MainActivity.this); }
+        @JavascriptInterface public void nuitCoucher() { Nuit.coucher(MainActivity.this, System.currentTimeMillis()); }
+        @JavascriptInterface public void nuitReveil() { Nuit.reveil(MainActivity.this, System.currentTimeMillis()); }
+        @JavascriptInterface public void nuitMatinFini() { Nuit.matinFini(MainActivity.this, System.currentTimeMillis()); }
+        @JavascriptInterface public void nuitAnnulerCoucher() { Nuit.annulerCoucher(MainActivity.this); }
         @JavascriptInterface public String santeLire() { return RappelEau.prefs(MainActivity.this).getString("sante", "{}"); }
         @JavascriptInterface public boolean santeNoter(String json) { boolean ok = RappelEau.noter(MainActivity.this, json); if (webCarnet != null) runOnUiThread(() -> webCarnet.evaluateJavascript("window.dispatchEvent && window.dispatchEvent(new Event('apk-visible'))", null)); return ok; }
         /* 🎙️ Dictée de l'alimentation (essai 31) */
@@ -1181,6 +1189,16 @@ public class MainActivity extends Activity {
         setIntent(i);
         if ("carnet".equals(i.getStringExtra("page"))) montrerCarnet();
         corosRetourNavigateur(i);
+        if (reveilNotif(i)) { montrerJournal(); js("window.matinOuvrir && window.matinOuvrir()"); }
+    }
+
+    /** ☀️ Réveil touché dans la notification de la nuit (essai 86) : réveil noté à cette seconde ; la page lance l'enchaînement du matin. */
+    private boolean reveilNotif(Intent i) {
+        if (i == null || !Nuit.ACTION_REVEIL.equals(i.getAction())) return false;
+        i.setAction(null);
+        long now = System.currentTimeMillis();
+        if (Nuit.enCours(this, now)) Nuit.reveil(this, now);
+        return true;
     }
 
     /** ⌚ Retour de la page de connexion COROS (adresse « <id de l'appli>:/coros?code=… »). */
