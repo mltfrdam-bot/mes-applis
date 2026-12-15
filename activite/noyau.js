@@ -1116,6 +1116,32 @@ function hhmm(ms) { const d = new Date(ms); return String(d.getHours()).padStart
 function santeMesures(sante, jours) { const l = []; ((sante && sante.sante) || []).forEach(e => { if (jours && !jours.includes(e.date)) return; (e.mesures || []).forEach(m => { if (m && m.sys) l.push({ date: e.date, heure: m.heure || "", sys: m.sys, dia: m.dia, pouls: m.pouls || null, niv: tensionNiveau(m.sys, m.dia) }); }); });
   return l.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)); }
 function douleursActives(sante) { return ((sante && sante.douleurs) || []).filter(d => !d.fin).map(d => { const s = (d.suivi || []).slice().sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure)), der = s[s.length - 1]; return Object.assign({}, d, { dernier: der || null }); }); }
+/* Essai 89 (15/12/2026) : 🩺 moyenne de la tension du MATIN (mesures avant midi) jugée au seuil de l'automesure à la maison (135/85, règle des 3) */
+function tensionNiveauMoy(sys, dia) { if (sys >= 180 || dia >= 110) return { n: 3, t: "très élevée", c: "#b71c1c" }; if (sys >= 135 || dia >= 85) return { n: 2, t: "au-dessus du seuil maison", c: "#c62828" };
+  if (sys < 90 || dia < 60) return { n: 1, t: "basse", c: "#c98a00" }; if (sys >= 130 || dia >= 82) return { n: 1, t: "proche du seuil", c: "#c98a00" }; return { n: 0, t: "normale", c: "#1f6b43" }; }
+const vir1 = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
+function tensionMatins(sante, nb) { const par = {}; santeMesures(sante).forEach(m => { const h = hMin(m.heure); if (h == null || h >= 720) return; (par[m.date] = par[m.date] || []).push(m); });
+  return Object.keys(par).sort().reverse().slice(0, nb || 30).map(d => { const l = par[d], n = l.length, sys = l.reduce((a, m) => a + m.sys, 0) / n, dia = l.reduce((a, m) => a + m.dia, 0) / n, po = l.filter(m => m.pouls);
+    return { date: d, n, sys: Math.round(sys * 10) / 10, dia: Math.round(dia * 10) / 10, pouls: po.length ? Math.round(po.reduce((a, m) => a + m.pouls, 0) / po.length) : null, txt: vir1(sys) + "/" + vir1(dia), niv: tensionNiveauMoy(sys, dia) }; }); }
+/* 🩺 Matin pour le tableau de bord : test VFC du réveil du jour, FC de repos face aux tests précédents (même position), tension du matin, poids sur 7 jours */
+function matinEtat(base, sante, now) { const auj = isoJour(now), M = { vfc: null, tension: null, poids: null };
+  const L = vfcTests(base), R = L.filter(x => x.type === "reveil" && x.fiable), e = R.filter(x => isoJour(x.t) === auj).pop();
+  if (e) { const av = R.filter(x => x.t < e.t && vfcPos(x) === vfcPos(e)).slice(-7), v = vfcFeu(L, e), fcMoy = av.length >= 3 ? Math.round(av.reduce((a, x) => a + x.fc, 0) / av.length) : null;
+    M.vfc = { t: e.t, pos: vfcPos(e), fc: e.fc, rmssd: e.rmssd, feu: v.feu, n: v.n, moy: v.moy || null, fcMoy, nAv: av.length, ecartFc: fcMoy != null ? e.fc - fcMoy : null }; }
+  const T = tensionMatins(sante, 1)[0]; if (T && T.date === auj) M.tension = T;
+  const P = ((sante && sante.sante) || []).filter(x => x.poids).sort((a, b) => b.date.localeCompare(a.date));
+  if (P.length && P[0].date >= isoJour(now - 6 * 864e5)) { const d = P[0], ref = P.find(x => x.date <= isoJour(now - 7 * 864e5)) || P[P.length - 1];
+    M.poids = { date: d.date, kg: d.poids, ecart: ref !== d ? Math.round((d.poids - ref.poids) * 10) / 10 : null, depuis: ref !== d ? ref.date : null }; }
+  /* niveau d'alerte : 2 = pas récupéré, 1 = un peu en dessous, 0 = ok, null = rien à juger */
+  let niv = null, pourquoi = ""; const V = M.vfc;
+  if (V && V.feu) { niv = V.feu === "🔴" ? 2 : V.feu === "🟠" ? 1 : 0; pourquoi = "VFC du réveil " + V.feu; }
+  else if (V && V.ecartFc != null) { niv = V.ecartFc >= 8 ? 2 : V.ecartFc >= 5 ? 1 : 0; pourquoi = "FC de repos " + V.fc + " (habitude " + V.fcMoy + ")"; }
+  M.niv = niv; M.pourquoi = pourquoi; return M; }
+function matinTxt(M) { const P = [];
+  if (M.vfc) { const V = M.vfc; P.push("FC repos " + V.fc + (V.fcMoy != null ? " (habitude " + V.fcMoy + ")" : "") + " · VFC " + vir1(V.rmssd) + " ms " + (V.feu || "(" + V.n + "/7)") + ", " + V.pos); } else P.push("pas de test VFC ce matin");
+  P.push(M.tension ? "tension " + M.tension.txt + " (moyenne de " + M.tension.n + " mesure" + (M.tension.n > 1 ? "s" : "") + ", " + M.tension.niv.t + ")" : "pas de tension ce matin");
+  if (M.poids) P.push("poids " + vir1(M.poids.kg) + " kg" + (M.poids.ecart != null ? " (" + (M.poids.ecart > 0 ? "+" : "") + vir1(M.poids.ecart) + " depuis le " + M.poids.depuis.slice(8) + "/" + M.poids.depuis.slice(5, 7) + ")" : ""));
+  return P.join(" · "); }
 /* 😴 essai 58 : nuits notées dans le carnet (une par jour de réveil) */
 function hMin(t) { const m = /^(\d{1,2}):(\d{2})/.exec(t || ""); return m ? Number(m[1]) * 60 + Number(m[2]) : null; }
 function dureeNuit(coucher, lever) { const a = hMin(coucher), b = hMin(lever); if (a == null || b == null) return null; let d = b - a; if (d <= 0) d += 1440; return d > 0 && d < 1080 ? d : null; }
@@ -1239,8 +1265,15 @@ function tableauBord(base, sante, maintenant) { const now = maintenant || Date.n
   else if (mauvaise || (rapport != null && rapport > 1.3)) conseil = (mauvaise ? "Nuit notée " + nuitAuj.qualite + "/10" : "Fatigue plus haute que d'habitude") + " : séance facile aujourd'hui (zones 1-2). Si la nuit prochaine est bonne, tu pourras reprendre fort.";
   else if (rapport != null && rapport < 0.8 && recup >= 80) conseil = "Tu es reposé et ta charge baisse : bonne journée pour une séance intense.";
   else conseil = "Tout est dans la normale : séance comme prévu.";
-  return { profil: P, fond, fatigue, rapport, recup, tendance: fond - fondAvant, sports: Object.values(sports).sort((a, b) => b.charge - a.charge), jours, zones, totZ, lignes, lien, conseil }; }
-function tableauBordTxt(TB, maintenant) { const T = ["📊 TABLEAU DE BORD — " + jourTxt(isoJour(maintenant || Date.now())) + " — Journal d'activité", "", "Conseil du jour : " + TB.conseil,
+  /* 🩺 essai 89 : le matin (VFC ou FC de repos du réveil) passe avant la charge quand il dit « pas récupéré » */
+  const MA = matinEtat(base, S, now);
+  if (MA.niv === 2) conseil = MA.pourquoi + " : ton corps n'a pas récupéré. Repos ou séance très facile aujourd'hui (zone 1).";
+  else if (MA.niv === 1 && !/repos|facile/.test(conseil)) conseil = MA.pourquoi + " : un peu en dessous de ton habitude. Séance comme prévu, mais sans intensité (zones 1-2).";
+  else if (MA.niv === 0 && /^Tout est dans la normale/.test(conseil)) conseil = "Tout est dans la normale (" + MA.pourquoi + ") : séance comme prévu.";
+  if (MA.tension && MA.tension.niv.n >= 3) conseil += " ⚠️ Tension du matin très élevée (" + MA.tension.txt + ") : pas de sport aujourd'hui, appelle ton médecin (le 15 si mal de tête, douleur dans la poitrine ou trouble de la vue).";
+  else if (MA.tension && MA.tension.niv.n === 2) conseil += " Tension du matin " + MA.tension.txt + " : au-dessus du seuil de 135/85, à surveiller les prochains jours.";
+  return { matin: MA, profil: P, fond, fatigue, rapport, recup, tendance: fond - fondAvant, sports: Object.values(sports).sort((a, b) => b.charge - a.charge), jours, zones, totZ, lignes, lien, conseil }; }
+function tableauBordTxt(TB, maintenant) { const T = ["📊 TABLEAU DE BORD — " + jourTxt(isoJour(maintenant || Date.now())) + " — Journal d'activité", "", "Conseil du jour : " + TB.conseil, ...(TB.matin ? ["🩺 Matin : " + matinTxt(TB.matin)] : []),
   "Forme de fond (moyenne d'une semaine sur 4) : " + TB.fond + " (" + (TB.tendance >= 0 ? "+" : "") + TB.tendance + " en 7 j) · Fatigue (charge des 7 j) : " + TB.fatigue + " · Rapport : " + (TB.rapport != null ? TB.rapport.toFixed(2).replace(".", ",") : "–") + " (0,8 à 1,3 = normal) · Récupération estimée : " + TB.recup + " %",
   "", "Charge des 7 jours par sport :", "Sport | Séances | Durée | Charge"]; TB.sports.forEach(s => T.push(actNom(s.act) + " | " + s.n + " | " + dureeCourte(s.duree) + " | " + s.charge));
   T.push("Charge par jour : " + TB.jours.map(j => jourTxt(j.date).slice(0, 4) + " " + j.charge).join(" · "), "", "Zones de cardio sur 7 jours (FC max " + TB.profil.max + ") :", "Zone | FC | Temps | Part");
@@ -1664,7 +1697,7 @@ function corosImporter(base, s, exos) { const c = corosCourse(s, exos), avant = 
 const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
-  tensionNiveau, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
+  tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
   GOURDE_DEFAUT, gourdeRecette, gourdeRegler, RAVITO, evtsLire, evtAjouter, evtAnnuler, evtsSeance, ravitoTotaux, ravitoConseil, rehydratation, scoreEtat, scoreTxt, ravitoLigne, ressentiNoter,
   DIFF, kg, chargeTxt, chargeVal, repsIdee, CHARGE_TYPES, MAT_MODELES, MAT_ICONES, matLire, matAjouter, matRegler, matSupprimer, matUsageNoter, matCompteur, matDepasse, matUsageTxt, matNeuf, matPlusTop, matSuggestion, matAlertesNouvelles, matBilan, sasDirect, sasDirectRegler, echauffementNoter, echauffementPour, echauffementTxt, actPerso, actSupprimer, actRecreer, actVersExo, exoSupprimer, photoReglages, remettreReglages, EXO_ICONES, EXO_COMPTAGES, EXO_COTES, exoResume, repsDebutSerie, repsDeclarer, repsCoteSuivant, seriesTxt, RESSENTI, EFFORT_CR10, ressentiRegler, ressentiTxt, chargeRessentie, noteRessenti, panneauLire, panneauTexte, panneauxVersCons, programmesLire, progDuree, exosLire, exoRegler, exoAjouter, programmeLire, programmeEcrire, conseilsPropres, MUSCU_SEANCES_DEPART, muscuSeancesLire, muscuSeancesEcrire, muscuSeanceCharger, muscuSeanceGarder, muscuSeanceSupprimer, muscuDepuisLigne, recordSerie, repsNouveau, repsCourant, repsT, repsTotal, repsAppui, repsPlus, repsMoins, repsFc, repsFinSerie, repsDiff, repsCharge, repsRepos, repsSuivant, repsSeance, rapportReps,
   detailLigne, VFC_TYPES, VFC_DELAIS, vfcPos, vfcNom, vfcRepos, vfcFinSeance, vfcTests, vfcFeu, vfcTestNoter, vfcTestTxt, vfcTestsTableTxt, echauffementInclure, echauffementRetirer, echaufInclusTxt, rrListe, dfaA1, vfcSuivi, vfcSeuils, vfcTxt, calmesSegments, vfcCalme, vfcCalmeTxt, vfcCalmeAct, rrTexte, seriesDetail, supprimable, supprimerLigne, restaurer, clesCorbeille,
