@@ -59,4 +59,15 @@ test("Essai 74 : respiration profonde (plusieurs battements qui montent ensemble
   const rr = []; let s = 0; for (let i = 0; i < 200; i++) { const v = i % 12 >= 4 && i % 12 <= 6 ? 1000 - (i % 12 - 4) * 60 : 720; s += v / 1000; rr.push(Math.floor(s), v); }
   assert.strictEqual(N.vfcRepos({ debut: 0, l: [], rr }, "reveil").art, 0);
   const faux = rr.slice(); faux[2 * 100 + 1] = 1440; faux[2 * 150 + 1] = 330; const r = N.vfcRepos({ debut: 0, l: [], rr: faux }, "reveil"); assert.ok(r.art > 0 && r.art < 2, "art " + r.art); });
+test("Essai 88 : réveil ASSIS — anciens tests allongés (avant le 15/12) gardés à part, jamais mélangés dans la référence", () => {
+  const b = N.baseVide(), H = 3600e3, J = 86400e3, ancien = (t, rm) => ({ t, type: "reveil", fiable: true, ln: Math.log(rm), rmssd: rm, fc: 50, art: 0, n: 200 });
+  b.reglages["vfc-tests"] = JSON.stringify([ancien(Date.UTC(2026, 11, 12, 1), 42), ancien(Date.UTC(2026, 11, 13, 1, 50), 87.5), ancien(Date.UTC(2026, 11, 15, 0, 41), 73.1)]);
+  const l = N.vfcTests(b); assert.deepStrictEqual(l.map(N.vfcPos), ["allongé", "allongé", "assis"]);
+  assert.strictEqual(N.vfcNom(l[2]), "Réveil (assis)"); assert.strictEqual(N.VFC_TYPES.reveil.pos, "assis");
+  let e; for (let i = 1; i <= 7; i++) { e = N.vfcTestNoter(b, repos(Date.UTC(2026, 11, 15, 1) + i * J, 50, 40, 180), "reveil"); assert.strictEqual(e.pos, "assis"); }
+  assert.ok(e.verdict.feu, "7 tests assis (celui du 15/12 compris) → feu"); assert.strictEqual(e.verdict.n, 7);
+  const L = N.vfcTests(b), r = N.vfcFeu(L, L[L.length - 1]); assert.ok(r.feu);
+  assert.strictEqual(N.vfcFeu(L, L[1]).n, 1, "le test allongé du 13/12 ne compare qu'avec celui du 12/12");
+  const T = N.vfcTestsTableTxt(b); assert.ok(T.includes("Réveil (allongé)") && T.includes("Réveil (assis)"));
+  void H; });
 console.log(n + " tests VFC OK");
