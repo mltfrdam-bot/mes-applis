@@ -72,6 +72,7 @@ final class Nuit {
     }
 
     static void coucher(Context c, long ts) {
+        if (Sieste.debut(c) > 0 && Sieste.finir(c, ts, 0) < 0) Sieste.annuler(c);   // 😴 sieste encore ouverte : finie, ou abandonnée si elle était oubliée
         p(c).edit().putLong("nuitDebut", ts).apply();
         RappelEau.annuler(c);
         notifNuit(c, ts);

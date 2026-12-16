@@ -1055,7 +1055,34 @@ function estAnomalie(t) { return /^\s*(anomalie|bug|beug|probl[eè]me|souci|erre
 function notesDictees(T, evts, h) { const L = evts.filter(e => e.k === "vnote"); if (!L.length) return; const A = L.filter(e => estAnomalie(e.t)), S = L.filter(e => !estAnomalie(e.t));
   if (S.length) { T.push("", "🎙️ Sensations dictées : " + S.length, "Heure | Moment (temps · km · cardio · watts · vitesse) | Sensation"); S.forEach(e => T.push(h(e.ts) + " | " + (e.ctx || "–") + " | « " + e.t + " »")); }
   if (A.length) { T.push("", "🐞 Anomalies dictées : " + A.length, "Heure | Moment (temps · km · cardio · watts · vitesse) | Anomalie"); A.forEach(e => T.push(h(e.ts) + " | " + (e.ctx || "–") + " | « " + e.t + " »")); } }
-function ravitoDetail(T, evts, R, mlH) { if (!evts.length) return; const st = scoreEtat(evts), o = ravitoTotaux(evts), h = (ts) => { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+/* ===== 🏃 🚶 ⚡ 🥤 Allures de la course et 🎯 zone cardio (essai 90) =====
+   Événements : {ts, k:"phase", p:"footing|marche|accel|ravito"} et {ts, k:"zone", on:1|0, bas, haut, delai}. */
+const PHASES = { footing: { icone: "🏃", nom: "Footing" }, marche: { icone: "🚶", nom: "Marche" }, accel: { icone: "⚡", nom: "Accélération" }, ravito: { icone: "🥤", nom: "Ravitaillement" } };
+const ZONE_DEFAUT = { on: false, bas: 120, haut: 138 };
+function phaseNom(p) { const x = PHASES[p]; return x ? x.icone + " " + x.nom : ""; }
+/* réglage gardé dans reglages["zone-cardio"] : { delai, acts: { footing: { on, bas, haut } } } — le délai vaut pour tous les sports */
+function zoneCfg(base, act) { let o = {}; try { o = JSON.parse(base.reglages["zone-cardio"] || "{}") || {}; } catch (e) {} const a = Object.assign({}, ZONE_DEFAUT, (o.acts || {})[act] || {}); a.delai = o.delai == null ? 10 : o.delai; return a; }
+function zoneRegler(base, act, ch) { let o = {}; try { o = JSON.parse(base.reglages["zone-cardio"] || "{}") || {}; } catch (e) {} o.acts = o.acts || {}; const c = zoneCfg(base, act), ent = (v, a, b, d) => { const n = Math.round(Number(v)); return v === "" || v == null || !isFinite(n) ? d : Math.max(a, Math.min(b, n)); };
+  let bas = ent(ch.bas, 40, 220, c.bas), haut = ent(ch.haut, 40, 220, c.haut); if (bas > haut) { const t = bas; bas = haut; haut = t; } if (haut - bas < 5) haut = bas + 5;
+  o.acts[act] = { on: ch.on == null ? c.on : !!ch.on, bas, haut }; o.delai = ent(ch.delai, 0, 120, c.delai); base.reglages["zone-cardio"] = JSON.stringify(o); return zoneCfg(base, act); }
+/* morceaux de la séance, un par changement d'allure, puis le total par allure ; null si aucun bouton d'allure n'a été touché */
+function phasesBilan(R, evts) { const G = R && R.gps; if (!G || !gpsUtile(R)) return null; const fin = G.duree || 0, dep = Math.max(0, G.premier || 0), E = (evts || []).filter(e => e.k === "phase" && PHASES[e.p]).map(e => ({ s: Math.round((e.ts - R.debut) / 1000), p: e.p })).filter(e => e.s >= 0 && e.s < fin).sort((a, b) => a.s - b.s); if (!E.length) return null;
+  const bornes = [{ s: dep, p: R.act === "marche" ? "marche" : "footing" }]; E.forEach(e => { const s = Math.max(dep, e.s), d = bornes[bornes.length - 1]; if (s - d.s < 2) d.p = e.p; else bornes.push({ s, p: e.p }); });
+  const L = bornes.map((b, i) => { const z = i + 1 < bornes.length ? bornes[i + 1].s : fin, d = Math.max(0, Math.round(gpsDistA(G, z) - gpsDistA(G, b.s))), t = Math.max(0, z - b.s); return Object.assign({ n: i + 1, p: b.p, debut: b.s, t, d, allure: d >= 20 ? allureTxt(d, t) : "–" }, h10Entre(R, b.s, z + (i + 1 === bornes.length ? 1 : 0))); });
+  const tot = Object.keys(PHASES).map(p => { const l = L.filter(x => x.p === p); if (!l.length) return null; const t = l.reduce((a, x) => a + x.t, 0), d = l.reduce((a, x) => a + x.d, 0); let n = 0, som = 0, max = 0, imp = 0;
+    l.forEach(x => { (R.l || []).forEach(y => { if (y[0] >= x.debut && y[0] < x.debut + x.t) { imp += y[4]; if (y[1]) { n++; som += y[1]; if (y[1] > max) max = y[1]; } } }); }); return { p, nb: l.length, t, d, allure: d >= 20 ? allureTxt(d, t) : "–", fcMoy: n ? Math.round(som / n) : null, fcMax: n ? max : null, impacts: imp }; }).filter(Boolean);
+  return { l: L, tot }; }
+/* temps passé sous, dans et au-dessus de la zone, pendant le footing seulement quand il y a des allures ; null si la zone n'a pas servi */
+function zoneBilan(R, evts) { const Z = (evts || []).filter(e => e.k === "zone").map(e => Object.assign({ s: Math.round((e.ts - R.debut) / 1000) }, e)).sort((a, b) => a.s - b.s); if (!Z.some(z => z.on)) return null; const P = phasesBilan(R, evts), o = { sous: 0, dans: 0, sur: 0, bas: 0, haut: 0, delai: 10 };
+  (R.l || []).forEach(x => { if (!x[1]) return; let z = null; for (const y of Z) if (y.s <= x[0] + 60 && (y.s <= x[0] || !z)) z = y; if (!z || !z.on) return; if (P && R.act !== "marche") { const m = P.l.find(q => x[0] >= q.debut && x[0] < q.debut + q.t); if (m && m.p !== "footing") return; }
+    if (x[1] < z.bas) o.sous++; else if (x[1] > z.haut) o.sur++; else o.dans++; });
+  const d = Z.filter(z => z.on).pop(); o.bas = d.bas; o.haut = d.haut; o.delai = d.delai; o.tot = o.sous + o.dans + o.sur; return o.tot ? o : null; }
+function zoneBilanTxt(o) { const p = (v) => dureeCourte(v) + " (" + Math.round(v / o.tot * 100) + " %)"; return "🎯 Zone cardio " + o.bas + "-" + o.haut + " : dedans " + p(o.dans) + " · au-dessus " + p(o.sur) + " · en dessous " + p(o.sous); }
+function phasesDetail(T, evts, R) { const f = (v) => v == null ? "–" : v, B = R ? phasesBilan(R, evts) : null, Z = R ? zoneBilan(R, evts) : null;
+  if (Z) T.push("", zoneBilanTxt(Z) + " · pic toléré " + Z.delai + " s");
+  if (!B) return; T.push("", "Par allure :", "Allure | Fois | Temps | Distance | Allure moy | FC moy | FC max | Impacts"); B.tot.forEach(x => T.push([phaseNom(x.p), x.nb, chrono(x.t), kmTxt(x.d), x.allure, f(x.fcMoy), f(x.fcMax), x.impacts].join(" | ")));
+  T.push("", "Dans l'ordre :", "N° | Allure | Départ | Temps | Distance | Allure moy | FC moy | FC max | Impacts"); B.l.forEach(x => T.push([x.n, phaseNom(x.p), heureS(R.debut + x.debut * 1000), chrono(x.t), kmTxt(x.d), x.allure, f(x.fcMoy), f(x.fcMax), x.impacts].join(" | "))); }
+function ravitoDetail(T, evts, R, mlH) { phasesDetail(T, evts, R); evts = evts.filter(e => e.k !== "phase" && e.k !== "zone"); if (!evts.length) return; const st = scoreEtat(evts), o = ravitoTotaux(evts), h = (ts) => { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
   notesDictees(T, evts, h);
   if (evts.every(e => e.k === "vnote")) return;
   T.push("", "Ravitaillement et score :");
@@ -1176,7 +1203,7 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
   /* Jour par jour */
   jours.forEach(d => { const lj = L.filter(x => isoJour(x.t) === d).sort((a, b) => a.t - b.t), jj = J.find(j => j.date === d), mj = M.filter(m => m.date === d).reverse(),
       dj = ((S.douleurs) || []).map(x => ({ zone: x.zone, s: (x.suivi || []).filter(v => v.date === d) })).filter(x => x.s.length), sj = ((S.sante) || []).find(e => e.date === d);
-    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau) && !(sj && sj.sommeil) && !NM[d]) return;
+    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau) && !(sj && (sj.sommeil || (sj.siestes || []).length)) && !NM[d]) return;
     T.push("", "▸ " + jourTxt(d).toUpperCase());
     if (sj && sj.sommeil) T.push("- 😴 Nuit : " + nuitTxt(Object.assign({}, sj.sommeil, { duree: dureeNuit(sj.sommeil.coucher, sj.sommeil.lever) })));
     if (NM[d]) T.push("- ⌚ Nuit COROS : " + nuitMontreTxt(NM[d]));
@@ -1710,6 +1737,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
+  PHASES, phaseNom, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
   respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES, teBrut, teSeance, teTxt, teCalage, teCorosNoter, teCorosListe, teTable, teTableInv };
 g.Noyau = N;

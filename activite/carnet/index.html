@@ -7782,6 +7782,11 @@ table.pa td.ac { color: var(--accent); }
       if (x.type === "poids") { var kg = Number(x.kg); if (!(kg > 20 && kg < 300)) return;   /* ⚖️ essai 34 : poids dicté, comme la pesée du matin */
         var sx = (state.sante || []).find(function (e) { return e && e.date === d; }), rp = db.collection("sante").doc(sx ? sx.id : dayId(d)), sp = await rp.get(), cp = sp.exists ? Object.assign({}, sp.data()) : { date: d };
         cp.poids_kg = kg; cp.poids_heure = h; await rp.set(cp); try { if (d === todayStr()) asSet("as-pesee-" + d, "1"); } catch (e3) {} return; }
+      if (x.type === "sieste") {   /* 😴 essai 90 : sieste chronométrée par le Journal, rangée au jour et à l'heure du début */
+        var dz = Number(x.duree); if (!(dz > 0)) return;
+        var sz1 = (state.sante || []).find(function (e) { return e && e.date === d; }), rz = db.collection("sante").doc(sz1 ? sz1.id : dayId(d)), sz2 = await rz.get(), cz = sz2.exists ? Object.assign({}, sz2.data()) : { date: d };
+        var lz = Array.isArray(cz.siestes) ? cz.siestes : []; if (lz.some(function (y) { return y.ts && y.ts === x.ts; })) return;
+        cz.siestes = lz.concat([{ debut: h, fin: x.fin || null, duree_min: dz, ts: x.ts }]); await rz.set(cz); return; }
       if (x.type === "sommeil") {   /* 😴 essai 58 : la nuit est rangée au jour du réveil */
         var sy = (state.sante || []).find(function (e) { return e && e.date === d; }), rs = db.collection("sante").doc(sy ? sy.id : dayId(d)), ss = await rs.get(), cs = ss.exists ? Object.assign({}, ss.data()) : { date: d };
         var nuit = { coucher: x.coucher || null, lever: x.lever || null, qualite: x.qualite == null ? null : Number(x.qualite), cafes: x.cafes == null ? null : Number(x.cafes), dernierCafe: x.dernierCafe || null, note: x.note || null, saisi: Date.now() };
@@ -7807,7 +7812,7 @@ table.pa td.ac { color: var(--accent); }
     async function ranger() { if (enCours || !db || state.alimentation === null) return; enCours = true;
       try { var l = JSON.parse(A.eauEnAttente() || "[]"); if (l.length) { var f = asEau(), n = 0, nv = 0;
           for (var i = 0; i < l.length; i++) { var x = l[i], ty = x.type || "eau";
-            if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids" || ty === "sommeil") { try { await rangerSante(x); } catch (e) {} continue; }
+            if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids" || ty === "sommeil" || ty === "sieste") { try { await rangerSante(x); } catch (e) {} continue; }
             if (ty === "fav") { var fv = (favs || []).find(function (z) { return z.id === x.fid; }) || (favs || []).find(function (z) { return normTxt(z.nom) === normTxt(x.nom || ""); }), qv = Number(x.q) || 0;
               if (!fv || !(qv > 0)) continue;
               var dv = Object.assign({ date: x.date, heure: x.t, repas: repasFor(fv, x.t), description: descFor(fv, qv), fav: fv.id, quantite: qv, unite: fv.unite }, calcFor(fv, qv));

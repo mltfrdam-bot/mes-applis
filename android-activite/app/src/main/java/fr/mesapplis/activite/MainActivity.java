@@ -780,6 +780,12 @@ public class MainActivity extends Activity {
         /** Marque un tour à cet instant. Faux s'il n'y a pas de séance GPS en cours. */
         @JavascriptInterface public boolean seanceTour() { ServiceSeance s = ServiceSeance.actif; return s != null && s.tour(); }
 
+        /** 🏃 🚶 ⚡ 🥤 essai 90 : change d'allure (nouveau tour étiqueté). Faux si la séance n'a pas d'allures (pas de GPS, vélo). */
+        @JavascriptInterface public boolean seancePhase(String p) { ServiceSeance s = ServiceSeance.actif; return s != null && s.changerPhase(p); }
+
+        /** 🎯 essai 90 : zone cardio de la séance, {"on":true,"bas":120,"haut":138,"delai":10}. Gardée pour une reprise sans écran. */
+        @JavascriptInterface public void zoneRegler(String json) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("zoneCardio", json == null ? "{}" : json).apply(); ServiceSeance s = ServiceSeance.actif; if (s != null) s.zoneLire(); }
+
         /** Tracés GPS complets gardés dans le téléphone : [{"nom":"gps-….txt","taille":…}, …]. */
         @JavascriptInterface public String traces() {
             JSONArray l = new JSONArray();
@@ -1011,7 +1017,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String manettesEtat() { return manTest == null ? "{}" : manTest.etatJson(); }
         @JavascriptInterface public void manettesRegler(String json) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("manettes", json).apply(); }
         /** Boissons notées avec la manette pendant la séance : la page les range dans la séance, puis vide la liste. */
-        @JavascriptInterface public String manetteEvts() { SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE); String t = p.getString("manetteEvts", "[]"); p.edit().putString("manetteEvts", "[]").apply(); return t; }
+        @JavascriptInterface public String manetteEvts() { synchronized (ServiceSeance.class) { SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE); String t = p.getString("manetteEvts", "[]"); p.edit().putString("manetteEvts", "[]").apply(); return t; } }
         @JavascriptInterface public void santeEtat(String json) { RappelEau.prefs(MainActivity.this).edit().putString("sante", json).apply(); }
         /* 📅 Sorties prévues (essai 76) */
         @JavascriptInterface public void sortiesProgrammer(String json) { RappelSortie.programmer(MainActivity.this, json); }
@@ -1022,6 +1028,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void nuitReveil() { Nuit.reveil(MainActivity.this, System.currentTimeMillis()); }
         @JavascriptInterface public void nuitMatinFini() { Nuit.matinFini(MainActivity.this, System.currentTimeMillis()); }
         @JavascriptInterface public void nuitAnnulerCoucher() { Nuit.annulerCoucher(MainActivity.this); }
+        /* 😴 Sieste (essai 90) */
+        @JavascriptInterface public String siesteEtat() { return Sieste.etat(MainActivity.this); }
+        @JavascriptInterface public void siesteCommencer() { Sieste.commencer(MainActivity.this, System.currentTimeMillis()); }
+        @JavascriptInterface public void siesteAnnuler() { Sieste.annuler(MainActivity.this); }
+        @JavascriptInterface public int siesteFinir(int minutes) { int m = Sieste.finir(MainActivity.this, System.currentTimeMillis(), minutes); if (m > 0 && webCarnet != null) runOnUiThread(() -> webCarnet.evaluateJavascript("window.dispatchEvent && window.dispatchEvent(new Event('apk-visible'))", null)); return m; }
         @JavascriptInterface public String santeLire() { return RappelEau.prefs(MainActivity.this).getString("sante", "{}"); }
         @JavascriptInterface public boolean santeNoter(String json) { boolean ok = RappelEau.noter(MainActivity.this, json); if (webCarnet != null) runOnUiThread(() -> webCarnet.evaluateJavascript("window.dispatchEvent && window.dispatchEvent(new Event('apk-visible'))", null)); return ok; }
         /* 🎙️ Dictée de l'alimentation (essai 31) */

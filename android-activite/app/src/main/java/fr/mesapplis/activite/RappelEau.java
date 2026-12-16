@@ -43,9 +43,10 @@ public class RappelEau extends BroadcastReceiver {
         if (ACTION_BOIRE.equals(a)) { boire(c, i.getIntExtra("ml", 250), i.getBooleanExtra("discret", false)); return; }
         if (ACTION_PLUS_TARD.equals(a)) { plusTard(c); return; }
         if (Nuit.ACTION_COUCHER.equals(a)) { Nuit.coucher(c, System.currentTimeMillis()); return; }   // 🌙 essai 86 : bouton de la notification de 20 h 30
+        if (Sieste.ACTION_FIN.equals(a)) { long n = System.currentTimeMillis(); if (Sieste.finir(c, n, 0) < 0) Sieste.notif(c, Sieste.debut(c)); return; }   // 😴 essai 90 ; oubliée (> 3 h) : la durée se donne dans l'appli
         if (Nuit.ACTION_RAPPEL.equals(a)) { Nuit.rappel(c); return; }
         if (ACTION_VERIFIER.equals(a)) { verifier(c, false); rafraichir(c); }   // aussi : le widget change de jour à minuit
-        else { ServiceEau.lancerSiVoulu(c); RappelSortie.planifier(c); Nuit.programmer(c); if (Nuit.enCours(c, System.currentTimeMillis())) Nuit.notifNuit(c, prefs(c).getLong("nuitDebut", 0)); }   // redémarrage du téléphone / mise à jour : la notification permanente et les rappels de sortie reviennent
+        else { ServiceEau.lancerSiVoulu(c); RappelSortie.planifier(c); Nuit.programmer(c); if (Nuit.enCours(c, System.currentTimeMillis())) Nuit.notifNuit(c, prefs(c).getLong("nuitDebut", 0)); if (Sieste.enCours(c, System.currentTimeMillis())) Sieste.notif(c, Sieste.debut(c)); }   // redémarrage du téléphone / mise à jour : la notification permanente et les rappels de sortie reviennent
         programmer(c);   // BOOT_COMPLETED, mise à jour de l'appli, ou vérification : la suivante dans 30 min
     }
 
@@ -143,6 +144,7 @@ public class RappelEau extends BroadcastReceiver {
             if (!r.optBoolean("on", true)) return "rappels coupés";
             if (ServiceSeance.seanceEnCours()) return "séance en cours (rappel de séance à la place)";
             if (Nuit.enCours(c, System.currentTimeMillis())) return "nuit en cours (😴 Coucher appuyé)";
+            if (Sieste.enCours(c, System.currentTimeMillis())) return "sieste en cours";
             if (maintenant < debutJournee(c, lever) || maintenant >= bed - 60) return Nuit.reveilDuJour(c, System.currentTimeMillis()) >= 0 && maintenant < debutJournee(c, lever) ? "enchaînement du matin pas fini" : "en dehors de la journée";
             String rc = verifierRecup(c, r);
             if (rc != null) return rc;

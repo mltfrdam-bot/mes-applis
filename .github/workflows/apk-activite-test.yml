@@ -59,6 +59,8 @@ jobs:
         run: node activite/tests/test-vfc-calme.js
       - name: Tester les zones de cardio et l'effet de l'entraînement (essais 84-85)
         run: node activite/tests/test-zones.js
+      - name: Tester la zone cardio, les allures et la sieste (essai 90)
+        run: node activite/tests/test-zone-cardio.js && node activite/tests/test-allures.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK

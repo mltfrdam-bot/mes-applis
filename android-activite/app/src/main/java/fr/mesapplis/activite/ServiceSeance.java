@@ -52,6 +52,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     static final String ACTION_REPRENDRE = "fr.mesapplis.activite.REPRENDRE";
     static final String ACTION_TOUR = "fr.mesapplis.activite.TOUR";
     static final String ACTION_VOIX = "fr.mesapplis.activite.VOIX";
+    static final String ACTION_PHASE = "fr.mesapplis.activite.PHASE";   // essai 90
     static final String EXTRA_ACT = "act";
     static final String EXTRA_GPS = "gps";
     static final String FANTOME = "fantome-en-cours.json";
@@ -112,6 +113,9 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     private volatile int vttCible = 0, vttEnvoye = -1;
     private long vttEnvoyeT = 0;
     private long annonceRang = -1;
+    // essai 90 : 🎯 zone cardio guidée à la voix, et allures de la course (footing, marche, accélération, ravitaillement)
+    private final ZoneCardio zone = new ZoneCardio();
+    private volatile String phase = "footing"; private volatile long phaseT = 0;
     private File dossier;
     private PowerManager.WakeLock verrou;
     private ToneGenerator son;
@@ -222,6 +226,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         rythme = p.getString("fantomeRythme", "m500");
         voixOn = p.getBoolean("voixOn", true); prevOn = p.getBoolean("prevOn", true);
         if (gps != null) chargerFantome();
+        if (e != null) { phaseReprendre(e.debut); zoneLire(); }
         kickr = new LienKickr(this, this);
         manettes = new LienManettes(this, this);
         if (e != null) demarrerManettes();
@@ -240,6 +245,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         boolean avecGps = ACTION_DEMARRER.equals(action) && enr == null && intent.getBooleanExtra(EXTRA_GPS, false);
         // bouton « Tour » de la notification : le service tourne déjà, il n'y a rien d'autre à faire
         if (ACTION_TOUR.equals(action) && premierPlan && enr != null) { tour(); return START_STICKY; }
+        if (ACTION_PHASE.equals(action) && premierPlan && enr != null) { changerPhase(intent.getStringExtra("p")); return START_STICKY; }
         if (ACTION_VOIX.equals(action) && premierPlan) { basculerVoix(); return START_STICKY; }
         if (!mettreAuPremierPlan(avecGps || gps != null)) { stopSelf(); return START_NOT_STICKY; }
         if (ACTION_DEMARRER.equals(action) && enr == null) {
@@ -255,6 +261,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                     voixOn = p.getBoolean("voixOn", true); prevOn = p.getBoolean("prevOn", true);
                     if (gps != null) chargerFantome();
                 }
+                phase = "marche".equals(act) ? "marche" : "footing"; phaseT = debut; zone.repartir(); zoneLire();
                 demarrerManettes();
                 if (ACT_HT.equals(act)) {
                     SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
@@ -602,6 +609,59 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         }
     }
 
+    // ---------- 🏃 🚶 ⚡ 🥤 Allures de la course et 🎯 zone cardio (essai 90) ----------
+
+    /** Les allures n'existent que pour les activités à pied avec GPS. */
+    private boolean avecPhases() { Enregistreur e = enr; return e != null && gps != null && !"velo".equals(e.activite()); }
+
+    static String phaseNom(String p) { switch (p) { case "footing": return "Footing"; case "marche": return "Marche"; case "accel": return "Accélération"; case "ravito": return "Ravitaillement"; default: return ""; } }
+
+    /** Change d'allure : un nouveau tour commence ici, la séance continue. « Footing » pendant le footing = simple nouveau tour. */
+    synchronized boolean changerPhase(String p) {
+        if (p == null || phaseNom(p).isEmpty() || !avecPhases()) return false;
+        long now = System.currentTimeMillis();
+        if (p.equals(phase) && now - phaseT < 2000) return true;      // double appui
+        phase = p; phaseT = now;
+        SharedPreferences r = getSharedPreferences("reglages", MODE_PRIVATE);
+        synchronized (ServiceSeance.class) { try {
+            org.json.JSONArray l = new org.json.JSONArray(r.getString("manetteEvts", "[]"));
+            l.put(new org.json.JSONObject().put("ts", now).put("k", "phase").put("p", p));
+            r.edit().putString("manetteEvts", l.toString()).putString("phaseCourante", enr.debut + ";" + now + ";" + p).apply();
+        } catch (Exception ignored) {} }
+        tour();
+        h.post(() -> { zone.repartir(); annoncer(phaseNom(p) + "."); majNotification(true); });
+        return true;
+    }
+
+    private void phaseReprendre(long debut) {
+        try { String[] x = getSharedPreferences("reglages", MODE_PRIVATE).getString("phaseCourante", "").split(";"); if (x.length == 3 && Long.parseLong(x[0]) == debut) { phaseT = Long.parseLong(x[1]); phase = x[2]; return; } } catch (Exception ignored) {}
+        Enregistreur e = enr; phase = e != null && "marche".equals(e.activite()) ? "marche" : "footing"; phaseT = debut;
+    }
+
+    /** Réglage de la zone envoyé par la page (gardé pour une reprise sans écran). */
+    void zoneLire() {
+        org.json.JSONObject o; try { o = new org.json.JSONObject(getSharedPreferences("reglages", MODE_PRIVATE).getString("zoneCardio", "{}")); } catch (Exception e) { o = new org.json.JSONObject(); }
+        final org.json.JSONObject z = o;
+        h.post(() -> { zone.regler(z.optBoolean("on", false), z.optInt("bas", 120), z.optInt("haut", 138), z.optInt("delai", 10)); if (zone.on) initVoix(); });
+    }
+
+    /** Chaque seconde. La zone ne parle que pendant le footing : marcher, se ravitailler ou accélérer fort sont voulus. */
+    private void zoneSeconde(long maintenant) {
+        Enregistreur e = enr;
+        if (!zone.on || e == null || "vfc".equals(e.activite()) || NoteVocale.actif != null) return;
+        if (avecPhases() && !"footing".equals(phase) && !"marche".equals(e.activite())) return;
+        int r = zone.seconde(fcFraiche(), maintenant);
+        if (r == ZoneCardio.RIEN) return;
+        if (r == ZoneCardio.DIRE_DESSUS) vibrer(new long[]{0, 500}); else if (r == ZoneCardio.DIRE_DESSOUS) vibrer(new long[]{0, 120, 120, 120});
+        annoncer(ZoneCardio.phrase(r));
+    }
+
+    /** Annonce courte, dite après celle en cours s'il y en a une ; pas coupée par 🔇, qui ne concerne que le fantôme. */
+    private void annoncer(String t) {
+        initVoix();
+        try { if (voixPrete && voix != null) voix.speak(t, TextToSpeech.QUEUE_ADD, null, "zone"); else aDire = t; } catch (Exception ignored) {}
+    }
+
     // ---------- 🎮 Manettes et 🏁 fin de fantôme (essai 16) ----------
     private org.json.JSONObject cfgManettes() { try { return new org.json.JSONObject(getSharedPreferences("reglages", MODE_PRIVATE).getString("manettes", "{}")); } catch (Exception e) { return new org.json.JSONObject(); } }
 
@@ -625,6 +685,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         String def = "Y".equals(nom) ? "boisson" : "Z".equals(nom) ? "fantome" : "A".equals(nom) ? "etat" : "B".equals(nom) ? "conseil" : "PLUS".equals(nom) ? "note"
                 : "HAUT".equals(nom) ? "vttDur" : "BAS".equals(nom) ? "vttFacile" : "DROITE".equals(nom) ? "vttPlatPlus" : "GAUCHE".equals(nom) ? "vttPlatMoins" : "rien";
         String action = c.optJSONObject("b") != null ? c.optJSONObject("b").optString(nom, def) : def;
+        if (avecPhases() && action.startsWith("vtt"))       // essai 90 : à pied, les flèches changent d'allure (elles ne servent qu'au home-trainer)
+            action = "HAUT".equals(nom) ? "phAccel" : "BAS".equals(nom) ? "phMarche" : "DROITE".equals(nom) ? "phFooting" : "GAUCHE".equals(nom) ? "phRavito" : action;
         long now = System.currentTimeMillis();
         if (c.optBoolean("bip", false) && !"rien".equals(action)) { try { if (son != null) son.startTone(android.media.ToneGenerator.TONE_PROP_BEEP, 120); } catch (Exception ignored) {} }
         switch (action) {
@@ -642,6 +704,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 break;
             }
             case "tour": tour(); break;
+            case "phFooting": changerPhase("footing"); break;
+            case "phMarche": changerPhase("marche"); break;
+            case "phAccel": changerPhase("accel"); break;
+            case "phRavito": changerPhase("ravito"); break;
             case "vttDur": vttChanger("dur"); break;            // 🚲 Mon VTT (essai 37) : seulement pendant une séance de home-trainer
             case "vttFacile": vttChanger("facile"); break;
             case "vttPlatPlus": vttChanger("platPlus"); break;
@@ -775,7 +841,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                     + texteKickr() + (v.mode() != Ftms.LIBRE ? " · " + texteMode(v.mode(), v.consigne()) : "");
         } else if (e != null && g != null) {
             int etat = gpsEtat(maintenant);
-            texte = (g.aPosition() ? kmTexte(g.distance()) + " · " + allureTexte(g.allure(maintenant)) + " · " : "") + (f > 0 ? "❤️ " + f + " · " : "") + (etat == GPS_OK ? (g.nbTours() > 0 ? "tour " + (g.nbTours() + 1) : "GPS ok") : texteGps(etat));
+            texte = (avecPhases() && !"footing".equals(phase) ? phaseNom(phase) + " · " : "") + (g.aPosition() ? kmTexte(g.distance()) + " · " + allureTexte(g.allure(maintenant)) + " · " : "") + (f > 0 ? "❤️ " + f + " · " : "") + (etat == GPS_OK ? (g.nbTours() > 0 ? "tour " + (g.nbTours() + 1) : "GPS ok") : texteGps(etat));
         } else {
             texte = (f > 0 ? "❤️ " + f + " · " : "") + (e != null ? "⚡ " + e.impacts() + " impacts · " : "") + texteLien();
         }
@@ -795,7 +861,9 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         if (e != null) b.setUsesChronometer(true).setWhen(e.debut);
         if (e != null && g != null) {
             PendingIntent pt = PendingIntent.getService(this, 1, new Intent(this, ServiceSeance.class).setAction(ACTION_TOUR), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            if (avecPhases()) b.addAction(new Notification.Action.Builder(null, "footing".equals(phase) ? "🚶 Marche" : "🏃 Footing", phaseIntent("footing".equals(phase) ? "marche" : "footing", 3)).build());
             b.addAction(new Notification.Action.Builder(null, "🚩 Tour", pt).build());
+            if (fantome == null && avecPhases() && "footing".equals(phase)) b.addAction(new Notification.Action.Builder(null, "⚡ Accélération", phaseIntent("accel", 4)).build());
             if (fantome != null) {
                 PendingIntent pv = PendingIntent.getService(this, 2, new Intent(this, ServiceSeance.class).setAction(ACTION_VOIX), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
                 b.addAction(new Notification.Action.Builder(null, voixOn ? "🔇 Couper la voix" : "🔊 Remettre la voix", pv).build());
@@ -804,6 +872,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
+
+    private PendingIntent phaseIntent(String p, int code) { return PendingIntent.getService(this, code, new Intent(this, ServiceSeance.class).setAction(ACTION_PHASE).putExtra("p", p), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE); }
 
     private void majNotification(boolean forcer) {
         if (!premierPlan || notifs == null) return;
@@ -828,6 +898,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 if (!gpsEcoute && maintenant - gpsEssai > 10000) ecouterGps(true);   // autorisation donnée ou GPS rallumé entre-temps
                 suivreFantome(maintenant);
             }
+            zoneSeconde(maintenant);
             Velo v = velo;
             if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
             if (v != null && e != null && plan != null) planSeconde(maintenant);
@@ -960,6 +1031,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 sb.append('}');
             }
         }
+        if (e != null) sb.append(",\"zone\":").append(zone.etatJson());
+        if (avecPhases()) sb.append(",\"phase\":").append(Json.texte(phase)).append(",\"phaseT\":").append(phaseT);
         sb.append(",\"enr\":").append(e == null ? "null" : e.etatJson(maintenant)).append('}');
         return sb.toString();
     }
