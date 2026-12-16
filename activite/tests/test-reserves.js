@@ -58,4 +58,14 @@ test("bilan complet depuis la base et le résumé du carnet (nut) + rapport", ()
   assert.ok(/Réserves estimées/.test(N.sortieBilanTxt(B)));
   const T = N.rapportPeriode(base, sante, 1, now); assert.ok(/Réserves de sucre estimées/.test(T) && /Sortie prévue/.test(T)); });
 
+/* ⛽ essai 91 : le détail des réserves */
+const sante = (l, poids) => ({ sante: poids ? [{ date: "2026-12-10", poids }] : [], nut: l.map(([j, h, g]) => ({ d: "2026-12-" + j, h: String(h).padStart(2, "0") + ":00", g, p: 5 })) });
+const L8 = [[10, 6, 60], [10, 12, 100], [10, 16, 40], [10, 19, 90], [11, 6, 60], [11, 12, 100], [11, 16, 40], [11, 19, 90]];
+test("détail : mêmes chiffres que l'accueil, bilan des grammes exact, rien de faux quand tout est noté", () => { const S = sante(L8, 62), now = R4(11, 20), D = N.reservesDetail(N.baseVide(), S, now, "footing"), A = N.reservesBilan(N.baseVide(), S, now);
+  assert.strictEqual(D.R.pct, A.pct); const f = D.R.flux; assert.ok(Math.abs(0.7 * 372 + 60 + f.range - f.jeune - f.sport - (D.R.muscle + D.R.foie)) <= 3, JSON.stringify(D.R)); assert.strictEqual(D.trous.length, 0); assert.strictEqual(D.niveau, "ok"); assert.ok(D.bon.length >= 3, N.reservesDetailTxt(D)); assert.ok(!/undefined|NaN/.test(N.reservesDetailTxt(D))); });
+test("détail : repas oubliés signalés, réserves basses, plus à manger", () => { const D = N.reservesDetail(N.baseVide(), sante([[10, 20, 50]], 62), R4(12, 18), "footing"); assert.ok(!D.R.fiable); assert.ok(D.trous.length >= 2); assert.ok(D.mauvais.some(x => /Foie bas/.test(x))); assert.ok(D.mauvais.some(x => /pas notés/.test(x))); assert.ok(D.quoi[0].g > 0 && D.quoi[1].g > D.quoi[0].g); });
+test("détail : aliments du même repas regroupés ; carnet vide sans erreur", () => { const S = sante([], 62); S.nut = [{ d: "2026-12-12", h: "12:00", g: 40 }, { d: "2026-12-12", h: "12:20", g: 25 }, { d: "2026-12-12", h: "16:00", g: 20 }]; assert.deepStrictEqual(N.reservesDetail(N.baseVide(), S, R4(12, 18)).repas.map(r => r.g), [65, 20]);
+  const T = N.reservesDetailTxt(N.reservesDetail(N.baseVide(), { nut: [] }, R4(12, 18))); assert.ok(/Aucun repas noté sur 48 h/.test(T) && /aucune pesée/.test(T) && !/undefined|NaN/.test(T)); });
+test("détail : une séance enregistrée apparaît avec son sucre brûlé", () => { const b = N.baseVide(), d = R4(11, 17), l = []; for (let s = 0; s < 3600; s++) l.push([s, 150, 100, 200, 0]); N.ajouterEnregistrement(b, { debut: d, fin: d + 3600e3, act: "tennis", l, res: { duree: 3600, fcMoy: 150, fcMax: 160 } });
+  const D = N.reservesDetail(b, sante(L8, 62), R4(11, 20)); assert.strictEqual(D.seances.length, 1); assert.ok(D.seances[0].g > 60); assert.ok(D.R.flux.sport > 0); assert.ok(/Tennis/.test(N.reservesDetailTxt(D))); console.log(N.reservesDetailTxt(D)); });
 console.log("Réserves et sorties : " + n + " tests réussis");
