@@ -877,6 +877,7 @@ function detailLigne(base, idLigne, version) { const x = lignesHistorique(base).
   const T = ["DÉTAIL — " + actInfo(x.act).nom + (x.journee ? " (journée)" : "") + " — " + dateHeure(x.t) + (version ? " (APK " + version + ")" : ""), "Durée " + dureeTxt(x) + " · " + x.resultat + (x.source ? " (" + x.source + ")" : "") + (x.alerte ? " · " + x.alerte : "")];
   if (x.echauf) T.push(echauffementTxt(x.echauf));
   if (x.ressenti) { const ch = chargeRessentie(x.ressenti, x.duree); T.push("Ressenti : " + ressentiTxt(x.ressenti) + (ch != null ? " · charge ressentie " + ch + " (effort × minutes)" : "")); }
+  { const q = chargeDetail(x); if (q.estime && q.c) T.push("Charge comptée dans le tableau de bord : ~" + q.c + " (estimée" + (x.ressenti && x.ressenti.effort != null ? " d'après ton ressenti" : ", effort moyen faute de ressenti") + ")"); }
   if (r.n && r.n.h10rec) { detailH10(T, r.n.h10rec, impLire(base), base, x.act); if (x.evts) ravitoDetail(T, x.evts, r.n.h10rec); }
   else if (r.tl) tableSeries(T, "Pompes", { tl: r.tl });
   else { const autres = []; (r.notes || []).forEach(n => { const e = n.reps || n.pompes || n.pjour; if (e && e.tl && e.tl.length) tableSeries(T, n.reps ? n.reps.exo : n.pjour ? "Pompes (journée)" : "Pompes", e); else autres.push(detailNote(n)); });
@@ -1144,7 +1145,7 @@ function santeMesures(sante, jours) { const l = []; ((sante && sante.sante) || [
   return l.sort((a, b) => (b.date + b.heure).localeCompare(a.date + a.heure)); }
 function douleursActives(sante) { return ((sante && sante.douleurs) || []).filter(d => !d.fin).map(d => { const s = (d.suivi || []).slice().sort((a, b) => (a.date + a.heure).localeCompare(b.date + b.heure)), der = s[s.length - 1]; return Object.assign({}, d, { dernier: der || null }); }); }
 /* Essai 89 (15/12/2026) : 🩺 moyenne de la tension du MATIN (mesures avant midi) jugée au seuil de l'automesure à la maison (135/85, règle des 3) */
-function tensionNiveauMoy(sys, dia) { if (sys >= 180 || dia >= 110) return { n: 3, t: "très élevée", c: "#b71c1c" }; if (sys >= 135 || dia >= 85) return { n: 2, t: "au-dessus du seuil maison", c: "#c62828" };
+function tensionNiveauMoy(sys, dia) { if (sys >= 180 || dia >= 110) return { n: 3, t: "très élevée", c: "#b71c1c" }; if (sys >= 135 || dia >= 85) return { n: 2, t: sys >= 135 && dia >= 85 ? "au-dessus du seuil maison" : sys >= 135 ? "1er chiffre " + (sys < 136 ? "à la limite" : "au-dessus") + " (135)" : "2e chiffre " + (dia < 86 ? "à la limite" : "au-dessus") + " (85)", c: "#c62828" };   // essai 92 : dit lequel des deux chiffres
   if (sys < 90 || dia < 60) return { n: 1, t: "basse", c: "#c98a00" }; if (sys >= 130 || dia >= 82) return { n: 1, t: "proche du seuil", c: "#c98a00" }; return { n: 0, t: "normale", c: "#1f6b43" }; }
 const vir1 = (x) => String(Math.round(x * 10) / 10).replace(".", ",");
 function tensionMatins(sante, nb) { const par = {}; santeMesures(sante).forEach(m => { const h = hMin(m.heure); if (h == null || h >= 720) return; (par[m.date] = par[m.date] || []).push(m); });
@@ -1175,7 +1176,16 @@ function dureeNuit(coucher, lever) { const a = hMin(coucher), b = hMin(lever); i
 function nuits(sante) { return ((sante && sante.sante) || []).filter(e => e && e.sommeil).map(e => Object.assign({ date: e.date }, e.sommeil, { duree: dureeNuit(e.sommeil.coucher, e.sommeil.lever) })).sort((a, b) => b.date.localeCompare(a.date)); }
 function nuitTxt(n) { return [(n.coucher || "?") + " → " + (n.lever || "?") + (n.duree ? " (" + hm(n.duree * 60) + ")" : ""), n.qualite != null ? "qualité " + n.qualite + "/10" : "", n.cafes != null ? "☕ " + n.cafes + " café" + (n.cafes > 1 ? "s" : "") + " la veille" + (n.dernierCafe ? ", dernier à " + n.dernierCafe : "") : "", n.note || ""].filter(Boolean).join(" · "); }
 function moyHeure(l) { const v = l.map(hMin).filter(x => x != null).map(x => x < 720 ? x + 1440 : x); if (!v.length) return null; const m = Math.round(v.reduce((a, x) => a + x, 0) / v.length) % 1440; return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
-function chargeLigne(x) { const R = x && x.ref && x.ref.n && x.ref.n.h10rec; const c = R ? chargeR(R) : null; return c == null ? 0 : Math.round(c); }
+/* essai 92 : toutes les séances comptent. Avec le cardio à la seconde : TRIMP. Sans lui (pompes, muscu, ceinture oubliée) : effort ressenti (échelle de 0 à 10)
+   × minutes × 0,25 — réglé sur ses séances qui ont les deux (footings 13 et 14/12, tennis 15/12 : 54, 59, 67 au cardio pour 57, 52, 80 estimés).
+   Sans ressenti : effort moyen. Répétitions : une pause compte au plus 3 min. */
+const CHARGE_SRPE = 0.25;
+function minutesReps(tls) { let s = 0; tls.forEach(tl => { const l = tl.map(Number).sort((a, b) => a - b); for (let i = 1; i < l.length; i++) s += Math.min(180, l[i] - l[i - 1]); }); return s / 60; }
+function chargeDetail(x) { const r = (x && x.ref) || {}, R = r.n && r.n.h10rec; if (R && (R.l || []).some(y => y[1] > 0)) return { c: Math.round(chargeR(R) || 0), estime: false };
+  const tls = r.tl ? [r.tl] : (r.notes || []).map(n => (n.reps || n.pompes || n.pjour || {}).tl).filter(t => t && t.length), e = x && x.ressenti && x.ressenti.effort, note = e != null && EFFORT_CR10[e];
+  if (!tls.length && !note && !(R && ACT_INT[x.act])) return { c: 0, estime: false };
+  const min = tls.length ? minutesReps(tls) : Math.min(240, ((x && x.duree) || 0) / 60); return { c: Math.round((note || 5) * min * CHARGE_SRPE), estime: true }; }
+function chargeLigne(x) { return chargeDetail(x).c; }
 function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant || Date.now(), jours = []; for (let k = 0; k < nb; k++) jours.push(isoJour(now - k * 86400000));
   const S = sante || {}, toutes = lignesHistorique(base), L = toutes.filter(x => jours.includes(isoJour(x.t))), T = [];
   T.push("📋 RAPPORT — " + (nb === 1 ? "aujourd'hui, " + jourTxt(jours[0]) : nb + " derniers jours (" + jourTxt(jours[nb - 1]) + " → " + jourTxt(jours[0]) + ")") + " — Journal d'activité");
@@ -1271,8 +1281,8 @@ function tableauBord(base, sante, maintenant) { const now = maintenant || Date.n
   const fatigue = somme(0, 7), fond = Math.round(somme(0, 28) / 4), fondAvant = Math.round(somme(7, 35) / 4), rapport = fond > 0 ? fatigue / fond : null;
   const jour = Math.max(1, fond / 7), reste = toutes.filter(x => now - x.t < 72 * 3600e3 && x.t <= now).reduce((a, x) => a + chargeLigne(x) * Math.exp(-(now - x.t) / 3600e3 / 24), 0), cap = Math.max(100, 3 * jour);
   const recup = Math.max(0, Math.min(100, Math.round(100 * (1 - reste / (cap * 1.5)))));
-  const L7 = toutes.filter(x => now - x.t < 7 * 864e5), sports = {};
-  L7.forEach(x => { const s = sports[x.act] = sports[x.act] || { act: x.act, n: 0, duree: 0, charge: 0 }; s.n++; s.duree += x.duree || 0; s.charge += chargeLigne(x); });
+  const j7 = new Set([0, 1, 2, 3, 4, 5, 6].map(k => isoJour(now - k * 864e5))), L7 = toutes.filter(x => j7.has(isoJour(x.t))), sports = {};   // essai 92 : mêmes 7 jours que la fatigue
+  L7.forEach(x => { const s = sports[x.act] = sports[x.act] || { act: x.act, n: 0, duree: 0, charge: 0 }; s.n++; s.duree += x.duree || 0; const q = chargeDetail(x); s.charge += q.c; if (q.estime && q.c) s.estime = true; });
   const jours = []; for (let k = 6; k >= 0; k--) { const d = isoJour(now - k * 864e5); jours.push({ date: d, charge: parJour[d] || 0 }); }
   const zones = ZONES.map((z, i) => ({ n: i + 1, nom: z[1], bas: Math.round(P.max * z[0]), haut: i < 4 ? Math.round(P.max * ZONES[i + 1][0]) - 1 : null, sec: 0 }));
   L7.forEach(x => { const R = x.ref && x.ref.n && x.ref.n.h10rec; if (!R || R.importe) return; let prec = null; (R.l || []).forEach(y => { const fc = y[1]; if (prec != null && fc > 0) { const dt = y[0] - prec; if (dt > 0 && dt <= 10) { const f = fc / P.max; let z = 0; while (z < 4 && f >= ZONES[z + 1][0]) z++; zones[z].sec += dt; } } prec = y[0]; }); });
@@ -1298,11 +1308,12 @@ function tableauBord(base, sante, maintenant) { const now = maintenant || Date.n
   else if (MA.niv === 1 && !/repos|facile/.test(conseil)) conseil = MA.pourquoi + " : un peu en dessous de ton habitude. Séance comme prévu, mais sans intensité (zones 1-2).";
   else if (MA.niv === 0 && /^Tout est dans la normale/.test(conseil)) conseil = "Tout est dans la normale (" + MA.pourquoi + ") : séance comme prévu.";
   if (MA.tension && MA.tension.niv.n >= 3) conseil += " ⚠️ Tension du matin très élevée (" + MA.tension.txt + ") : pas de sport aujourd'hui, appelle ton médecin (le 15 si mal de tête, douleur dans la poitrine ou trouble de la vue).";
-  else if (MA.tension && MA.tension.niv.n === 2) conseil += " Tension du matin " + MA.tension.txt + " : au-dessus du seuil de 135/85, à surveiller les prochains jours.";
+  else if (MA.tension && MA.tension.niv.n === 2) conseil += " Tension du matin " + MA.tension.txt + " : " + (MA.tension.sys >= 135 && MA.tension.dia >= 85 ? "les deux chiffres sont au-dessus du seuil (135/85)" : MA.tension.niv.t + ", l'autre est sous le seuil") + ". Mesure matin et soir pendant 3 jours et montre les chiffres à ton médecin.";
   return { matin: MA, profil: P, fond, fatigue, rapport, recup, tendance: fond - fondAvant, sports: Object.values(sports).sort((a, b) => b.charge - a.charge), jours, zones, totZ, lignes, lien, conseil }; }
 function tableauBordTxt(TB, maintenant) { const T = ["📊 TABLEAU DE BORD — " + jourTxt(isoJour(maintenant || Date.now())) + " — Journal d'activité", "", "Conseil du jour : " + TB.conseil, ...(TB.matin ? ["🩺 Matin : " + matinTxt(TB.matin)] : []),
   "Forme de fond (moyenne d'une semaine sur 4) : " + TB.fond + " (" + (TB.tendance >= 0 ? "+" : "") + TB.tendance + " en 7 j) · Fatigue (charge des 7 j) : " + TB.fatigue + " · Rapport : " + (TB.rapport != null ? TB.rapport.toFixed(2).replace(".", ",") : "–") + " (0,8 à 1,3 = normal) · Récupération estimée : " + TB.recup + " %",
-  "", "Charge des 7 jours par sport :", "Sport | Séances | Durée | Charge"]; TB.sports.forEach(s => T.push(actNom(s.act) + " | " + s.n + " | " + dureeCourte(s.duree) + " | " + s.charge));
+  "", "Charge des 7 jours par sport :", "Sport | Séances | Durée | Charge"]; TB.sports.forEach(s => T.push(actNom(s.act) + " | " + s.n + " | " + dureeCourte(s.duree) + " | " + (s.estime ? "~" : "") + s.charge));
+  if (TB.sports.some(s => s.estime)) T.push("~ : en partie estimé d'après l'effort ressenti et la durée (pas de cardio à la seconde)");
   T.push("Charge par jour : " + TB.jours.map(j => jourTxt(j.date).slice(0, 4) + " " + j.charge).join(" · "), "", "Zones de cardio sur 7 jours (FC max " + TB.profil.max + ") :", "Zone | FC | Temps | Part");
   TB.zones.forEach(z => T.push(z.n + " " + z.nom + " | " + (z.haut ? z.bas + "-" + z.haut : "≥ " + z.bas) + " | " + dureeCourte(z.sec) + " | " + z.part + " %"));
   if (TB.lignes.length) { T.push("", "Sommeil, café, eau et séances :", "Jour | Nuit /10 | Cafés | Eau | Séances (ressenti)"); TB.lignes.forEach(l => T.push(jourTxt(l.date) + " | " + (l.qualite ?? "–") + " | " + (l.cafes ?? "–") + " | " + (l.eau ? (l.eau / 1000).toFixed(1).replace(".", ",") + " L" : "–") + " | " + (l.seances || "–"))); }
@@ -1763,7 +1774,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
-  reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
+  chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
   respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES, teBrut, teSeance, teTxt, teCalage, teCorosNoter, teCorosListe, teTable, teTableInv };
 g.Noyau = N;

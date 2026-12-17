@@ -23,4 +23,13 @@ test("Matin : FC de repos +9 → conseil « pas récupéré » ; tension très �
 test("Matin : feu VFC 🔴 après 7 tests → passe avant la charge", () => {
   const b = N.baseVide(), l = []; for (let k = 8; k >= 1; k--) l.push(vfc(k, 50, 70 + (k % 3), "assis")); l.push(vfc(0, 52, 30, "assis")); b.reglages["vfc-tests"] = JSON.stringify(l);
   const M = N.matinEtat(b, {}, now); assert.strictEqual(M.vfc.feu, "🔴"); assert.strictEqual(M.niv, 2); assert.ok(N.tableauBord(b, {}, now).conseil.startsWith("VFC du réveil 🔴")); });
+/* essai 92 */
+test("Tension : le message dit lequel des deux chiffres est haut", () => { assert.strictEqual(N.tensionNiveauMoy(129.3, 85).t, "2e chiffre à la limite (85)"); assert.strictEqual(N.tensionNiveauMoy(140, 80).t, "1er chiffre au-dessus (135)"); assert.strictEqual(N.tensionNiveauMoy(129, 85).n, 2);
+  const S3 = { sante: [{ date: jour(0), mesures: [{ heure: "05:00", sys: 129, dia: 85 }] }] }, c = N.tableauBord(N.baseVide(), S3, now).conseil; assert.ok(/2e chiffre à la limite \(85\), l'autre est sous le seuil/.test(c), c); });
+test("Charge : pompes et séances sans ceinture comptées, cardio inchangé, pause de 3 min au plus, total = somme des sports", () => { const b = N.baseVide(), tl = []; for (let k = 0; k < 5; k++) for (let i = 0; i < 20; i++) tl.push(k * 150 + i);
+  const t0 = now - 864e5, P = { obj: 100, total: 100, temps: tl[99], series: [20, 20, 20, 20, 20], tl, res: "100 pompes" }; b.courses.push({ id: t0, debut: t0, act: "pompes", close: true, notes: [{ t: t0 + 620e3, pompes: P, ressenti: { effort: 3 } }] });
+  const x = N.lignesHistorique(b).find(l => l.t >= t0 - 1000 && l.act === "pompes"), q = N.chargeDetail(x); assert.deepStrictEqual(q, { c: Math.round(7 * tl[99] / 60 * 0.25), estime: true });
+  assert.strictEqual(N.chargeDetail({ act: "pompes", ref: { tl: [0, 1, 2, 9000, 9001] } }).c, Math.round(5 * 183 / 60 * 0.25)); assert.strictEqual(N.chargeDetail({ act: "tennis", duree: 3600, ref: { notes: [{ txt: "note" }] } }).c, 0);
+  const l = []; for (let s = 0; s < 3600; s++) l.push([s, 140, 0, 0, 0]); N.ajouterEnregistrement(b, { debut: now - 2 * 864e5, fin: now - 2 * 864e5 + 3600e3, act: "tennis", l, res: { duree: 3600 } }); const y = N.lignesHistorique(b).find(v => v.act === "tennis"); assert.strictEqual(N.chargeDetail(y).c, N.chargeR(y.ref.n.h10rec)); assert.ok(!N.chargeDetail(y).estime);
+  const TB = N.tableauBord(b, {}, now), T = N.tableauBordTxt(TB, now); assert.strictEqual(TB.sports.reduce((a, s) => a + s.charge, 0), TB.fatigue); assert.ok(/Pompes \| 1 \| .* \| ~18/.test(T), T); assert.ok(/Charge comptée dans le tableau de bord : ~18/.test(N.detailLigne(b, x.id, "t"))); });
 console.log(n + " tests Matin OK");
