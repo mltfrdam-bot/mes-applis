@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros", "jours-incomplets"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -1212,13 +1212,14 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
   { const NL = notesLire(base).filter(n => jours.includes(isoJour(n.ts)) && !n.fait && n.cat !== "btp"); if (NL.length) T.push("📝 Notes « à regarder plus tard » : " + NL.length + " (rapport à part, dans 📝)"); }
   /* Jour par jour */
   jours.forEach(d => { const lj = L.filter(x => isoJour(x.t) === d).sort((a, b) => a.t - b.t), jj = J.find(j => j.date === d), mj = M.filter(m => m.date === d).reverse(),
-      dj = ((S.douleurs) || []).map(x => ({ zone: x.zone, s: (x.suivi || []).filter(v => v.date === d) })).filter(x => x.s.length), sj = ((S.sante) || []).find(e => e.date === d);
-    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau) && !(sj && (sj.sommeil || (sj.siestes || []).length)) && !NM[d]) return;
+      dj = ((S.douleurs) || []).map(x => ({ zone: x.zone, s: (x.suivi || []).filter(v => v.date === d) })).filter(x => x.s.length), sj = ((S.sante) || []).find(e => e.date === d), ij = jourIncompletTxt(base, S, d);
+    if (!lj.length && !mj.length && !dj.length && !(jj && jj.eau) && !(sj && (sj.sommeil || (sj.siestes || []).length)) && !NM[d] && !ij) return;
     T.push("", "▸ " + jourTxt(d).toUpperCase());
     if (sj && sj.sommeil) T.push("- 😴 Nuit : " + nuitTxt(Object.assign({}, sj.sommeil, { duree: dureeNuit(sj.sommeil.coucher, sj.sommeil.lever) })));
     if (NM[d]) T.push("- ⌚ Nuit COROS : " + nuitMontreTxt(NM[d]));
     lj.forEach(x => { T.push("- " + hhmm(x.t) + " " + actNom(x.act) + " · " + dureeCourte(x.duree || 0) + " · " + x.resultat); const rs = x.ref && x.ref.n && x.ref.n.ressenti; if (rs) T.push("  Ressenti : " + ressentiTxt(rs));
       (x.evts || []).filter(e => e.k === "vnote").forEach(e => T.push("  🎙️ " + hhmm(e.ts) + (e.ctx ? " (" + e.ctx + ")" : "") + " : « " + e.t + " »")); });
+    if (ij) T.push("- " + ij);
     if (jj) T.push("- 💧 Eau : " + (jj.eau / 1000).toFixed(2).replace(".", ",") + " L / " + (jj.objectif / 1000).toFixed(1).replace(".", ",") + " L (" + Math.round(jj.eau / Math.max(1, jj.objectif) * 100) + " %)");
     mj.forEach(m => T.push("- 🩺 Tension " + (m.heure ? m.heure + " " : "") + m.sys + "/" + m.dia + (m.pouls ? " · pouls " + m.pouls : "") + " (" + m.niv.t + ")"));
     dj.forEach(x => x.s.forEach(v => T.push("- 😣 " + x.zone + " " + v.niveau + "/10" + (v.heure ? " à " + v.heure : "") + (v.note ? " · " + v.note : ""))));
@@ -1386,17 +1387,38 @@ function sortieTitre(s) { const d = new Date(s.t), j = isoJour(s.t) === isoJour(
 /* Tout en un : bilan d'une sortie à partir de la base et du résumé santé du carnet */
 function sortieBilan(base, sante, s, maintenant) { const now = maintenant || Date.now(), poids = poidsActuel(sante), P = fcProfil(base);
   const besoin = sucreSeance((s.duree || 60) * 60, Math.round((SORTIE_INT[s.intensite] || 0.75) * P.max), P, poids, s.act);
-  const R = reservesCalc({ now, poids, repas: repasDeSante(sante), seances: seancesPourReserves(base, now, poids), jusqua: Math.max(now, s.t) });
+  const R = reservesCalc({ now, poids, repas: repasComplets(base, sante), seances: seancesPourReserves(base, now, poids), jusqua: Math.max(now, s.t) });
   const C = sortieConseil(R, s, besoin, Math.round((s.t - now) / 60000)); return Object.assign({ R, titre: sortieTitre(s) }, C); }
 function sortieBilanTxt(B) { return "📅 " + B.titre + "\n⛽ Réserves estimées : " + B.R.pct + " % maintenant · " + B.pctDepart + " % au départ · ~" + B.pctApres + " % à l'arrivée (la sortie brûle ~" + B.besoin + " g de sucre)\n" + B.lignes.join("\n"); }
 function poidsActuel(sante) { const l = ((sante && sante.sante) || []).filter(x => x && x.poids > 30).sort((a, b) => a.date < b.date ? 1 : -1); return l.length ? Number(l[0].poids) : 72; }
 /* Repas publiés par le carnet : sante.nut = [{d: "AAAA-MM-JJ", h: "HH:MM", g, p}] (heure de La Réunion) */
-function repasDeSante(sante) { return ((sante && sante.nut) || []).map(x => { const m = String(x.d || "").match(/(\d{4})-(\d\d)-(\d\d)/), h = String(x.h || "12:00").match(/(\d\d?):(\d\d)/);
-  return m ? { ts: reunion(Number(m[1]), Number(m[2]), Number(m[3]), h ? Number(h[1]) : 12, h ? Number(h[2]) : 0), g: Number(x.g) || 0, p: Number(x.p) || 0 } : null; }).filter(Boolean); }
-function reservesBilan(base, sante, maintenant) { const now = maintenant || Date.now(), poids = poidsActuel(sante); return reservesCalc({ now, poids, repas: repasDeSante(sante), seances: seancesPourReserves(base, now, poids) }); }
+function repasDeSante(sante) { return ((sante && sante.nut) || []).map(x => { const m = String(x.d || "").match(/(\d{4})-(\d\d)-(\d\d)/), h = String(x.h || "12:00").match(/(\d\d?):(\d\d)/), hh = h ? Number(h[1]) : 12, mm = h ? Number(h[2]) : 0;
+  return m ? { ts: reunion(Number(m[1]), Number(m[2]), Number(m[3]), hh, mm), g: Number(x.g) || 0, p: Number(x.p) || 0, d: m[1] + "-" + m[2] + "-" + m[3], min: hh * 60 + mm } : null; }).filter(Boolean); }
+/* 🍽️ essai 93 : journée aux repas pas tous notés (validé le 18/12/2026). Liste « jours-incomplets » [{d, on, t}] (fusionnable, le plus récent gagne).
+   Pour un tel jour, chaque moment (matin < 10 h, midi 10-15 h, après-midi 15-19 h, soir ≥ 19 h) vaut la moyenne des 7 derniers jours complets
+   (au moins 2 aliments notés), à l'heure moyenne ; un moment où il a noté plus que la moyenne garde ce qui est noté. Le carnet n'est pas modifié. */
+const REPAS_MOMENTS = [[0, 600, "matin"], [600, 900, "midi"], [900, 1140, "après-midi"], [1140, 1440, "soir"]];
+function joursIncomplets(base) { const par = {}; lireListe(base && base.reglages && base.reglages["jours-incomplets"]).forEach(x => { if (x && x.d && (!par[x.d] || (x.t || 0) >= (par[x.d].t || 0))) par[x.d] = x; });
+  return new Set(Object.keys(par).filter(d => par[d].on)); }
+function jourIncompletMettre(base, d, on, quand) { const l = lireListe(base.reglages["jours-incomplets"]), lim = isoJour((quand || Date.now()) - 60 * 864e5); l.push({ d, on: !!on, t: quand || Date.now() });
+  base.reglages["jours-incomplets"] = JSON.stringify(l.filter(x => x && x.d >= lim)); }
+function repasMoyenJour(repas, inc, jour) { const par = {}; repas.forEach(r => { if (r.d) (par[r.d] = par[r.d] || []).push(r); });
+  const J = Object.keys(par).filter(d => d < jour && !inc.has(d) && par[d].length >= 2).sort().reverse().slice(0, 7); if (!J.length) return null;
+  const moments = REPAS_MOMENTS.map(([a, b, nom]) => { let g = 0, p = 0, t = 0, n = 0;
+    J.forEach(d => { const l = par[d].filter(r => r.min >= a && r.min < b); if (!l.length) return; const pd = l.reduce((s, r) => s + (r.g || 0.1), 0); g += l.reduce((s, r) => s + r.g, 0); p += l.reduce((s, r) => s + r.p, 0); t += l.reduce((s, r) => s + r.min * (r.g || 0.1), 0) / pd; n++; });
+    return { nom, a, b, g: Math.round(g / J.length * 10) / 10, p: Math.round(p / J.length * 10) / 10, min: n ? Math.round(t / n) : Math.round((a + b) / 2) }; });
+  return { jours: J.length, moments, g: Math.round(moments.reduce((s, x) => s + x.g, 0)) }; }
+function repasComplets(base, sante) { const R = repasDeSante(sante), inc = joursIncomplets(base); if (!inc.size) return R; let out = R.filter(r => !inc.has(r.d));
+  inc.forEach(d => { const vrais = R.filter(r => r.d === d), M = repasMoyenJour(R, inc, d); if (!M) { out = out.concat(vrais); return; } const y = d.split("-").map(Number);
+    M.moments.forEach(P => { const v = vrais.filter(r => r.min >= P.a && r.min < P.b), gv = v.reduce((s, r) => s + r.g, 0);
+      if (gv >= P.g) out = out.concat(v); else out.push({ ts: reunion(y[0], y[1], y[2], Math.floor(P.min / 60), P.min % 60), g: P.g, p: P.p, d, min: P.min, moyen: true }); }); });
+  return out.sort((a, b) => a.ts - b.ts); }
+function jourIncompletTxt(base, sante, d) { if (!joursIncomplets(base).has(d)) return null; const R = repasDeSante(sante), M = repasMoyenJour(R, joursIncomplets(base), d), g = Math.round(R.filter(r => r.d === d).reduce((s, r) => s + r.g, 0));
+  return "🍽️ Repas pas tous notés : " + (M ? "compté comme une journée habituelle (~" + M.g + " g de glucides, moyenne de " + M.jours + " jour" + (M.jours > 1 ? "s" : "") + ") · noté : " + g + " g" : "pas assez de jours complets pour faire une moyenne"); }
+function reservesBilan(base, sante, maintenant) { const now = maintenant || Date.now(), poids = poidsActuel(sante); return reservesCalc({ now, poids, repas: repasComplets(base, sante), seances: seancesPourReserves(base, now, poids) }); }
 /* ⛽ essai 91 : le pourquoi des réserves — ce qui a rempli, ce qui a vidé, points bons / à corriger, quoi manger selon le temps avant de partir */
-function reservesDetail(base, sante, maintenant, act) { const now = maintenant || Date.now(), poids = poidsActuel(sante), pese = ((sante && sante.sante) || []).some(x => x && x.poids > 30), t0 = now - 48 * 3600e3, seances = seancesPourReserves(base, now, poids), tous = repasDeSante(sante).filter(r => r.ts > t0 && r.ts <= now).sort((a, b) => a.ts - b.ts), R = reservesCalc({ now, poids, repas: repasDeSante(sante), seances });
-  const repas = []; tous.filter(r => r.g > 0).forEach(r => { const d = repas[repas.length - 1]; if (d && r.ts - d.fin <= 45 * 60000) { d.g += r.g; d.fin = r.ts; } else repas.push({ ts: r.ts, fin: r.ts, g: r.g }); }); repas.forEach(r => { r.g = Math.round(r.g); });
+function reservesDetail(base, sante, maintenant, act) { const now = maintenant || Date.now(), poids = poidsActuel(sante), pese = ((sante && sante.sante) || []).some(x => x && x.poids > 30), t0 = now - 48 * 3600e3, seances = seancesPourReserves(base, now, poids), tous = repasComplets(base, sante).filter(r => r.ts > t0 && r.ts <= now).sort((a, b) => a.ts - b.ts), R = reservesCalc({ now, poids, repas: repasComplets(base, sante), seances });
+  const repas = []; tous.filter(r => r.g > 0).forEach(r => { const d = repas[repas.length - 1]; if (d && r.ts - d.fin <= 45 * 60000) { d.g += r.g; d.fin = r.ts; d.moyen = d.moyen || !!r.moyen; } else repas.push({ ts: r.ts, fin: r.ts, g: r.g, moyen: !!r.moyen }); }); repas.forEach(r => { r.g = Math.round(r.g); });
   const sp = seances.filter(s => s.fin > t0 && s.sucre >= 1).map(s => ({ ts: s.debut, sec: Math.round((s.fin - s.debut) / 1000), act: s.act, g: Math.round(s.sucre) })).sort((a, b) => a.ts - b.ts);
   /* trous de plus de 6 h dans la journée (entre 6 h et 20 h) : repas oublié dans le carnet, ou vraiment rien mangé */
   const trous = []; for (let k = 2; k >= 0; k--) { const j = isoJour(now - k * 864e5), y = j.split("-").map(Number), de = Math.max(t0, reunion(y[0], y[1], y[2], 6, 0)), a = Math.min(now, reunion(y[0], y[1], y[2], 20, 0)); if (a - de < 6 * 3600e3) continue; let p = de;
@@ -1408,13 +1430,13 @@ function reservesDetail(base, sante, maintenant, act) { const now = maintenant |
   if (depuis == null) mauvais.push("Aucun repas noté sur 48 h."); else if (depuis > 240) mauvais.push("Dernière prise de glucides notée il y a " + h(depuis) + " : le foie se vide."); else bon.push("Dernière prise de glucides notée il y a " + h(Math.max(1, depuis)) + ".");
   const gros = sp.filter(s => s.ts > now - 24 * 3600e3).reduce((a, s) => a + s.g, 0); if (gros >= 80) mauvais.push("Sport des dernières 24 h : ~" + gros + " g de sucre brûlés, pas forcément remplacés.");
   const a = act || "footing", duree = sortieDureeDefaut(base, a), P = fcProfil(base), besoin = sucreSeance(duree * 60, Math.round(SORTIE_INT.moyen * P.max), P, poids, a);
-  const quoi = [[45, "Moins d'1 h"], [90, "1 h à 2 h 30"], [180, "Plus de 2 h 30"]].map(([min, txt]) => { const s = { t: now + min * 60000, act: a, duree, intensite: "moyen" }, C = sortieConseil(reservesCalc({ now, poids, repas: repasDeSante(sante), seances, jusqua: s.t }), s, besoin, min); return { txt, g: C.glucides, ex: C.glucides ? exemplesGlucides(C.glucides, min) : min >= 150 ? "repas habituel" : "rien à ajouter", option: C.niveau === "ok" && C.glucides > 0 }; });
+  const quoi = [[45, "Moins d'1 h"], [90, "1 h à 2 h 30"], [180, "Plus de 2 h 30"]].map(([min, txt]) => { const s = { t: now + min * 60000, act: a, duree, intensite: "moyen" }, C = sortieConseil(reservesCalc({ now, poids, repas: repasComplets(base, sante), seances, jusqua: s.t }), s, besoin, min); return { txt, g: C.glucides, ex: C.glucides ? exemplesGlucides(C.glucides, min) : min >= 150 ? "repas habituel" : "rien à ajouter", option: C.niveau === "ok" && C.glucides > 0 }; });
   const niveau = R.pct >= 75 ? "ok" : R.pct >= 50 ? "moyen" : "bas", verdict = niveau === "ok" ? "Réserves bonnes : assez pour une séance, même dure." : niveau === "moyen" ? "Réserves moyennes : assez pour une sortie facile. Mange un peu avant une séance dure ou longue." : "Réserves basses : reste sur du facile, ou mange avant de partir.";
   return { R, now, niveau, verdict, bon, mauvais, repas, seances: sp, trous, quoi, act: a, duree, poids, pese }; }
 function reservesQuand(ts) { return jourTxt(isoJour(ts)) + " " + heure(ts); }
 function reservesDetailTxt(D) { const R = D.R, T = ["⛽ RÉSERVES DE SUCRE — " + dateHeure(D.now), "Estimation, pas une mesure · poids utilisé " + String(D.poids).replace(".", ",") + " kg" + (D.pese ? "" : " (aucune pesée notée)"), D.verdict, "", "Réserve | Grammes | Plein | %", "Muscles | " + R.muscle + " | " + R.mMax + " | " + R.pctM, "Foie | " + R.foie + " | " + R.fMax + " | " + R.pctF, "Total | " + (R.muscle + R.foie) + " | " + (R.mMax + R.fMax) + " | " + R.pct, ""];
   D.bon.forEach(x => T.push("✅ " + x)); D.mauvais.forEach(x => T.push("⚠️ " + x));
-  T.push("", "Ce qui a rempli (48 h) : ~" + R.flux.range + " g rangés (le reste a servi tout de suite)", "Quand | Glucides"); D.repas.forEach(r => T.push(reservesQuand(r.ts) + " | " + r.g + " g")); if (!D.repas.length) T.push("aucun repas noté | ");
+  T.push("", "Ce qui a rempli (48 h) : ~" + R.flux.range + " g rangés (le reste a servi tout de suite)", "Quand | Glucides"); D.repas.forEach(r => T.push(reservesQuand(r.ts) + (r.moyen ? " (journée habituelle)" : "") + " | " + r.g + " g")); if (!D.repas.length) T.push("aucun repas noté | ");
   T.push("", "Ce qui a vidé (48 h)", "Quoi | Sucre", "Nuits et heures sans manger (foie) | ~" + R.flux.jeune + " g"); D.seances.forEach(s => T.push(actNom(s.act) + " " + reservesQuand(s.ts) + " (" + dureeCourte(s.sec) + ") | ~" + s.g + " g"));
   T.push("", "Si je pars dans (" + actNom(D.act) + ", " + dureeCourte(D.duree * 60) + ", moyen) | Glucides | Exemple"); D.quoi.forEach(q => T.push(q.txt + " | " + (q.g ? "~" + q.g + " g" + (q.option ? " (facultatif)" : "") : "0") + " | " + q.ex));
   T.push("", R.fiable ? (D.trous.length ? "Repas : notés, mais avec des trous." : "Repas : assez notés.") : "Repas pas assez notés : estimation fragile."); D.trous.forEach(t => T.push("Rien de noté le " + reservesQuand(t.de) + " → " + heure(t.a) + " : oubli ou pas mangé ?")); T.push("Chantier compté seulement s'il est enregistré avec la ceinture."); return T.join("\n"); }
@@ -1772,7 +1794,7 @@ const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRange
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
-  SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
+  SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, repasDeSante, repasComplets, repasMoyenJour, joursIncomplets, jourIncompletMettre, jourIncompletTxt, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
