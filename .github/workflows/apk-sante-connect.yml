@@ -1,0 +1,40 @@
+# ⌚ Essai Santé Connect (20/12/2026) : petite APK à part qui lit ce que la montre Amazfit (Zepp) envoie dans Santé Connect.
+# Ne touche ni au Journal d'activité ni aux squats.
+name: Fabrication APK Essai Santé Connect
+
+on:
+  push:
+    branches: [apk-activite-test]
+    paths: ["android-sante-connect/**", ".github/workflows/apk-sante-connect.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  sante:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Fabriquer et signer
+        working-directory: android-sante-connect
+        env:
+          CLE_FICHIER: ${{ github.workspace }}/signature/mes-applis.keystore
+          CLE_MOT_DE_PASSE: ${{ secrets.CLE_MOT_DE_PASSE }}
+        run: |
+          gradle --no-daemon assembleRelease -PnumVersion=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk ../EssaiSanteConnect.apk
+      - name: Mettre en téléchargement
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: sante-connect-essai-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: "Essai Santé Connect — n° ${{ github.run_number }}"
+          body: "APK d'essai : **EssaiSanteConnect.apk** lit seulement Santé Connect (Amazfit / Zepp, COROS…). Ne touche pas au Journal."
+          prerelease: true
+          files: EssaiSanteConnect.apk
+          make_latest: false

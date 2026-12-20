@@ -1,0 +1,42 @@
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+}
+
+// ⌚ Essai Santé Connect (20/12/2026) : petite appli à part, qui LIT seulement ce que la montre Amazfit (appli Zepp)
+// et les autres applis envoient dans Santé Connect. Ne touche pas au Journal d'activité.
+def numVersion = (project.findProperty("numVersion") ?: "1") as int
+
+android {
+    namespace "fr.mesapplis.santeconnect"
+    compileSdk 34
+    defaultConfig {
+        applicationId "fr.mesapplis.santeconnect"
+        minSdk 28
+        targetSdk 34
+        versionCode numVersion
+        versionName "1." + numVersion
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("CLE_FICHIER") ?: "../../signature/mes-applis.keystore")
+            storePassword System.getenv("CLE_MOT_DE_PASSE")
+            keyAlias "mesapplis"
+            keyPassword System.getenv("CLE_MOT_DE_PASSE")
+            storeType "pkcs12"
+        }
+    }
+    buildTypes {
+        release { minifyEnabled false; signingConfig signingConfigs.release }
+    }
+    lint { checkReleaseBuilds false; abortOnError false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    kotlinOptions { jvmTarget = "17" }
+}
+
+dependencies {
+    implementation "androidx.health.connect:connect-client:1.1.0-alpha07"
+    implementation "androidx.activity:activity-ktx:1.9.3"
+    implementation "androidx.lifecycle:lifecycle-runtime-ktx:2.8.7"
+    implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1"
+}
