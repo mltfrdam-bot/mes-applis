@@ -18,6 +18,7 @@ AppSideService(
     onRequest(req, res) {
       if (req.method === 'notes') this.appel('post', '/montre', { notes: req.params.notes }, 0, [], res)
       else if (req.method === 'favoris') this.appel('get', '/favoris', null, 0, [], res)
+      else if (req.method === 'etat') this.appel('get', '/etat', null, 0, [], res)
     },
     appel(methode, chemin, donnees, i, erreurs, res) {
       if (i >= ADRESSES.length) { res(null, { ok: false, err: erreurs.join(' | '), recus: [], favs: [] }); return }

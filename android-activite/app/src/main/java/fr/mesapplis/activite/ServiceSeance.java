@@ -665,6 +665,35 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     // ---------- 🎮 Manettes et 🏁 fin de fantôme (essai 16) ----------
     private org.json.JSONObject cfgManettes() { try { return new org.json.JSONObject(getSharedPreferences("reglages", MODE_PRIVATE).getString("manettes", "{}")); } catch (Exception e) { return new org.json.JSONObject(); } }
 
+    /* ⌚ Montre « Noter » (essai 99) : état de la séance pour l'écran sport de la montre */
+    static String etatMontre() {
+        ServiceSeance s = actif; Enregistreur e = s == null ? null : s.enr;
+        try {
+            if (s == null || e == null) return "{\"seance\":false}";
+            org.json.JSONObject c = s.cfgManettes();
+            return new org.json.JSONObject().put("seance", true).put("act", e.activite()).put("debut", e.debut).put("gourde", c.optString("gourde", "eau")).toString();
+        } catch (Exception x) { return "{\"seance\":false}"; }
+    }
+
+    /* ⌚ Une gorgée notée sur la montre pendant la séance : même chemin que le bouton « boisson » de la manette
+       (carnet + événement de séance rangé par la page). k = "eau" ou "gourde" (boisson d'effort choisie dans le Journal). Faux si pas de séance. */
+    static boolean boireMontre(String k, int ml, long ts) {
+        ServiceSeance s = actif; if (s == null || s.enr == null || ml <= 0) return false;
+        try {
+            org.json.JSONObject c = s.cfgManettes();
+            String type = "gourde".equals(k) ? c.optString("gourde", "eau") : "eau";
+            double su = "eau".equals(type) ? 0 : c.optDouble("s", 0), sl = "eau".equals(type) ? 0 : c.optDouble("sl", 0);
+            org.json.JSONObject o = new org.json.JSONObject().put("ts", ts).put("ml", ml).put("type", type).put("note", "Pendant la séance (⌚ montre)");
+            if (!"eau".equals(type)) o.put("kcal", Math.round(ml * su * 4)).put("glucides", Math.round(ml * su * 10) / 10.0);
+            if (!RappelEau.noter(s, o.toString())) return false;
+            android.content.SharedPreferences r = s.getSharedPreferences("reglages", MODE_PRIVATE);
+            org.json.JSONArray l = new org.json.JSONArray(r.getString("manetteEvts", "[]"));
+            l.put(new org.json.JSONObject().put("ts", ts).put("k", type).put("q", ml).put("s", su).put("sl", sl));
+            r.edit().putString("manetteEvts", l.toString()).apply();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
     private void demarrerManettes() { try { if (manettes != null && cfgManettes().optBoolean("on", false)) { ServiceTelecommande.arreter(this); manettes.demarrer(); } } catch (Exception ignored) {} }
 
     @Override public void etatManettesChange() { }

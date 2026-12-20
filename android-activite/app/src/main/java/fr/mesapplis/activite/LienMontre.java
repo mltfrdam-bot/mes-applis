@@ -67,6 +67,8 @@ public class LienMontre {
             Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
         } else if (ligne1.startsWith("GET /favoris")) {
             rep = favoris(app);
+        } else if (ligne1.startsWith("GET /etat")) {
+            rep = ServiceSeance.etatMontre();
         } else {
             rep = "{\"ok\":true,\"message\":\"Journal ESSAI à l'écoute\"}";
         }
@@ -99,7 +101,11 @@ public class LienMontre {
                 long ts = n.optLong("t", System.currentTimeMillis());
                 org.json.JSONObject x = new org.json.JSONObject().put("ts", ts).put("note", "⌚ Montre");
                 String type = n.optString("type", n.optString("quoi", "eau"));
-                if (type.equals("eau")) { int ml = n.has("ml") ? n.optInt("ml") : (int) Math.round(n.optDouble("cl", 0) * 10); if (ml <= 0) continue; x.put("type", "eau").put("ml", ml); }
+                if (type.equals("boisson")) {   // ⌚ écran sport (essai 99) : dans la séance en cours, sinon simple eau au carnet
+                    int ml = n.optInt("ml", 0); if (ml <= 0) continue;
+                    if (ServiceSeance.boireMontre(n.optString("k", "eau"), ml, ts)) { recus.put(id); deja.add(id); vus.put(id); continue; }
+                    x.put("type", "eau").put("ml", ml);
+                } else if (type.equals("eau")) { int ml = n.has("ml") ? n.optInt("ml") : (int) Math.round(n.optDouble("cl", 0) * 10); if (ml <= 0) continue; x.put("type", "eau").put("ml", ml); }
                 else if (type.equals("fav")) x.put("type", "fav").put("fid", n.optString("fid")).put("nom", n.optString("nom")).put("q", n.optDouble("q", 1));
                 else continue;
                 if (RappelEau.noter(app, x.toString())) { recus.put(id); deja.add(id); vus.put(id); }

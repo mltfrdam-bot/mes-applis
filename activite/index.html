@@ -662,7 +662,7 @@ function vueAmazfit() { titre("⌚ Amazfit", "lu dans Santé Connect — gardé 
 /* 📡 essai 95 : ce que la mini-appli « Lien essai » de la montre a envoyé (par Zepp, à l'intérieur du téléphone) */
 /* ⌚ notes reçues de la montre (une ligne par note ; essai 97 : {notes:[…]} ; essai 95 : {quoi, cl, t}) */
 function montreNotes() { const r = []; Pont.montreRecus().forEach(x => { const n = x.note || {}; (Array.isArray(n.notes) ? n.notes : [n]).forEach(y => r.push({ recu: x.recu, n: y })); }); return r; }
-const montreLib = (n) => n.type === "fav" ? (n.lib || n.nom || "favori") + (n.q && n.q !== 1 && !n.lib ? " × " + n.q : "") : "💧 Eau " + (n.ml ? n.ml / 10 : n.cl || "?") + " cl";
+const montreLib = (n) => n.type === "boisson" ? (n.k === "gourde" ? "🥤 Gourde " : "💧 Eau ") + (n.ml || 0) / 10 + " cl (séance)" : n.type === "fav" ? (n.lib || n.nom || "favori") + (n.q && n.q !== 1 && !n.lib ? " × " + n.q : "") : "💧 Eau " + (n.ml ? n.ml / 10 : n.cl || "?") + " cl";
 window.montreRecu = () => { const l = montreNotes(), d = l[l.length - 1]; toast("⌚ Montre : " + (d ? montreLib(d.n) : "note") + " → carnet", 4000); dessinerSiAccueil(); if (ECRAN.nom === "amazfit") vueAmazfit(); };
 function htmlMontreRecus() { const l = montreNotes().slice(-20).reverse(); if (!l.length) return '<h2>⌚ Reçu de la montre</h2><p class="gris">Rien reçu pour l\'instant. Sur la montre, ouvre « Noter » et touche 💧 ou un favori.</p>';
   return '<h2>⌚ Reçu de la montre (20 derniers)</h2><table><thead><tr><th>Touché sur la montre</th><th>Note</th><th class="n">Délai</th></tr></thead><tbody>' + l.map(x => { const t = Number(x.n.t) || 0;
