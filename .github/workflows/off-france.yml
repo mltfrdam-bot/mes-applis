@@ -1,0 +1,31 @@
+# 🛒 Base Open Food Facts France (hors ligne) pour le carnet : fabriquée ici, une fois par mois ou à la demande.
+# Publiée dans la release « off-france » (fichier off-france.tsv.gz), que l'appli télécharge une fois.
+name: Base Open Food Facts France
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 2 * *"
+  push:
+    branches: [apk-activite-test]
+    paths: ["outils/off_france.py", ".github/workflows/off-france.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  base:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Télécharger l'export Open Food Facts
+        run: curl -fsSL --retry 3 -o export.csv.gz https://static.openfoodfacts.org/data/en.openfoodfacts.org.products.csv.gz && ls -lh export.csv.gz
+      - name: Garder la France et La Réunion
+        run: python3 outils/off_france.py export.csv.gz off-france.tsv.gz && ls -lh off-france.tsv.gz
+      - name: Publier
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view off-france >/dev/null 2>&1 || gh release create off-france --prerelease --title "Base Open Food Facts France" --notes "Produits vendus en France et à La Réunion, valeurs pour 100 g / 100 ml. Données Open Food Facts (licence ODbL)."
+          gh release upload off-france off-france.tsv.gz --clobber
