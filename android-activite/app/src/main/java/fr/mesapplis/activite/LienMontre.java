@@ -63,8 +63,10 @@ public class LienMontre {
         if (ligne1.startsWith("POST /montre")) {
             String note = "{\"recu\":" + System.currentTimeMillis() + ",\"note\":" + (corps.startsWith("{") ? corps.replace('\n', ' ') : Json.texte(corps)) + "}\n";
             try (FileOutputStream o = new FileOutputStream(fichier(app), true)) { o.write(note.getBytes(StandardCharsets.UTF_8)); }
+            rep = ranger(app, corps);
             Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
-            rep = "{\"ok\":true,\"message\":\"Reçu par le Journal\"}";
+        } else if (ligne1.startsWith("GET /favoris")) {
+            rep = favoris(app);
         } else {
             rep = "{\"ok\":true,\"message\":\"Journal ESSAI à l'écoute\"}";
         }
@@ -73,5 +75,54 @@ public class LienMontre {
         out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.write(b);
         out.flush();
+    }
+
+    /**
+     * ⌚ Mini-appli « Noter » (essai 97) : chaque note de la montre va dans le carnet comme un appui sur l'accueil (RappelEau.noter),
+     * avec « ⌚ Montre » en note. La montre renvoie ce qui n'a pas été confirmé : les identifiants déjà reçus sont ignorés (pas de double).
+     * Corps : {notes:[{id, t, type:"eau", ml} | {id, t, type:"fav", fid, nom, q}]} ; ancien essai : {quoi:"eau", cl, t}.
+     */
+    static synchronized String ranger(Context app, String corps) {
+        org.json.JSONArray recus = new org.json.JSONArray();
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(corps);
+            org.json.JSONArray l = o.optJSONArray("notes");
+            if (l == null) { l = new org.json.JSONArray(); l.put(o); }
+            android.content.SharedPreferences p = RappelEau.prefs(app);
+            org.json.JSONArray vus = new org.json.JSONArray(p.getString("montreIds", "[]"));
+            java.util.Set<String> deja = new java.util.HashSet<>();
+            for (int i = 0; i < vus.length(); i++) deja.add(vus.optString(i));
+            for (int i = 0; i < l.length(); i++) {
+                org.json.JSONObject n = l.optJSONObject(i); if (n == null) continue;
+                String id = n.optString("id", "t" + n.optLong("t", 0));
+                if (deja.contains(id)) { recus.put(id); continue; }
+                long ts = n.optLong("t", System.currentTimeMillis());
+                org.json.JSONObject x = new org.json.JSONObject().put("ts", ts).put("note", "⌚ Montre");
+                String type = n.optString("type", n.optString("quoi", "eau"));
+                if (type.equals("eau")) { int ml = n.has("ml") ? n.optInt("ml") : (int) Math.round(n.optDouble("cl", 0) * 10); if (ml <= 0) continue; x.put("type", "eau").put("ml", ml); }
+                else if (type.equals("fav")) x.put("type", "fav").put("fid", n.optString("fid")).put("nom", n.optString("nom")).put("q", n.optDouble("q", 1));
+                else continue;
+                if (RappelEau.noter(app, x.toString())) { recus.put(id); deja.add(id); vus.put(id); }
+            }
+            org.json.JSONArray garde = new org.json.JSONArray();
+            for (int i = Math.max(0, vus.length() - 300); i < vus.length(); i++) garde.put(vus.optString(i));
+            p.edit().putString("montreIds", garde.toString()).apply();
+            return new org.json.JSONObject().put("ok", true).put("recus", recus).put("message", "Reçu par le Journal").toString();
+        } catch (Exception e) {
+            return "{\"ok\":false,\"err\":" + Json.texte(String.valueOf(e.getMessage())) + ",\"recus\":" + recus + "}";
+        }
+    }
+
+    /** Favoris du carnet pour la montre (les 24 premiers, dans l'ordre de l'accueil). */
+    static String favoris(Context app) {
+        try {
+            org.json.JSONObject s = new org.json.JSONObject(RappelEau.prefs(app).getString("sante", "{}"));
+            org.json.JSONArray f = s.optJSONArray("favs"), out = new org.json.JSONArray();
+            if (f != null) for (int i = 0; i < f.length() && out.length() < 24; i++) {
+                org.json.JSONObject x = f.optJSONObject(i); if (x == null || x.optString("id").isEmpty()) continue;
+                out.put(new org.json.JSONObject().put("id", x.optString("id")).put("nom", x.optString("nom")).put("lib", x.optString("lib", x.optString("nom"))).put("q", x.optDouble("q", 1)).put("u", x.optString("u")));
+            }
+            return new org.json.JSONObject().put("ok", true).put("favs", out).toString();
+        } catch (Exception e) { return "{\"ok\":false,\"favs\":[]}"; }
     }
 }

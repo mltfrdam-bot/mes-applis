@@ -660,10 +660,13 @@ function vueAmazfit() { titre("⌚ Amazfit", "lu dans Santé Connect — gardé 
   h += htmlMontreRecus();
   $("#vue").innerHTML = h; }
 /* 📡 essai 95 : ce que la mini-appli « Lien essai » de la montre a envoyé (par Zepp, à l'intérieur du téléphone) */
-window.montreRecu = () => { const l = Pont.montreRecus(), d = l[l.length - 1]; toast("⌚ Reçu de la montre : " + (d && d.note ? (d.note.quoi || "note") + (d.note.cl ? " " + d.note.cl + " cl" : "") : "note"), 5000); if (ECRAN.nom === "amazfit") vueAmazfit(); };
-function htmlMontreRecus() { const l = Pont.montreRecus().slice(-20).reverse(); if (!l.length) return '<h2>📡 Reçu de la montre (essai)</h2><p class="gris">Rien reçu pour l\'instant. Sur la montre, ouvre « Lien essai » et touche 💧 20 cl.</p>';
-  return '<h2>📡 Reçu de la montre (essai)</h2><table><thead><tr><th>Reçu à</th><th>Note</th><th class="n">Délai</th></tr></thead><tbody>' + l.map(x => { const n = x.note || {}, t = Number(n.t) || 0;
-    return '<tr><td>' + esc(N.jourCourt(x.recu)) + '<br><span class="gris">' + N.heureS(x.recu) + '</span></td><td>' + esc((n.quoi || JSON.stringify(n)) + (n.cl ? " " + n.cl + " cl" : "")) + (t ? '<div class="gris" style="font-size:12px">touché sur la montre à ' + N.heureS(t) + '</div>' : "") + '</td><td class="n">' + (t ? Math.max(0, Math.round((x.recu - t) / 1000)) + " s" : "–") + '</td></tr>'; }).join("") + '</tbody></table>'; }
+/* ⌚ notes reçues de la montre (une ligne par note ; essai 97 : {notes:[…]} ; essai 95 : {quoi, cl, t}) */
+function montreNotes() { const r = []; Pont.montreRecus().forEach(x => { const n = x.note || {}; (Array.isArray(n.notes) ? n.notes : [n]).forEach(y => r.push({ recu: x.recu, n: y })); }); return r; }
+const montreLib = (n) => n.type === "fav" ? (n.lib || n.nom || "favori") + (n.q && n.q !== 1 && !n.lib ? " × " + n.q : "") : "💧 Eau " + (n.ml ? n.ml / 10 : n.cl || "?") + " cl";
+window.montreRecu = () => { const l = montreNotes(), d = l[l.length - 1]; toast("⌚ Montre : " + (d ? montreLib(d.n) : "note") + " → carnet", 4000); dessinerSiAccueil(); if (ECRAN.nom === "amazfit") vueAmazfit(); };
+function htmlMontreRecus() { const l = montreNotes().slice(-20).reverse(); if (!l.length) return '<h2>⌚ Reçu de la montre</h2><p class="gris">Rien reçu pour l\'instant. Sur la montre, ouvre « Noter » et touche 💧 ou un favori.</p>';
+  return '<h2>⌚ Reçu de la montre (20 derniers)</h2><table><thead><tr><th>Touché sur la montre</th><th>Note</th><th class="n">Délai</th></tr></thead><tbody>' + l.map(x => { const t = Number(x.n.t) || 0;
+    return '<tr><td>' + (t ? esc(N.jourCourt(t)) + '<br><span class="gris">' + N.heureS(t) + '</span>' : "–") + '</td><td>' + esc(montreLib(x.n)) + '</td><td class="n">' + (t ? Math.max(0, Math.round((x.recu - t) / 1000)) + " s" : "–") + '</td></tr>'; }).join("") + '</tbody></table><p class="aide">Chaque note va directement dans ton carnet (eau du jour, repas), marquée « ⌚ Montre ». Une note faite sans le téléphone arrive au prochain contact : le délai le montre.</p>'; }
 async function amazfitCopier() { const ok = await Pont.copier(N.amazfitTxt(BASE, 14)); toast(ok ? "📋 Copié : colle-le dans la conversation avec Claude." : "Copie impossible."); }
 let SOM = null;
 function hNow() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
