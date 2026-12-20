@@ -36,4 +36,6 @@ dependencies {
     implementation "androidx.core:core:1.13.1"
     // 📷 essai 96 : lecture du texte des étiquettes, modèle inclus (marche sans internet)
     implementation "com.google.mlkit:text-recognition:16.0.1"
+    // ML Kit apporte d'anciens morceaux de Kotlin (jdk7/jdk8 1.6) qui doublent ceux de kotlin-stdlib 1.8 : on les aligne
+    implementation platform("org.jetbrains.kotlin:kotlin-bom:1.8.22")
 }
