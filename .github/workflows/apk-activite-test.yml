@@ -65,6 +65,8 @@ jobs:
         run: node activite/tests/test-zone-cardio.js && node activite/tests/test-allures.js
       - name: Tester ⌚ Amazfit par Santé Connect et le matin comparé (essai 94)
         run: node activite/tests/test-amazfit.js
+      - name: Tester le score point par point de la montre (essai 100)
+        run: node activite/tests/test-score-points.js
       - name: Tester la lecture des étiquettes 📷 (essai 96)
         run: node activite/tests/test-etiquette.js
       - uses: gradle/actions/setup-gradle@v4

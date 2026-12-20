@@ -662,7 +662,7 @@ function vueAmazfit() { titre("⌚ Amazfit", "lu dans Santé Connect — gardé 
 /* 📡 essai 95 : ce que la mini-appli « Lien essai » de la montre a envoyé (par Zepp, à l'intérieur du téléphone) */
 /* ⌚ notes reçues de la montre (une ligne par note ; essai 97 : {notes:[…]} ; essai 95 : {quoi, cl, t}) */
 function montreNotes() { const r = []; Pont.montreRecus().forEach(x => { const n = x.note || {}; (Array.isArray(n.notes) ? n.notes : [n]).forEach(y => r.push({ recu: x.recu, n: y })); }); return r; }
-const montreLib = (n) => n.type === "boisson" ? (n.k === "gourde" ? "🥤 Gourde " : "💧 Eau ") + (n.ml || 0) / 10 + " cl (séance)" : n.type === "fav" ? (n.lib || n.nom || "favori") + (n.q && n.q !== 1 && !n.lib ? " × " + n.q : "") : "💧 Eau " + (n.ml ? n.ml / 10 : n.cl || "?") + " cl";
+const montreLib = (n) => n.type === "pt" ? "🎾 Point " + (n.qui ? "adversaire" : "moi") + (n.c ? " (" + ({ gagnant: "coup gagnant", faute: "faute directe", ace: "ace", df: "double faute" }[n.c] || n.c) + ")" : "") : n.type === "ptx" ? "🎾 Point annulé" : n.type === "match" ? "🎾 Début du match" : n.type === "ravito" ? (n.k === "raisins" ? "🍇 " : "🥜 ") + (n.n || "") + " " + (n.k === "raisins" ? "raisins" : "cacahuètes") : n.type === "boisson" ? (n.k === "gourde" ? "🥤 Gourde " : "💧 Eau ") + (n.ml || 0) / 10 + " cl (séance)" : n.type === "fav" ? (n.lib || n.nom || "favori") + (n.q && n.q !== 1 && !n.lib ? " × " + n.q : "") : "💧 Eau " + (n.ml ? n.ml / 10 : n.cl || "?") + " cl";
 window.montreRecu = () => { const l = montreNotes(), d = l[l.length - 1]; toast("⌚ Montre : " + (d ? montreLib(d.n) : "note") + " → carnet", 4000); dessinerSiAccueil(); if (ECRAN.nom === "amazfit") vueAmazfit(); };
 function htmlMontreRecus() { const l = montreNotes().slice(-20).reverse(); if (!l.length) return '<h2>⌚ Reçu de la montre</h2><p class="gris">Rien reçu pour l\'instant. Sur la montre, ouvre « Noter » et touche 💧 ou un favori.</p>';
   return '<h2>⌚ Reçu de la montre (20 derniers)</h2><table><thead><tr><th>Touché sur la montre</th><th>Note</th><th class="n">Délai</th></tr></thead><tbody>' + l.map(x => { const t = Number(x.n.t) || 0;
@@ -1180,7 +1180,16 @@ function vueNotes() { titre("📝 À regarder plus tard", "notes dictées à la 
   h += L.length ? '<table><thead><tr><th>Quand</th><th>Note</th><th></th></tr></thead><tbody>' + L.map(n => '<tr' + (n.fait ? ' style="opacity:.55"' : "") + '><td style="white-space:nowrap">' + new Date(n.ts).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) + "<br>" + new Date(n.ts).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) + (n.src === "voix" ? " 🎙️" : "") + '</td><td>' + esc(n.t) + '</td><td style="white-space:nowrap"><button class="sec petit" data-do="noteFait" data-t="' + n.ts + '">' + (n.fait ? "↩" : "✅") + '</button> <button class="sec petit" data-do="noteSuppr" data-t="' + n.ts + '">🗑</button></td></tr>').join("") + '</tbody></table>' : '<p class="gris">Pas encore de note ici.</p>';
   $("#vue").innerHTML = h + '<div class="ligne"><button class="sec" data-do="retour">← Retour</button></div>'; }
 function manetteEvtsRanger() { notesVocalesRanger(); if (S.man && S.man.l) manPilesNoter(S.man.l); if (!(window.AndroidApp && AndroidApp.manetteEvts)) return; let l = []; try { l = JSON.parse(AndroidApp.manetteEvts() || "[]"); } catch (e) {} if (!l.length) return;
-  l.forEach(e => e.k === "phase" ? N.evtAjouter(BASE, { ts: e.ts, k: "phase", p: e.p }) : N.evtAjouter(BASE, { ts: e.ts, k: N.RAVITO[e.k] ? e.k : "eau", q: e.q, n: 0, s: e.s, sl: e.sl })); sauver(); if (typeof majRavito === "function") majRavito(true); }
+  l.forEach(e => e.k === "phase" ? N.evtAjouter(BASE, { ts: e.ts, k: "phase", p: e.p })
+    : e.k === "pt" ? N.evtAjouter(BASE, { ts: e.ts, k: "pt", qui: e.qui ? 1 : 0, c: e.c || null, src: "montre" })   // ⌚ essai 100 : score point par point
+    : e.k === "ptx" ? N.evtAjouter(BASE, { ts: e.ts, k: "ptx", src: "montre" })
+    : e.k === "match" ? N.evtAjouter(BASE, { ts: e.ts, k: "match", moi: "Moi", adv: e.adv || "Adversaire", src: "montre" })
+    : N.evtAjouter(BASE, { ts: e.ts, k: N.RAVITO[e.k] ? e.k : "eau", q: e.q, n: e.n || 0, s: e.s, sl: e.sl })); sauver(); if (typeof majRavito === "function") majRavito(true); montreScorePousser(); }
+/* ⌚ essai 100 : score de la séance pour la montre (fichier lu par la boîte aux lettres, GET /etat) ; écrit seulement s'il change */
+let montreScoreDernier = "";
+function montreScorePousser() { try { if (!S.enr) return; const st = N.scoreEtat(N.evtsSeance(BASE, seanceDebut(), null));
+    const o = st ? { match: true, moi: st.moi, adv: st.adv, sets: st.sets.map(x => [x.a, x.b, x.stb ? 1 : 0]), cur: st.cur, pts: st.pts, stb: st.stb ? 1 : 0 } : { match: false }, t = JSON.stringify(o);
+    if (t !== montreScoreDernier) { montreScoreDernier = t; Pont.ecrire("montre-score.json", t); } } catch (e) {} }
 function htmlMaterielAccueil() { const l = N.matLire(BASE); if (!l.length) return '<div class="ligne"><button class="sec" data-do="materiel">🧰 Suivi du matériel (cordage, balles, baskets…)</button></div>';
   const L = N.lignesHistorique(BASE), al = l.map(e => ({ e, c: N.matCompteur(BASE, e, L) })).filter(x => N.matDepasse(x.e, x.c));
   return al.map(x => '<div class="boiteInfo" data-do="materiel" style="border-color:#c62828;background:#fdecea">⚠️ <b>' + esc(x.e.icone + " " + x.e.nom) + '</b> : ' + esc(N.matUsageTxt(x.e, x.c)) + '</div>').join("") + '<div class="ligne"><button class="sec" data-do="materiel">🧰 Matériel (' + l.length + ')</button></div>'; }
@@ -1529,7 +1538,7 @@ function h10Arreter() { fermerFenetre(); if (!Pont.h10Arreter()) toast("Une séa
 
 /* une fois par seconde */
 let manPousse = false;
-function tic() { if (V3D.on && !V3D.virt && (!S.enr || ECRAN.nom !== "seance")) v3dFermer(); if (!manPousse && BASE) { manPousse = true; manPousser(); vttPousser(); } lireEtat(); majH10(); manetteEvtsRanger();
+function tic() { if (V3D.on && !V3D.virt && (!S.enr || ECRAN.nom !== "seance")) v3dFermer(); if (!manPousse && BASE) { manPousse = true; manPousser(); vttPousser(); } lireEtat(); majH10(); manetteEvtsRanger(); montreScorePousser();
   if (S.enr && !seanceVue && !(VFCT && S.enr.act === "vfc")) { seanceVue = true; if (ECRAN.nom !== "seance" && ECRAN.nom !== "essai") aller("seance"); }
   if (!S.enr && seanceVue && !arretEnCours && Date.now() - demarrageT > 6000) { seanceVue = false; const n = importerEnregistrements(); if (ECRAN.nom === "seance") { if (demarrageT && !n) info("⚠️ L'enregistrement n'a pas démarré", "<p>Le service n'a pas pu se lancer. Vérifie l'autorisation Bluetooth, puis réessaie.</p>"); aller(n ? "historique" : "activites"); } demarrageT = 0; }
   if (ECRAN.nom === "vfctest") majVfcTest(); else if (ECRAN.nom === "seance") majSeance(); else if (ECRAN.nom === "essai") majEssai(); else if (ECRAN.nom === "sas") majSas(); else if (ECRAN.nom === "activites") majDemarrer();
@@ -1659,6 +1668,7 @@ function htmlRavitoBoutons() { const d = seanceDebut(), ev = N.evtsSeance(BASE, 
   if (!st && !(S.enr && S.enr.act === "ht")) h += '<div class="ligne"><button class="sec" data-do="matchDebut">🎾 Noter le score d\'un match</button></div>';
   else if (st) { const cols = st.sets.concat(st.cur[0] || st.cur[1] || !st.sets.length ? [{ a: st.cur[0], b: st.cur[1], stb: st.stb, cours: true }] : []), td = (v, x) => '<td class="n" style="font-size:22px;font-weight:900' + (x.cours ? ";background:#fff6d6" : "") + '">' + v + '</td>';
     h += '<h2>🎾 Score</h2><table><thead><tr><th></th>' + cols.map((x, i) => '<th class="n">' + (x.stb ? "Super TB" : "Set " + (i + 1)) + '</th>').join("") + '</tr></thead><tbody><tr><td><b>' + esc(st.moi) + '</b></td>' + cols.map(x => td(x.a, x)).join("") + '</tr><tr><td><b>' + esc(st.adv) + '</b></td>' + cols.map(x => td(x.b, x)).join("") + '</tr></tbody></table>' +
+      (N.ptsTxt(st) ? '<p style="font-size:26px;font-weight:900;text-align:center;margin:4px 0">' + esc(N.ptsTxt(st)) + '</p>' : "") + (N.scoreStatsTxt(st) ? '<p class="gris" style="font-size:13px;margin:2px 0">⌚ ' + esc(N.scoreStatsTxt(st)) + '</p>' : "") +
       '<div class="ligne"><button class="main" data-do="jeu" data-q="0" style="min-height:64px;font-size:19px">+1 ' + esc(st.moi) + '</button><button class="main" data-do="jeu" data-q="1" style="min-height:64px;font-size:19px;background:#5a6470">+1 ' + esc(st.adv) + '</button></div>' +
       '<div class="ligne"><button class="sec petit" data-do="jeuAnnuler">↩ Annuler</button><button class="sec petit" data-do="setSuivant">Set suivant</button><button class="sec petit" data-do="stb" aria-pressed="' + st.stb + '">Super tie-break</button></div>'; }
   return h; }

@@ -1036,15 +1036,30 @@ function ravitoConseil(o) { const sec = Math.max(0, o.sec || 0), h = sec / 3600,
 /* Après la séance : (prévu − bu) × 1,5, à boire dans les 1 h 30 */
 function rehydratation(sec, mlBu, mlH) { const manque = (mlH || 700) * sec / 3600 - (mlBu || 0); return manque > 0 ? Math.round(manque * 1.5 / 50) * 50 : 0; }
 /* 🎾 Score : jeux par set ; set gagné à 6 avec 2 d'écart ou à 7 ; super tie-break : 10 points avec 2 d'écart */
-function scoreEtat(evts) { const m = evts.filter(e => e.k === "match").pop(); if (!m) return null; const st = { moi: m.moi || "Moi", adv: m.adv || "Adversaire", moiCl: m.moiCl || "", advCl: m.advCl || "", m, sets: [], cur: [0, 0], stb: false, debut: m.ts, jeux: [] };
+function scoreEtat(evts) { const m = evts.filter(e => e.k === "match").pop(); if (!m) return null; const st = { moi: m.moi || "Moi", adv: m.adv || "Adversaire", moiCl: m.moiCl || "", advCl: m.advCl || "", m, sets: [], cur: [0, 0], stb: false, debut: m.ts, jeux: [],
+    pts: [0, 0], stats: { pts: [0, 0], gagnant: [0, 0], faute: [0, 0], ace: [0, 0], df: [0, 0] } };
   const clore = () => { st.sets.push({ a: st.cur[0], b: st.cur[1], stb: st.stb }); st.cur = [0, 0]; st.stb = false; };
-  evts.forEach(e => { if (e.ts < m.ts) return;
-    if (e.k === "jeu") { st.cur[e.qui ? 1 : 0]++; const [a, b] = st.cur, fini = st.stb ? (a >= 10 || b >= 10) && Math.abs(a - b) >= 2 : ((a >= 6 || b >= 6) && Math.abs(a - b) >= 2) || a === 7 || b === 7;
-      st.jeux.push({ ts: e.ts, qui: e.qui ? 1 : 0, set: st.sets.length + 1, a, b, stb: st.stb }); if (fini) clore(); }
-    else if (e.k === "set") { if (st.cur[0] || st.cur[1]) clore(); }
+  const jeu = (q, ts) => { st.pts = [0, 0]; st.cur[q]++; const [a, b] = st.cur, fini = st.stb ? (a >= 10 || b >= 10) && Math.abs(a - b) >= 2 : ((a >= 6 || b >= 6) && Math.abs(a - b) >= 2) || a === 7 || b === 7;
+    st.jeux.push({ ts, qui: q, set: st.sets.length + 1, a, b, stb: st.stb }); if (fini) clore(); };
+  /* ⌚ essai 100 : points notés un par un (montre) ; « ptx » annule le dernier point */
+  const L = []; evts.forEach(e => { if (e.ts < m.ts || e === m) return; if (e.k === "ptx") { for (let i = L.length - 1; i >= 0; i--) if (L[i].k === "pt") { L.splice(i, 1); break; } return; } L.push(e); });
+  L.forEach(e => {
+    if (e.k === "jeu") jeu(e.qui ? 1 : 0, e.ts);
+    else if (e.k === "pt") { const q = e.qui ? 1 : 0, S = st.stats; S.pts[q]++;
+      if (e.c === "gagnant") S.gagnant[q]++; else if (e.c === "ace") S.ace[q]++; else if (e.c === "faute") S.faute[1 - q]++; else if (e.c === "df") S.df[1 - q]++;   // faute directe et double faute : comptées au perdant du point
+      if (st.stb) { jeu(q, e.ts); return; }   // super tie-break : chaque point compte comme un « jeu » (jusqu'à 10)
+      st.pts[q]++; const [a, b] = st.pts, tb = st.cur[0] === 6 && st.cur[1] === 6;
+      if (tb ? (a >= 7 || b >= 7) && Math.abs(a - b) >= 2 : (a >= 4 || b >= 4) && Math.abs(a - b) >= 2) jeu(q, e.ts); }
+    else if (e.k === "set") { if (st.cur[0] || st.cur[1]) clore(); st.pts = [0, 0]; }
     else if (e.k === "stb") st.stb = !st.stb; });
   return st; }
-function scoreTxt(st) { if (!st) return ""; const t = st.sets.map(x => x.stb ? "[" + x.a + "-" + x.b + "]" : x.a + "-" + x.b); if (st.cur[0] || st.cur[1]) t.push((st.stb ? "[" : "") + st.cur[0] + "-" + st.cur[1] + (st.stb ? "]" : "") + " en cours"); return t.join(" "); }
+/* points du jeu en cours : « 15-30 », « 40-40 », « AV moi » ; chiffres au tie-break ; rien au super tie-break (déjà dans le score) */
+function ptsTxt(st) { if (!st || st.stb) return ""; const [a, b] = st.pts; if (!a && !b) return ""; if (st.cur[0] === 6 && st.cur[1] === 6) return a + "-" + b;
+  if (a >= 3 && b >= 3) return a === b ? "40-40" : a > b ? "AV moi" : "AV adv"; const P = ["0", "15", "30", "40"]; return P[a] + "-" + P[b]; }
+function scoreStatsTxt(st) { if (!st) return ""; const S = st.stats; if (!S.pts[0] && !S.pts[1]) return "";
+  const l = (i) => S.pts[i] + " pts · " + S.gagnant[i] + " coup" + (S.gagnant[i] > 1 ? "s" : "") + " gagnant" + (S.gagnant[i] > 1 ? "s" : "") + " · " + S.faute[i] + " faute" + (S.faute[i] > 1 ? "s" : "") + " directe" + (S.faute[i] > 1 ? "s" : "") + " · " + S.ace[i] + " ace" + (S.ace[i] > 1 ? "s" : "") + " · " + S.df[i] + " double" + (S.df[i] > 1 ? "s" : "") + " faute" + (S.df[i] > 1 ? "s" : "");
+  return st.moi + " : " + l(0) + " | " + st.adv + " : " + l(1); }
+function scoreTxt(st) { if (!st) return ""; const t = st.sets.map(x => x.stb ? "[" + x.a + "-" + x.b + "]" : x.a + "-" + x.b), p = ptsTxt(st); if (st.cur[0] || st.cur[1] || p) t.push((st.stb ? "[" : "") + st.cur[0] + "-" + st.cur[1] + (st.stb ? "]" : "") + " en cours" + (p ? " (" + p + ")" : "")); return t.join(" "); }
 function scoreA(st, ts) { if (!st) return ""; let txt = ""; st.jeux.forEach(j => { if (j.ts <= ts) txt = "set " + j.set + " : " + j.a + "-" + j.b + (j.stb ? " (super tie-break)" : ""); }); return txt; }
 function ravitoLigne(evts) { const o = ravitoTotaux(evts), st = scoreEtat(evts), t = [], nv = evts.filter(e => e.k === "vnote").length;
   if (nv) { const na = evts.filter(e => e.k === "vnote" && estAnomalie(e.t)).length; t.push("🎙️ " + nv + " note" + (nv > 1 ? "s" : "") + (na ? " (dont " + na + " anomalie" + (na > 1 ? "s" : "") + ")" : "")); }
@@ -1087,7 +1102,7 @@ function ravitoDetail(T, evts, R, mlH) { phasesDetail(T, evts, R); evts = evts.f
   notesDictees(T, evts, h);
   if (evts.every(e => e.k === "vnote")) return;
   T.push("", "Ravitaillement et score :");
-  if (st) { const e = ecartCl(st.moiCl, st.advCl); T.push("Match : " + st.moi + (st.moiCl ? " (" + st.moiCl + ")" : "") + " contre " + st.adv + (advTxt(st.m) ? " (" + advTxt(st.m) + ")" : "") + " · score " + scoreTxt(st) + (e ? " · écart : " + Math.abs(e) + " échelon" + (Math.abs(e) > 1 ? "s" : "") + (e > 0 ? " au-dessus de moi" : " en dessous de moi") : e === 0 ? " · même classement" : "")); if (st.m.advNote) T.push("Note sur l'adversaire : " + st.m.advNote); }
+  if (st) { const e = ecartCl(st.moiCl, st.advCl); T.push("Match : " + st.moi + (st.moiCl ? " (" + st.moiCl + ")" : "") + " contre " + st.adv + (advTxt(st.m) ? " (" + advTxt(st.m) + ")" : "") + " · score " + scoreTxt(st) + (e ? " · écart : " + Math.abs(e) + " échelon" + (Math.abs(e) > 1 ? "s" : "") + (e > 0 ? " au-dessus de moi" : " en dessous de moi") : e === 0 ? " · même classement" : "")); if (st.m.advNote) T.push("Note sur l'adversaire : " + st.m.advNote); const sx = scoreStatsTxt(st); if (sx) T.push("Stats (⌚ montre) : " + sx); }
   if (o.eau || o.sucre) { const p = Object.keys(o.par).map(k => RAVITO[k].nom.toLowerCase() + " " + (RAVITO[k].unite === "ml" ? (o.par[k].q / 10) + " cl" : (o.par[k].n ? o.par[k].n + " (" + Math.round(o.par[k].q) + " g)" : Math.round(o.par[k].q) + " g"))).join(", ");
     T.push("Pris pendant la séance : " + p + " → eau " + (o.eau / 1000).toFixed(2).replace(".", ",") + " L, sucre " + o.sucre + " g, sel " + String(o.sel).replace(".", ",") + " g, " + o.kcal + " kcal");
     if (R && R.debut) { const sec = ((R.l || []).length ? R.l[R.l.length - 1][0] : 0); if (sec > 0) T.push("Eau par heure : " + Math.round(o.eau / (sec / 3600)) + " ml/h (objectif " + (mlH || 700) + ")"); } }
@@ -1846,7 +1861,7 @@ function amazfitTxt(base, nbj) { const L = amazfitJours(base).slice(0, nbj || 14
   L.forEach(j => t.push(j2(j.date) + " | " + (j.vfc != null ? j.vfc + " ms (" + j.vfcMin + "-" + j.vfcMax + ", " + j.vfcN + ")" : "–") + " | " + (j.fcMin != null ? j.fcMin + " / " + j.fcMoy : "–") + " | " + (j.fcRepos != null ? j.fcRepos : "–") + " | " + (j.spo2 != null ? String(j.spo2).replace(".", ",") + " % (" + String(j.spo2Min).replace(".", ",") + ")" : "–") + " | " + (j.resp != null ? String(j.resp).replace(".", ",") + " /min" : "–") + " | " + (j.pas != null ? nb(j.pas) : "–")));
   return t.join("\n"); }
 
-const N = { scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,

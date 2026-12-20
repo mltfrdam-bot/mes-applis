@@ -671,7 +671,12 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         try {
             if (s == null || e == null) return "{\"seance\":false}";
             org.json.JSONObject c = s.cfgManettes();
-            return new org.json.JSONObject().put("seance", true).put("act", e.activite()).put("debut", e.debut).put("gourde", c.optString("gourde", "eau")).toString();
+            org.json.JSONObject o = new org.json.JSONObject().put("seance", true).put("act", e.activite()).put("debut", e.debut).put("gourde", c.optString("gourde", "eau"));
+            try {   // ⌚ essai 100 : score tenu par la page (fichier « montre-score.json »)
+                java.io.File f = new java.io.File(new java.io.File(s.getFilesDir(), "donnees"), "montre-score.json");
+                if (f.exists() && f.lastModified() >= e.debut) o.put("score", new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8)));
+            } catch (Exception ignored) {}
+            return o.toString();
         } catch (Exception x) { return "{\"seance\":false}"; }
     }
 
@@ -691,6 +696,27 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             l.put(new org.json.JSONObject().put("ts", ts).put("k", type).put("q", ml).put("s", su).put("sl", sl));
             r.edit().putString("manetteEvts", l.toString()).apply();
             return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /* ⌚ essai 100 : un événement de la montre (point, annulation, début de match) ajouté à la séance en cours (rangé par la page) */
+    static boolean evtMontre(org.json.JSONObject ev) {
+        ServiceSeance s = actif; if (s == null || s.enr == null) return false;
+        try {
+            android.content.SharedPreferences r = s.getSharedPreferences("reglages", MODE_PRIVATE);
+            org.json.JSONArray l = new org.json.JSONArray(r.getString("manetteEvts", "[]"));
+            l.put(ev); r.edit().putString("manetteEvts", l.toString()).apply();
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    /* ⌚ essai 100 : raisins / cacahuètes notés sur la montre pendant la séance (q en grammes, n en pièces) */
+    static boolean grignoterMontre(String k, double q, int n, long ts) {
+        ServiceSeance s = actif; if (s == null || s.enr == null || q <= 0) return false;
+        try {
+            org.json.JSONObject o = new org.json.JSONObject().put("ts", ts).put("g", q).put("n", n).put("type", k).put("note", "Pendant la séance (⌚ montre)");
+            if (!RappelEau.noter(s, o.toString())) return false;
+            return evtMontre(new org.json.JSONObject().put("ts", ts).put("k", k).put("q", q).put("n", n));
         } catch (Exception e) { return false; }
     }
 

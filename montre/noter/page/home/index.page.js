@@ -5,6 +5,7 @@ import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { LocalStorage } from '@zos/storage'
+import * as affichage from '@zos/display'
 
 // Mémoire de la montre (droit device:os.local_storage) avec un miroir en mémoire vive : rien ne plante si elle manque
 let ls = null
@@ -23,6 +24,29 @@ let vue = [], statut = null, eauTxt = null, titreSport = null, totalSport = null
 let page = 0, envoiEnCours = false, minuteur = null, horloge = null, mode = 'normal', seance = null
 const favBtn = []
 const GORGEE = 50   // 5 cl par appui pendant le sport
+let pageSport = 0, score = null, commentaire = [], commentaireT = null
+const PAGES = ['Boire', 'Grignoter', 'Score']
+/* l'appli revient toute seule au lever du poignet pendant une séance (sinon, cadran normal) */
+function retourAuPoignet(oui) { try { if (affichage.setWakeUpRelaunch) affichage.setWakeUpRelaunch({ relaunch: !!oui }) } catch (e) {} }
+
+/* ---------- score point par point (mêmes règles que le Journal) ---------- */
+function scoreVide() { return { sets: [], cur: [0, 0], pts: [0, 0], stb: 0 } }
+function scorePoint(sc, q) {
+  const fin = (a, b) => sc.stb ? (a >= 10 || b >= 10) && Math.abs(a - b) >= 2 : ((a >= 6 || b >= 6) && Math.abs(a - b) >= 2) || a === 7 || b === 7
+  const jeu = () => { sc.pts = [0, 0]; sc.cur[q]++; if (fin(sc.cur[0], sc.cur[1])) { sc.sets.push([sc.cur[0], sc.cur[1], sc.stb]); sc.cur = [0, 0]; sc.stb = 0 } }
+  if (sc.stb) { jeu(); return }
+  sc.pts[q]++
+  const a = sc.pts[0], b = sc.pts[1], tb = sc.cur[0] === 6 && sc.cur[1] === 6
+  if (tb ? (a >= 7 || b >= 7) && Math.abs(a - b) >= 2 : (a >= 4 || b >= 4) && Math.abs(a - b) >= 2) jeu()
+}
+function ptsTexte(sc) {
+  if (sc.stb) return 'Super TB ' + sc.cur[0] + '-' + sc.cur[1]
+  const a = sc.pts[0], b = sc.pts[1]
+  if (sc.cur[0] === 6 && sc.cur[1] === 6) return 'TB ' + a + '-' + b
+  if (a >= 3 && b >= 3) return a === b ? '40-40' : a > b ? 'AV moi' : 'AV adv'
+  const P = ['0', '15', '30', '40']; return P[a] + '-' + P[b]
+}
+function setsTexte(sc) { const t = sc.sets.map((x) => x[0] + '-' + x[1]); t.push(sc.cur[0] + '-' + sc.cur[1]); return t.join('  ') }
 
 Page(
   BasePage({
@@ -31,6 +55,8 @@ Page(
         envoiEnCours = false
         seance = lire('seance', null)
         if (seance && Date.now() - (seance.vu || 0) > 4 * 3600e3) seance = null   // séance trop ancienne : oubliée
+        const sg = lire('score', null); score = seance && sg && sg.debut === seance.debut ? sg.sc : null
+        if (!seance) retourAuPoignet(false)
         this.dessiner(seance ? 'sport' : 'normal')
         this.envoyer()
         this.chargerEtat()
@@ -41,7 +67,7 @@ Page(
     },
     onDestroy() { if (horloge) { clearInterval(horloge); horloge = null } if (minuteur) { clearTimeout(minuteur); minuteur = null } },
     w(type, o) { const x = createWidget(type, o); vue.push(x); return x },
-    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; if (horloge) { clearInterval(horloge); horloge = null } },
+    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; if (horloge) { clearInterval(horloge); horloge = null } },
     dessiner(m) {
       this.vider(); mode = m
       if (m === 'sport') this.dessinerSport(); else this.dessinerNormal()
@@ -81,24 +107,77 @@ Page(
     favori(i) { const f = this.favs()[page * 4 + i]; if (!f) { this.chargerFavoris(); return } this.noter({ type: 'fav', fid: f.id, nom: f.nom, q: f.q, lib: f.lib }, f.lib || f.nom) },
     majEau() { if (mode !== 'normal' || !eauTxt) return; const j = lire('eauJour', {}); const ml = j.jour === jourDe(Date.now()) ? j.ml : 0; eauTxt.setProperty(prop.TEXT, 'Eau notee ici : ' + ml / 10 + ' cl') },
 
-    /* ---------- écran sport : 2 gros boutons, temps de séance, total bu ---------- */
+    /* ---------- écran sport : 3 pages (Boire, Grignoter, Score), temps de séance ---------- */
     dessinerSport() {
-      const g = NOM_GOURDE[(seance && seance.gourde) || 'eau'] || 'Gourde'
-      titreSport = this.w(widget.TEXT, { x: px(70), y: px(30), w: px(340), h: px(50), text: '', text_size: px(32), color: 0xffb74d, align_h: align.CENTER_H, align_v: align.CENTER_V })
-      this.w(widget.BUTTON, { x: px(40), y: px(95), w: px(196), h: px(200), radius: px(30), normal_color: 0x1565c0, press_color: 0x0d47a1, text: 'Eau\n+5 cl', text_size: px(44), click_func: () => this.boire('eau') })
-      this.w(widget.BUTTON, { x: px(244), y: px(95), w: px(196), h: px(200), radius: px(30), normal_color: 0xb45f00, press_color: 0x8a4800, text: g + '\n+5 cl', text_size: px(40), click_func: () => this.boire('gourde') })
-      totalSport = this.w(widget.TEXT, { x: px(60), y: px(305), w: px(360), h: px(50), text: '', text_size: px(32), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V })
-      statut = this.w(widget.TEXT, { x: px(80), y: px(355), w: px(320), h: px(40), text: '', text_size: px(24), color: 0xcccccc, align_h: align.CENTER_H, align_v: align.CENTER_V })
-      this.w(widget.BUTTON, { x: px(140), y: px(400), w: px(200), h: px(52), radius: px(26), normal_color: 0x424242, press_color: 0x616161, text: 'Repas / eau', text_size: px(26), click_func: () => this.dessiner('normal') })
+      retourAuPoignet(true)
+      titreSport = this.w(widget.TEXT, { x: px(70), y: px(24), w: px(340), h: px(44), text: '', text_size: px(28), color: 0xffb74d, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      if (pageSport === 0) this.pageBoire(); else if (pageSport === 1) this.pageGrignoter(); else this.pageScore()
+      statut = this.w(widget.TEXT, { x: px(150), y: px(396), w: px(180), h: px(48), text: '', text_size: px(22), color: 0xcccccc, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP })
+      this.w(widget.BUTTON, { x: px(66), y: px(392), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '<', text_size: px(34), click_func: () => { pageSport = (pageSport + 2) % 3; this.dessiner('sport') } })
+      this.w(widget.BUTTON, { x: px(334), y: px(392), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '>', text_size: px(34), click_func: () => { pageSport = (pageSport + 1) % 3; this.dessiner('sport') } })
       this.majSport()
       horloge = setInterval(() => this.majSport(), 15000)
-      this.afficherAttente()
+      this.dire(PAGES[pageSport], 1500)
+    },
+    pageBoire() {
+      const g = NOM_GOURDE[(seance && seance.gourde) || 'eau'] || 'Gourde'
+      this.w(widget.BUTTON, { x: px(40), y: px(80), w: px(196), h: px(200), radius: px(30), normal_color: 0x1565c0, press_color: 0x0d47a1, text: 'Eau\n+5 cl', text_size: px(44), click_func: () => this.boire('eau') })
+      this.w(widget.BUTTON, { x: px(244), y: px(80), w: px(196), h: px(200), radius: px(30), normal_color: 0xb45f00, press_color: 0x8a4800, text: g + '\n+5 cl', text_size: px(40), click_func: () => this.boire('gourde') })
+      totalSport = this.w(widget.TEXT, { x: px(60), y: px(288), w: px(360), h: px(44), text: '', text_size: px(30), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      this.w(widget.BUTTON, { x: px(140), y: px(336), w: px(200), h: px(50), radius: px(25), normal_color: 0x424242, press_color: 0x616161, text: 'Repas / eau', text_size: px(26), click_func: () => { retourAuPoignet(false); this.dessiner('normal') } })
+    },
+    pageGrignoter() {
+      const b = (x, y, t, k, q, n) => this.w(widget.BUTTON, { x: px(x), y: px(y), w: px(196), h: px(140), radius: px(26), normal_color: k === 'raisins' ? 0x6a1b9a : 0x8d6e63, press_color: 0x333333, text: t, text_size: px(40), click_func: () => this.noter({ type: 'ravito', k, q, n }, t.replace('\n', ' ')) })
+      b(40, 84, 'Raisins\n+5', 'raisins', 2.5, 5)
+      b(244, 84, 'Raisins\n+10', 'raisins', 5, 10)
+      b(142, 234, 'Cacahuetes\n+3', 'cacahuetes', 2.1, 3)
+    },
+    pageScore() {
+      if (!score) {
+        this.w(widget.TEXT, { x: px(60), y: px(90), w: px(360), h: px(150), text: 'Pas de match en cours.\nCommence-le sur le telephone (noms) ou ici.', text_size: px(28), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP })
+        this.w(widget.BUTTON, { x: px(110), y: px(260), w: px(260), h: px(90), radius: px(30), normal_color: 0x2e7d32, press_color: 0x1b5e20, text: 'Commencer', text_size: px(36), click_func: () => { score = scoreVide(); ecrire('score', { debut: seance && seance.debut, sc: score }); this.noter({ type: 'match' }, 'Match'); this.dessiner('sport') } })
+        return
+      }
+      this.w(widget.TEXT, { x: px(60), y: px(70), w: px(360), h: px(44), text: setsTexte(score), text_size: px(34), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      this.w(widget.TEXT, { x: px(60), y: px(116), w: px(360), h: px(76), text: ptsTexte(score), text_size: px(64), color: 0xffd54f, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      this.w(widget.BUTTON, { x: px(40), y: px(200), w: px(196), h: px(130), radius: px(26), normal_color: 0x2e7d32, press_color: 0x1b5e20, text: 'Point\nmoi', text_size: px(40), click_func: () => this.point(0) })
+      this.w(widget.BUTTON, { x: px(244), y: px(200), w: px(196), h: px(130), radius: px(26), normal_color: 0xc62828, press_color: 0x8e0000, text: 'Point\nadv', text_size: px(40), click_func: () => this.point(1) })
+      this.w(widget.BUTTON, { x: px(160), y: px(338), w: px(160), h: px(48), radius: px(24), normal_color: 0x424242, press_color: 0x616161, text: 'Annuler', text_size: px(26), click_func: () => this.annulerPoint() })
+    },
+    point(q) {
+      const avant = JSON.stringify(score); scorePoint(score, q)
+      const hist = lire('scoreHist', []).slice(-30); hist.push(avant); ecrire('scoreHist', hist)
+      ecrire('score', { debut: seance && seance.debut, sc: score })
+      this.dessiner('sport')
+      this.demanderComment(q)
+    },
+    /* juste après le point : comment ? (3 s pour choisir, sinon le point part sans détail) */
+    demanderComment(q) {
+      const t = Date.now(), note = { type: 'pt', qui: q, c: '' }
+      const fermer = (c) => {
+        if (commentaireT) { clearTimeout(commentaireT); commentaireT = null }
+        commentaire.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); commentaire = []
+        if (note.envoye) return; note.envoye = true; note.c = c || ''
+        this.noter({ type: 'pt', qui: q, c: note.c, tp: t }, (q ? 'Point adv' : 'Point moi') + (c ? ' (' + c + ')' : ''))
+      }
+      const fond = createWidget(widget.FILL_RECT, { x: 0, y: 0, w: px(480), h: px(480), color: 0x000000 }); commentaire.push(fond)
+      commentaire.push(createWidget(widget.TEXT, { x: px(60), y: px(40), w: px(360), h: px(50), text: (q ? 'Point adv' : 'Point moi') + ' : comment ?', text_size: px(30), color: 0xffd54f, align_h: align.CENTER_H, align_v: align.CENTER_V }))
+      const choix = q ? [['Gagnant adv', 'gagnant'], ['Ma faute', 'faute'], ['Ace adv', 'ace'], ['Ma double', 'df']] : [['Gagnant', 'gagnant'], ['Faute adv', 'faute'], ['Ace', 'ace'], ['Double adv', 'df']]
+      choix.forEach((c, i) => commentaire.push(createWidget(widget.BUTTON, { x: px(i % 2 === 0 ? 40 : 244), y: px(100 + Math.floor(i / 2) * 130), w: px(196), h: px(120), radius: px(24), normal_color: 0x37474f, press_color: 0x263238, text: c[0], text_size: px(32), click_func: () => fermer(c[1]) })))
+      commentaire.push(createWidget(widget.BUTTON, { x: px(140), y: px(370), w: px(200), h: px(60), radius: px(30), normal_color: 0x424242, press_color: 0x616161, text: 'Autre', text_size: px(28), click_func: () => fermer('') }))
+      commentaireT = setTimeout(() => fermer(''), 3000)
+    },
+    annulerPoint() {
+      const hist = lire('scoreHist', []).slice(); if (!hist.length) { this.dire('Rien a annuler', 1500); return }
+      try { score = JSON.parse(hist.pop()) } catch (e) { return }
+      ecrire('scoreHist', hist); ecrire('score', { debut: seance && seance.debut, sc: score })
+      this.noter({ type: 'ptx' }, 'Point annule')
+      this.dessiner('sport')
     },
     majSport() {
       if (mode !== 'sport' || !seance) return
       titreSport.setProperty(prop.TEXT, nomAct(seance.act) + ' - ' + chrono(Date.now() - seance.debut))
-      const bu = lire('sportBu', {}), ml = bu.debut === seance.debut ? bu.ml : 0
-      totalSport.setProperty(prop.TEXT, 'Bu : ' + ml / 10 + ' cl')
+      if (totalSport) { const bu = lire('sportBu', {}), ml = bu.debut === seance.debut ? bu.ml : 0; totalSport.setProperty(prop.TEXT, 'Bu : ' + ml / 10 + ' cl') }
     },
     boire(k) {
       const bu = lire('sportBu', {}), d = seance ? seance.debut : 0
@@ -119,7 +198,7 @@ Page(
       statut.setProperty(prop.TEXT, n ? n + ' en attente' : mode === 'normal' ? (F.length ? (page + 1) + '/' + Math.max(1, Math.ceil(F.length / 4)) : 'Favoris : ouvre le Journal') : '')
     },
     noter(n, lib) {
-      const t = Date.now(), note = Object.assign({ id: 'm' + t + '-' + Math.floor(Math.random() * 1000), t }, n)
+      const t = n.tp || Date.now(), note = Object.assign({ id: 'm' + Date.now() + '-' + Math.floor(Math.random() * 1000), t }, n)
       const file = lire('file', []).slice(); file.push(note); ecrire('file', file.slice(-300))
       if (n.type === 'eau') { const j = lire('eauJour', {}), auj = jourDe(t); ecrire('eauJour', { jour: auj, ml: (j.jour === auj ? j.ml : 0) + n.ml }); this.majEau() }
       this.dire('OK ' + lib, 2500)
@@ -148,10 +227,13 @@ Page(
             const nouveau = !seance || seance.debut !== r.debut
             seance = { act: r.act, debut: r.debut, gourde: r.gourde, vu: Date.now() }
             ecrire('seance', seance)
+            // score : celui du Journal fait foi, sauf si des points de la montre sont encore en route
+            const enRoute = lire('file', []).some((x) => x.type === 'pt' || x.type === 'ptx' || x.type === 'match')
+            if (!enRoute) { const s2 = r.score && r.score.match ? { sets: r.score.sets || [], cur: r.score.cur || [0, 0], pts: r.score.pts || [0, 0], stb: r.score.stb || 0 } : null; if (JSON.stringify(s2) !== JSON.stringify(score)) { score = s2; ecrire('score', { debut: r.debut, sc: score }); ecrire('scoreHist', []); if (mode === 'sport' && pageSport === 2) this.dessiner('sport') } }
             if (nouveau || mode === 'sport') this.dessiner('sport')
           } else if (r && r.seance === false) {
             const avait = !!seance
-            seance = null; ecrire('seance', null)
+            seance = null; ecrire('seance', null); score = null; retourAuPoignet(false)
             if (avait) this.dessiner('normal')
           }
         })

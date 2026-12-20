@@ -101,6 +101,17 @@ public class LienMontre {
                 long ts = n.optLong("t", System.currentTimeMillis());
                 org.json.JSONObject x = new org.json.JSONObject().put("ts", ts).put("note", "⌚ Montre");
                 String type = n.optString("type", n.optString("quoi", "eau"));
+                if (type.equals("ravito")) {   // ⌚ essai 100 : raisins, cacahuètes (seulement pendant une séance)
+                    String k = n.optString("k"); if (!k.equals("raisins") && !k.equals("cacahuetes")) continue;
+                    if (ServiceSeance.grignoterMontre(k, n.optDouble("q", 0), n.optInt("n", 0), ts)) { recus.put(id); deja.add(id); vus.put(id); continue; }
+                    x.put("type", k).put("g", n.optDouble("q", 0)).put("n", n.optInt("n", 0)); if (RappelEau.noter(app, x.toString())) { recus.put(id); deja.add(id); vus.put(id); } continue;
+                }
+                if (type.equals("pt") || type.equals("ptx") || type.equals("match")) {   // ⌚ essai 100 : score point par point ; sans séance, rien à ranger (gardé comme reçu)
+                    org.json.JSONObject ev = new org.json.JSONObject().put("ts", ts).put("k", type);
+                    if (type.equals("pt")) ev.put("qui", n.optInt("qui", 0)).put("c", n.optString("c", ""));
+                    ServiceSeance.evtMontre(ev);
+                    recus.put(id); deja.add(id); vus.put(id); continue;
+                }
                 if (type.equals("boisson")) {   // ⌚ écran sport (essai 99) : dans la séance en cours, sinon simple eau au carnet
                     int ml = n.optInt("ml", 0); if (ml <= 0) continue;
                     if (ServiceSeance.boireMontre(n.optString("k", "eau"), ml, ts)) { recus.put(id); deja.add(id); vus.put(id); continue; }
