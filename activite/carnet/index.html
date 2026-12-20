@@ -3751,7 +3751,7 @@ table.pa td.ac { color: var(--accent); }
         return o;
       });
       renderTab(name);
-      if (name === "alimentation") { setTimeout(function () { try { etqReparer(); } catch (e6) {} }, 1500); try { asFoodWatch(); } catch (e) {} if (window.__apkPublier) setTimeout(window.__apkPublier, 400); }
+      if (name === "alimentation") { setTimeout(function () { try { etqReparer().then(seedShakers); } catch (e6) {} }, 1500); try { asFoodWatch(); } catch (e) {} if (window.__apkPublier) setTimeout(window.__apkPublier, 400); }
       try { asTick(); } catch (e) {}
     }, function () {
       state[name] = [];
@@ -6179,6 +6179,39 @@ table.pa td.ac { color: var(--accent); }
   }
   setupCiqual();
 
+  /* ---------- 🥤 20/12 : ses deux shakers (soja, whey, banane, fraises ; avec ou sans huile d'olive), ajoutés une fois ---------- */
+  var SHAKER_EN_COURS = false;
+  async function seedShakers() {
+    if (SHAKER_EN_COURS || !db || !favs || !recettes || !state.alimentation) return;
+    var R = [{ id: "claude-shaker", nom: "Shaker soja whey banane fraises", huile: false }, { id: "claude-shaker-huile", nom: "Shaker soja whey banane fraises huile d'olive", huile: true }];
+    try { if (localStorage.getItem("shakers-2012")) return; } catch (e) {}
+    if (R.every(function (x) { return (favs || []).some(function (f) { return f.recette === x.id; }); })) { try { localStorage.setItem("shakers-2012", "1"); } catch (e) {} return; }
+    SHAKER_EN_COURS = true;
+    try {
+      // Whey : s'il n'a pas encore de favori, valeurs moyennes d'une whey (à préciser avec 📷 son étiquette)
+      if (!(favs || []).some(function (f) { return /\bwhey\b/.test(normTxt(f.nom)); })) {
+        await db.collection("favoris").doc("perso-pure-whey").set({ nom: "Pure whey", famille: "autres", ordre: 50, unite: "g", par: 100, defaut: 20, pas: [10, 20, 30], boisson: false,
+          kcal: 390, glucides_g: 7, proteines_g: 78, lipides_g: 6, micro: {}, aCompleter: true, note: "Valeurs moyennes d'une whey. 📷 À préciser avec l'étiquette de ton pot." });
+      }
+      var bilan = [];
+      for (var i = 0; i < R.length; i++) {
+        var x = R[i];
+        if ((favs || []).some(function (f) { return f.recette === x.id; })) continue;
+        var ing = [{ nom: "Lait de soja", q: 200, u: "ml", ciq: 18900 }, { nom: "Pure whey", q: 20, u: "g" }, { nom: "Banane", q: 1, u: "pièce", pg: 120, ciq: 13005 }, { nom: "Fraise", q: 4, u: "pièce", pg: 15, ciq: 13014 }];
+        if (x.huile) ing.push({ nom: "Huile d'olive vierge extra", q: 10, u: "g", ciq: 17270 });
+        var now = new Date().toISOString(), data = { nom: x.nom, programme: "", portions: 1, ingredients: ing, statut: "validee", parQui: "Claude", raison: "", alternative: "", creee: now, maj: now,
+          etapes: "Tout mixer 30 secondes" + (x.huile ? " (l'huile en dernier, bien mixer pour qu'elle ne remonte pas)" : "") + ". Boire au verre.",
+          apport: x.huile ? "Environ 365 kcal et 23 g de protéines : aide à prendre du poids." : "Environ 275 kcal et 23 g de protéines." };
+        if (!recettes.some(function (r) { return r.id === x.id; })) await db.collection("recettes").doc(x.id).set(data);
+        await new Promise(function (ok) { setTimeout(ok, 400); });
+        var f = await cqRecipeFav(Object.assign({ id: x.id }, data));
+        if (f) bilan.push(x.nom + " (" + Math.round(num(f.kcal) || 0) + " kcal)");
+      }
+      try { localStorage.setItem("shakers-2012", "1"); } catch (e) {}
+      if (bilan.length) say("alimentation", "🥤 Ajouté en favori : " + bilan.join(" · ") + ".");
+    } catch (err) { say("alimentation", "Shakers : " + errText(err), true); }
+    SHAKER_EN_COURS = false;
+  }
   /* ---------- 📷 Essai 96 : étiquette photographiée, unité de l'aliment, recalcul des prises ---------- */
   var ETQ_CH = [["kcal", "Énergie (kcal)"], ["glucides_g", "Glucides (g)"], ["sucres_g", "dont sucres (g)"], ["lipides_g", "Matières grasses (g)"],
     ["proteines_g", "Protéines (g)"], ["fibres_g", "Fibres (g)"], ["sel_g", "Sel (g)"]];
@@ -7892,7 +7925,7 @@ table.pa td.ac { color: var(--accent); }
       if (sel) sel = favs.find(function (f) { return f.id === sel.id; }) || null;
       if (!sel && !editE) { $("#qpanel").hidden = true; $("#qback").hidden = true; }
       renderTab("alimentation"); try { renderRecettes(); } catch (e4) {}
-      setTimeout(function () { try { etqReparer(); } catch (e5) {} }, 1500);
+      setTimeout(function () { try { etqReparer().then(seedShakers); } catch (e5) {} }, 1500);
     }, function () { favs = []; renderQuick(); });
     db.collection("reglages").doc("profil").onSnapshot(function (snap) {
       profil = snap.exists ? snap.data() : null; fillProfil(); renderEnergy();
