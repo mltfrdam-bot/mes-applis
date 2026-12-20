@@ -141,6 +141,9 @@ public class MainActivity extends Activity {
     private static final int CHOIX_CARNET = 42;
     private static final int CHOIX_PARCOURS = 45;   // essai 42 : fichier GPX ou FIT d'un parcours de home-trainer (essai 43 : 43 était déjà pris par le choix du contact)
     private static final int CHOIX_CONTACT = 43;
+    private static final int PHOTO_ETIQUETTE = 46;   // 📷 essai 96 : appareil photo
+    private static final int GALERIE_ETIQUETTE = 47; // 📷 essai 96 : photo déjà faite
+    private Uri photoEtiquette;
     /** 1.20 : le carnet intégré utilise un champ « fichier » classique (import de sauvegarde) : Android le sert ici. */
     private ValueCallback<Uri[]> choixCarnet;
     private static final int DEMANDE_NOTIF = 42;
@@ -598,6 +601,29 @@ public class MainActivity extends Activity {
 
         /** {"present", "droit", "allume"} : état du Bluetooth du téléphone. */
         /* ⌚ Amazfit par Santé Connect (essai 94) : état, autorisation, lecture en arrière-plan → window.scRetour(id, ok, texte) */
+        /** 📷 Essai 96 : photo d'une étiquette (« camera » ou « galerie ») ; le texte lu revient au carnet par window.etiquetteRetour(json). */
+        @JavascriptInterface public void etiquettePhoto(final String mode) {
+            runOnUiThread(() -> {
+                try {
+                    if ("galerie".equals(mode)) {
+                        Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+                        i.setType("image/*");
+                        startActivityForResult(i, GALERIE_ETIQUETTE);
+                    } else {
+                        java.io.File d = new java.io.File(getCacheDir(), "photos");
+                        d.mkdirs();
+                        java.io.File f = new java.io.File(d, "etiquette.jpg");
+                        photoEtiquette = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fichiers", f);
+                        Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
+                        i.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, photoEtiquette);
+                        i.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivityForResult(i, PHOTO_ETIQUETTE);
+                    }
+                } catch (Exception e) {
+                    etiquetteFin(Etiquette.erreur("impossible d'ouvrir l'appareil photo (" + e.getMessage() + ")"));
+                }
+            });
+        }
         @JavascriptInterface public String scEtat() { return SanteConnect.etat(MainActivity.this); }
         @JavascriptInterface public void scDemander() {
             runOnUiThread(() -> {
@@ -1155,6 +1181,13 @@ public class MainActivity extends Activity {
             js("window.surContact && window.surContact()");
             return;
         }
+        if (code == PHOTO_ETIQUETTE || code == GALERIE_ETIQUETTE) {
+            Uri u = code == PHOTO_ETIQUETTE ? photoEtiquette : (data != null ? data.getData() : null);
+            if (res != RESULT_OK || u == null) { etiquetteFin(Etiquette.annule()); return; }
+            Bug.note(this, "Étiquette", "photo reçue, lecture…");
+            Etiquette.lire(this, u, json -> etiquetteFin(json));
+            return;
+        }
         if (code == CHOIX_CARNET) {
             ValueCallback<Uri[]> cb = choixCarnet; choixCarnet = null;
             if (cb != null) cb.onReceiveValue(res == RESULT_OK && data != null && data.getData() != null ? new Uri[] { data.getData() } : null);
@@ -1202,6 +1235,14 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(code, res, data);
+    }
+
+    /** Rend le texte lu au carnet (page à part du Journal). */
+    private void etiquetteFin(String json) {
+        runOnUiThread(() -> {
+            try { if (webCarnet != null) webCarnet.evaluateJavascript("window.etiquetteRetour && window.etiquetteRetour(" + JSONObject.quote(json) + ")", null); }
+            catch (Exception ignored) {}
+        });
     }
 
     @Override
