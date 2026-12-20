@@ -12,7 +12,9 @@
     "vender": "frederic",
     "description": "Noter l'eau et les favoris, envoyés au Journal ESSAI"
   },
-  "permissions": [],
+  "permissions": [
+    "device:os.local_storage"
+  ],
   "runtime": {
     "apiVersion": {
       "compatible": "1.0",

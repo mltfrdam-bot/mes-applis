@@ -1,7 +1,7 @@
 // ⌚ Noter (essai 97) : eau 10/15/20 cl et favoris du carnet, envoyés au Journal ESSAI par l'appli Zepp du téléphone.
 // Sans téléphone à portée, les notes restent sur la montre (file d'attente) et partent au prochain contact.
 import { BasePage } from '@zeppos/zml/base-page'
-import { createWidget, widget, prop, align, text_style } from '@zos/ui'
+import { createWidget, deleteWidget, widget, prop, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { LocalStorage } from '@zos/storage'
 
@@ -9,8 +9,8 @@ import { LocalStorage } from '@zos/storage'
 let ls = null
 try { ls = new LocalStorage() } catch (e) { ls = null }
 const vive = {}
-function lire(k, d) { try { const v = ls ? ls.getItem(k) : vive[k]; return v === undefined || v === null || v === '' ? d : JSON.parse(v) } catch (e) { return d } }
-function ecrire(k, v) { try { if (ls) ls.setItem(k, JSON.stringify(v)); else vive[k] = JSON.stringify(v) } catch (e) { vive[k] = JSON.stringify(v) } }
+function lire(k, d) { if (k in vive) return vive[k]; try { const v = ls ? ls.getItem(k) : undefined; const r = v === undefined || v === null || v === '' ? d : JSON.parse(v); vive[k] = r; return r } catch (e) { return d } }
+function ecrire(k, v) { vive[k] = v; try { if (ls) ls.setItem(k, JSON.stringify(v)) } catch (e) {} }
 function texteBouton(b, t) { try { b.setProperty(prop.MORE, { text: t }) } catch (e) { try { b.setProperty(prop.TEXT, t) } catch (e2) {} } }
 function jourDe(ms) { const d = new Date(ms); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate() }
 
@@ -36,13 +36,6 @@ Page(
           click_func: () => this.noter({ type: 'eau', ml }, 'Eau ' + ml / 10 + ' cl'),
         })
       })
-      for (let i = 0; i < 4; i++) {
-        favBtn.push(createWidget(widget.BUTTON, {
-          x: px(i % 2 === 0 ? 48 : 246), y: px(194 + Math.floor(i / 2) * 92), w: px(186), h: px(82), radius: px(20),
-          normal_color: 0x2e7d32, press_color: 0x1b5e20, text: '', text_size: px(28),
-          click_func: () => this.favori(i),
-        }))
-      }
       flecheG = createWidget(widget.BUTTON, { x: px(96), y: px(380), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '<', text_size: px(34), click_func: () => this.tourner(-1) })
       flecheD = createWidget(widget.BUTTON, { x: px(304), y: px(380), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '>', text_size: px(34), click_func: () => this.tourner(1) })
       statut = createWidget(widget.TEXT, { x: px(176), y: px(376), w: px(128), h: px(64), text: '', text_size: px(22), color: 0xcccccc, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP })
@@ -55,9 +48,16 @@ Page(
     afficher() {
       const F = this.favs(), nbPages = Math.max(1, Math.ceil(F.length / 4))
       if (page >= nbPages) page = 0
+      // les boutons sont refaits à chaque page : leur texte est donné à la création (plus sûr que de le changer après)
+      favBtn.forEach((b) => { try { deleteWidget(b) } catch (e) {} })
+      favBtn.length = 0
       for (let i = 0; i < 4; i++) {
         const f = F[page * 4 + i]
-        texteBouton(favBtn[i], f ? String(f.lib || f.nom).slice(0, 14) : '-')
+        favBtn.push(createWidget(widget.BUTTON, {
+          x: px(i % 2 === 0 ? 48 : 246), y: px(194 + Math.floor(i / 2) * 92), w: px(186), h: px(82), radius: px(20),
+          normal_color: f ? 0x2e7d32 : 0x333333, press_color: 0x1b5e20, text: f ? String(f.lib || f.nom).slice(0, 14) : '-', text_size: px(26),
+          click_func: () => this.favori(i),
+        }))
       }
       this.dire(F.length ? (page + 1) + '/' + nbPages : 'Favoris : ouvre le Journal')
     },
