@@ -672,6 +672,13 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             if (s == null || e == null) return "{\"seance\":false}";
             org.json.JSONObject c = s.cfgManettes();
             org.json.JSONObject o = new org.json.JSONObject().put("seance", true).put("act", e.activite()).put("debut", e.debut).put("gourde", c.optString("gourde", "eau"));
+            try {   // ⌚ essai 101 : fantôme (écart, arrivée prévue, allure limite) pour la page « Fantôme » de la montre
+                Parcours g = s.gps; Fantome f = s.fantome;
+                if (g != null && f != null && g.aPosition()) {
+                    long now = System.currentTimeMillis(); double sec = (now - g.debut) / 1000.0 - g.premier(), d = g.distance();
+                    o.put("f", new org.json.JSONObject(f.etatJson(sec, d, f.prevision(sec, d), -1, 0)).put("d", Math.round(d)).put("sec", Math.round(sec)));
+                } else if (g != null) o.put("gps", true);
+            } catch (Exception ignored) {}
             try {   // ⌚ essai 100 : score tenu par la page (fichier « montre-score.json »)
                 java.io.File f = new java.io.File(new java.io.File(s.getFilesDir(), "donnees"), "montre-score.json");
                 if (f.exists() && f.lastModified() >= e.debut) o.put("score", new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8)));

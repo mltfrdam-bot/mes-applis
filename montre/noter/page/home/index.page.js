@@ -6,6 +6,7 @@ import { createWidget, deleteWidget, widget, prop, align, text_style } from '@zo
 import { px } from '@zos/utils'
 import { LocalStorage } from '@zos/storage'
 import * as affichage from '@zos/display'
+import * as capteurs from '@zos/sensor'
 
 // Mémoire de la montre (droit device:os.local_storage) avec un miroir en mémoire vive : rien ne plante si elle manque
 let ls = null
@@ -25,7 +26,19 @@ let page = 0, envoiEnCours = false, minuteur = null, horloge = null, mode = 'nor
 const favBtn = []
 const GORGEE = 50   // 5 cl par appui pendant le sport
 let pageSport = 0, score = null, commentaire = [], commentaireT = null
-const PAGES = ['Boire', 'Grignoter', 'Score']
+let fant = null, fantSigne = 0, sonde = null, fantTxt = {}
+/* pages de l'écran sport selon le sport : fantôme pour les sorties GPS (marche, footing…), score pour le tennis */
+function pagesSport() {
+  const a = String((seance && seance.act) || ''), gpsAct = ['footing', 'marche', 'velo', 'vtt'].indexOf(a) >= 0
+  const l = []
+  if (gpsAct || fant) l.push('Fantome')
+  l.push('Boire', 'Grignoter')
+  if (!gpsAct) l.push('Score')
+  return l
+}
+function vibrer(ms) { try { const V = capteurs.Vibrator; if (!V) return; const v = new V(); v.start(); setTimeout(() => { try { v.stop() } catch (e) {} }, ms || 300) } catch (e) {} }
+function allureTxt(sKm) { if (!(sKm > 0) || sKm > 3600) return '--'; const m = Math.floor(sKm / 60), s = Math.round(sKm % 60); return m + ':' + (s < 10 ? '0' : '') + s + ' /km' }
+function ecartTxt(sec) { const v = Math.round(Math.abs(sec)); return (sec >= 0 ? '+' : '-') + (v >= 60 ? Math.floor(v / 60) + ' min ' + (v % 60 < 10 ? '0' : '') + (v % 60) : v + ' s') }
 /* l'appli revient toute seule au lever du poignet pendant une séance (sinon, cadran normal) */
 function retourAuPoignet(oui) { try { if (affichage.setWakeUpRelaunch) affichage.setWakeUpRelaunch({ relaunch: !!oui }) } catch (e) {} }
 
@@ -67,7 +80,7 @@ Page(
     },
     onDestroy() { if (horloge) { clearInterval(horloge); horloge = null } if (minuteur) { clearTimeout(minuteur); minuteur = null } },
     w(type, o) { const x = createWidget(type, o); vue.push(x); return x },
-    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; if (horloge) { clearInterval(horloge); horloge = null } },
+    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
     dessiner(m) {
       this.vider(); mode = m
       if (m === 'sport') this.dessinerSport(); else this.dessinerNormal()
@@ -111,13 +124,42 @@ Page(
     dessinerSport() {
       retourAuPoignet(true)
       titreSport = this.w(widget.TEXT, { x: px(70), y: px(24), w: px(340), h: px(44), text: '', text_size: px(28), color: 0xffb74d, align_h: align.CENTER_H, align_v: align.CENTER_V })
-      if (pageSport === 0) this.pageBoire(); else if (pageSport === 1) this.pageGrignoter(); else this.pageScore()
+      const P = pagesSport(); if (pageSport >= P.length) pageSport = 0
+      const nom = P[pageSport]
+      if (nom === 'Fantome') this.pageFantome(); else if (nom === 'Boire') this.pageBoire(); else if (nom === 'Grignoter') this.pageGrignoter(); else this.pageScore()
       statut = this.w(widget.TEXT, { x: px(150), y: px(396), w: px(180), h: px(48), text: '', text_size: px(22), color: 0xcccccc, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP })
-      this.w(widget.BUTTON, { x: px(66), y: px(392), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '<', text_size: px(34), click_func: () => { pageSport = (pageSport + 2) % 3; this.dessiner('sport') } })
-      this.w(widget.BUTTON, { x: px(334), y: px(392), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '>', text_size: px(34), click_func: () => { pageSport = (pageSport + 1) % 3; this.dessiner('sport') } })
+      this.w(widget.BUTTON, { x: px(66), y: px(392), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '<', text_size: px(34), click_func: () => { const n = pagesSport().length; pageSport = (pageSport + n - 1) % n; this.dessiner('sport') } })
+      this.w(widget.BUTTON, { x: px(334), y: px(392), w: px(80), h: px(56), radius: px(28), normal_color: 0x424242, press_color: 0x616161, text: '>', text_size: px(34), click_func: () => { const n = pagesSport().length; pageSport = (pageSport + 1) % n; this.dessiner('sport') } })
       this.majSport()
       horloge = setInterval(() => this.majSport(), 15000)
-      this.dire(PAGES[pageSport], 1500)
+      this.dire(nom === 'Fantome' ? 'Fantome' : nom, 1500)
+      if (nom === 'Fantome') sonde = setInterval(() => this.chargerEtat(), 10000)
+    },
+    pageFantome() {
+      const T = (y, h, taille, coul) => this.w(widget.TEXT, { x: px(50), y: px(y), w: px(380), h: px(h), text: '', text_size: px(taille), color: coul, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      fantTxt.ecart = T(70, 80, 64, 0xffffff)
+      fantTxt.sous = T(150, 40, 28, 0xcccccc)
+      fantTxt.prev = T(198, 50, 32, 0xffd54f)
+      fantTxt.tenir = T(252, 50, 32, 0x7ec8ff)
+      fantTxt.reste = T(306, 40, 28, 0xcccccc)
+      fantTxt.note = T(346, 40, 22, 0x999999)
+      this.majFantome()
+    },
+    majFantome() {
+      if (!fantTxt.ecart) return
+      const f = fant
+      if (!f) { fantTxt.ecart.setProperty(prop.TEXT, '--'); fantTxt.sous.setProperty(prop.TEXT, 'Pas de fantome'); fantTxt.prev.setProperty(prop.TEXT, ''); fantTxt.tenir.setProperty(prop.TEXT, ''); fantTxt.reste.setProperty(prop.TEXT, 'Choisis-le sur le telephone'); return }
+      const devant = f.m >= 0
+      fantTxt.ecart.setProperty(prop.TEXT, (devant ? '+' : '-') + Math.abs(f.m) + ' m'); try { fantTxt.ecart.setProperty(prop.COLOR, devant ? 0x66bb6a : 0xef5350) } catch (e) {}
+      fantTxt.sous.setProperty(prop.TEXT, (devant ? 'devant' : 'derriere') + ', soit ' + ecartTxt(f.s).replace('+', '').replace('-', ''))
+      if (f.fini) { fantTxt.prev.setProperty(prop.TEXT, 'Fantome arrive'); fantTxt.tenir.setProperty(prop.TEXT, ''); }
+      else if (f.prev) {
+        fantTxt.prev.setProperty(prop.TEXT, 'Arrivee : ' + ecartTxt(f.prev.e)); try { fantTxt.prev.setProperty(prop.COLOR, f.prev.e >= 0 ? 0x66bb6a : 0xef5350) } catch (e) {}
+        fantTxt.tenir.setProperty(prop.TEXT, f.prev.tenir > 0 ? 'Limite : ' + allureTxt(f.prev.tenir) : 'Fantome trop loin')
+      } else { fantTxt.prev.setProperty(prop.TEXT, 'Prevision dans 30 s'); fantTxt.tenir.setProperty(prop.TEXT, '') }
+      const reste = Math.max(0, (f.total || 0) - (f.d || 0))
+      fantTxt.reste.setProperty(prop.TEXT, 'Reste ' + (reste / 1000).toFixed(2).replace('.', ',') + ' km')
+      fantTxt.note.setProperty(prop.TEXT, 'Limite = allure la plus lente pour finir devant')
     },
     pageBoire() {
       const g = NOM_GOURDE[(seance && seance.gourde) || 'eau'] || 'Gourde'
@@ -227,10 +269,14 @@ Page(
             const nouveau = !seance || seance.debut !== r.debut
             seance = { act: r.act, debut: r.debut, gourde: r.gourde, vu: Date.now() }
             ecrire('seance', seance)
+            const avaitFant = !!fant
+            fant = r.f || null
+            if (fant && !fant.fini) { const sg = fant.m >= 0 ? 1 : -1; if (fantSigne && sg !== fantSigne) { vibrer(sg > 0 ? 200 : 600); this.dire(sg > 0 ? 'Tu passes devant !' : 'Le fantome passe devant', 3000) } fantSigne = sg }
+            if (mode === 'sport') { if (!avaitFant && fant) { this.dessiner('sport') } else this.majFantome() }
             // score : celui du Journal fait foi, sauf si des points de la montre sont encore en route
             const enRoute = lire('file', []).some((x) => x.type === 'pt' || x.type === 'ptx' || x.type === 'match')
             if (!enRoute) { const s2 = r.score && r.score.match ? { sets: r.score.sets || [], cur: r.score.cur || [0, 0], pts: r.score.pts || [0, 0], stb: r.score.stb || 0 } : null; if (JSON.stringify(s2) !== JSON.stringify(score)) { score = s2; ecrire('score', { debut: r.debut, sc: score }); ecrire('scoreHist', []); if (mode === 'sport' && pageSport === 2) this.dessiner('sport') } }
-            if (nouveau || mode === 'sport') this.dessiner('sport')
+            if (nouveau) { pageSport = 0; this.dessiner('sport') }
           } else if (r && r.seance === false) {
             const avait = !!seance
             seance = null; ecrire('seance', null); score = null; retourAuPoignet(false)
