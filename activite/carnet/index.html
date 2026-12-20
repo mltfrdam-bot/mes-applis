@@ -8230,15 +8230,18 @@ table.pa td.ac { color: var(--accent); }
     async function ranger() { if (enCours || !db || state.alimentation === null) return; enCours = true;
       try { var l = JSON.parse(A.eauEnAttente() || "[]"); if (l.length) { var f = asEau(), n = 0, nv = 0;
           for (var i = 0; i < l.length; i++) { var x = l[i], ty = x.type || "eau";
+            if (ty === "suppr") {   /* ↩ essai 104 : prise annulée sur la montre après avoir été rangée */
+              var asup = (state.alimentation || []).filter(function (e) { return e && e.apk === x.ref; });
+              for (var s2 = 0; s2 < asup.length; s2++) { try { await db.collection("alimentation").doc(asup[s2].id).delete(); n++; } catch (e) {} } continue; }
             if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids" || ty === "sommeil" || ty === "sieste") { try { await rangerSante(x); } catch (e) {} continue; }
             if (ty === "fav") { var fv = (favs || []).find(function (z) { return z.id === x.fid; }) || (favs || []).find(function (z) { return normTxt(z.nom) === normTxt(x.nom || ""); }), qv = Number(x.q) || 0;
               if (!fv || !(qv > 0)) continue;
               var dv = Object.assign({ date: x.date, heure: x.t, repas: repasFor(fv, x.t), description: descFor(fv, qv), fav: fv.id, quantite: qv, unite: fv.unite }, calcFor(fv, qv));
-              dv.saisi = Date.now(); dv.note = x.note || "Noté à la voix"; if (x.vts) { dv.voix = x.vts; dv.voixQ = qv; }
+              dv.saisi = Date.now(); dv.apk = x.ts || null; dv.note = x.note || "Noté à la voix"; if (x.vts) { dv.voix = x.vts; dv.voixQ = qv; }
               await db.collection("alimentation").doc("n" + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 5)).set(dv); n++; nv++; continue; }
             var ff = ty === "eau" ? f : await favApk(ty), q = ff && ff.unite === "g" ? Math.round((Number(x.g) || 0) * 10) / 10 : Math.round(Number(x.ml) || 0); if (!(q > 0)) continue;
             var doc = ff ? Object.assign({ date: x.date, heure: x.t, repas: ty === "eau" ? repasFor(ff, x.t) : (ff.repas || "Pendant l'effort"), description: descFor(ff, q) + (x.n ? " (" + x.n + ")" : ""), fav: ff.id, quantite: q, unite: ff.unite }, calcFor(ff, q)) : { date: x.date, heure: x.t, repas: "Boisson", description: "Eau " + (q / 10) + " cl", boisson_ml: q, kcal: 0 };
-            doc.saisi = Date.now(); doc.note = x.note || "Noté depuis la notification"; if (x.vts) { doc.voix = x.vts; doc.voixQ = q; }
+            doc.saisi = Date.now(); doc.apk = x.ts || null; doc.note = x.note || "Noté depuis la notification"; if (x.vts) { doc.voix = x.vts; doc.voixQ = q; }
             if (x.kcal != null) { doc.kcal = x.kcal; if (x.glucides != null) doc.glucides_g = x.glucides; }   /* dosage réel de la gourde */ await db.collection("alimentation").doc("n" + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 5)).set(doc); n++; }
           A.eauVider(); if (n) toast(nv ? "🎙️ " + n + " prise" + (n > 1 ? "s" : "") + " dictée" + (n > 1 ? "s" : "") + " rangée" + (n > 1 ? "s" : "") + " dans le carnet." : "💧 " + n + " boisson" + (n > 1 ? "s" : "") + " de la notification rangée" + (n > 1 ? "s" : "") + " dans le carnet."); } } catch (e) {}
       enCours = false; setTimeout(publier, 1500); }

@@ -101,6 +101,14 @@ public class LienMontre {
                 long ts = n.optLong("t", System.currentTimeMillis());
                 org.json.JSONObject x = new org.json.JSONObject().put("ts", ts).put("note", "⌚ Montre");
                 String type = n.optString("type", n.optString("quoi", "eau"));
+                if (type.equals("annuler")) {   // ↩ essai 104 : annule une prise de la montre (encore en attente → retirée ; déjà rangée → le carnet la supprime)
+                    long ref = n.optLong("ref", 0);
+                    if (ref > 0) {
+                        if (!RappelEau.annulerNote(app, ref)) RappelEau.noter(app, new org.json.JSONObject().put("ts", System.currentTimeMillis()).put("type", "suppr").put("ref", ref).toString());
+                        ServiceSeance.evtMontre(new org.json.JSONObject().put("ts", System.currentTimeMillis()).put("k", "annul").put("ref", ref));
+                    }
+                    recus.put(id); deja.add(id); vus.put(id); continue;
+                }
                 if (type.equals("clavier")) { recus.put(id); deja.add(id); vus.put(id); continue; }   // ⌨ essai 103 : essai de clavier, gardé seulement dans montre-recu.txt
                 if (type.equals("ravito")) {   // ⌚ essai 100 : raisins, cacahuètes (seulement pendant une séance)
                     String k = n.optString("k"); if (!k.equals("raisins") && !k.equals("cacahuetes")) continue;

@@ -80,7 +80,7 @@ Page(
     },
     onDestroy() { if (horloge) { clearInterval(horloge); horloge = null } if (minuteur) { clearTimeout(minuteur); minuteur = null } },
     w(type, o) { const x = createWidget(type, o); vue.push(x); return x },
-    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (this.clavier) { this.clavier.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) }); this.clavier = null }; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
+    vider() { if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null } vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (this.clavier) { this.clavier.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) }); this.clavier = null }; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
     dessiner(m) {
       this.vider(); mode = m
       if (m === 'sport') this.dessinerSport(); else if (m === 'clavier') this.dessinerClavier(); else this.dessinerNormal()
@@ -110,13 +110,13 @@ Page(
       }
       if (C.mode === 'chiffres') {
         const L = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], [',', '0', 'eff']]
-        L.forEach((ligne, j) => ligne.forEach((k, i) => ajout(k, k === 'eff' ? '<-' : k, 105 + i * 92, 128 + j * 66, 86, 60, k === 'eff' ? 0x6d4c41 : null)))
-        ajout('abc', 'ABC', 105, 394, 126, 50, 0x283593); ajout('ok', 'OK', 249, 394, 126, 50, 0x2e7d32)
+        L.forEach((ligne, j) => ligne.forEach((k, i) => ajout(k, k === 'eff' ? '<-' : k, 78 + i * 110, 118 + j * 76, 104, 70, k === 'eff' ? 0x6d4c41 : null)))
+        ajout('abc', 'ABC', 120, 424, 118, 46, 0x283593); ajout('ok', 'OK', 242, 424, 118, 46, 0x2e7d32)
       } else {
         const L = ['AZERTYUIOP', 'QSDFGHJKLM', "WXCVBN'"]
-        L.forEach((ligne, j) => { const n = ligne.length, w = 40, x0 = 240 - (n * w + (n - 1) * 2) / 2; ligne.split('').forEach((k, i) => ajout(k, k, x0 + i * (w + 2), 140 + j * 56, w, 50)) })
-        ajout('eff', '<-', 344, 252, 60, 50, 0x6d4c41)
-        ajout('123', '123', 80, 310, 90, 50, 0x283593); ajout(' ', 'espace', 174, 310, 130, 50); ajout('ok', 'OK', 308, 310, 90, 50, 0x2e7d32)
+        L.forEach((ligne, j) => { const n = ligne.length, w = 42, x0 = 240 - (n * w + (n - 1) * 2) / 2; ligne.split('').forEach((k, i) => ajout(k, k, x0 + i * (w + 2), 146 + j * 62, w, 58)) })
+        ajout('eff', '<-', 354, 270, 66, 58, 0x6d4c41)
+        ajout('123', '123', 76, 336, 96, 58, 0x283593); ajout(' ', 'espace', 176, 336, 128, 58); ajout('ok', 'OK', 308, 336, 96, 58, 0x2e7d32)
       }
     },
     toucheClavier(info, t0) {
@@ -317,11 +317,29 @@ Page(
       const n = lire('file', []).length, F = this.favs()
       statut.setProperty(prop.TEXT, n ? n + ' en attente' : mode === 'normal' ? (F.length ? (page + 1) + '/' + Math.max(1, Math.ceil(F.length / 4)) : 'Favoris : ouvre le Journal') : '')
     },
-    noter(n, lib) {
+    /* ⌚ essai 104 : « Annuler » pendant 6 s après une prise (eau, favori, gorgée, raisins) */
+    proposerAnnuler(note, lib) {
+      if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null }
+      if (this.annulT) { clearTimeout(this.annulT); this.annulT = null }
+      this.annulW = createWidget(widget.BUTTON, { x: px(140), y: px(446), w: px(200), h: px(32), radius: px(16), normal_color: 0xc62828, press_color: 0x8e0000, text: 'Annuler ' + String(lib).slice(0, 12), text_size: px(20), click_func: () => this.annuler(note, lib) })
+      this.annulT = setTimeout(() => { if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null } }, 6000)
+    },
+    annuler(note, lib) {
+      if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null }
+      if (this.annulT) { clearTimeout(this.annulT); this.annulT = null }
+      // compteurs de la montre remis comme avant
+      if (note.type === 'eau') { const j = lire('eauJour', {}); if (j.jour === jourDe(note.t)) ecrire('eauJour', { jour: j.jour, ml: Math.max(0, j.ml - note.ml) }); this.majEau() }
+      if (note.type === 'boisson') { const bu = lire('sportBu', {}); ecrire('sportBu', { debut: bu.debut, ml: Math.max(0, (bu.ml || 0) - note.ml) }); this.majSport() }
+      const file = lire('file', [])
+      if (file.some((x) => x.id === note.id)) { ecrire('file', file.filter((x) => x.id !== note.id)); this.dire('Annule : ' + lib, 2500); return }   // pas encore parti : rien à envoyer
+      this.noter({ type: 'annuler', ref: note.t, k: note.type }, 'Annule : ' + lib, true)
+    },
+    noter(n, lib, sansAnnuler) {
       const t = n.tp || Date.now(), note = Object.assign({ id: 'm' + Date.now() + '-' + Math.floor(Math.random() * 1000), t }, n)
       const file = lire('file', []).slice(); file.push(note); ecrire('file', file.slice(-300))
       if (n.type === 'eau') { const j = lire('eauJour', {}), auj = jourDe(t); ecrire('eauJour', { jour: auj, ml: (j.jour === auj ? j.ml : 0) + n.ml }); this.majEau() }
       this.dire('OK ' + lib, 2500)
+      if (!sansAnnuler && ['eau', 'fav', 'boisson', 'ravito'].indexOf(n.type) >= 0) this.proposerAnnuler(note, lib)
       this.envoyer()
     },
     envoyer() {
