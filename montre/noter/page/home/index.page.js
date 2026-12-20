@@ -2,7 +2,7 @@
 // Écran sport : si une séance tourne dans le Journal, il s'ouvre tout seul (2 gros boutons : eau, gourde) ; les gorgées vont dans la séance.
 // Sans téléphone à portée, les notes restent sur la montre (file d'attente) et partent au prochain contact.
 import { BasePage } from '@zeppos/zml/base-page'
-import { createWidget, deleteWidget, widget, prop, align, text_style } from '@zos/ui'
+import { createWidget, deleteWidget, widget, prop, align, text_style, event } from '@zos/ui'
 import { px } from '@zos/utils'
 import { LocalStorage } from '@zos/storage'
 import * as affichage from '@zos/display'
@@ -80,10 +80,64 @@ Page(
     },
     onDestroy() { if (horloge) { clearInterval(horloge); horloge = null } if (minuteur) { clearTimeout(minuteur); minuteur = null } },
     w(type, o) { const x = createWidget(type, o); vue.push(x); return x },
-    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
+    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (this.clavier) { this.clavier.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) }); this.clavier = null }; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
     dessiner(m) {
       this.vider(); mode = m
-      if (m === 'sport') this.dessinerSport(); else this.dessinerNormal()
+      if (m === 'sport') this.dessinerSport(); else if (m === 'clavier') this.dessinerClavier(); else this.dessinerNormal()
+    },
+
+    /* ---------- ⌨ essai 103 : clavier sans boutons, la touche choisie est celle dont le centre est le plus proche du doigt ---------- */
+    dessinerClavier() {
+      const C = { mode: 'chiffres', texte: '', n: 0, somme: 0, loin: 0, touches: [] }
+      this.clavier = C
+      const fond = this.w(widget.FILL_RECT, { x: 0, y: 0, w: px(480), h: px(480), color: 0x000000 })
+      C.ecran = this.w(widget.TEXT, { x: px(70), y: px(40), w: px(340), h: px(56), text: '', text_size: px(34), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      C.info = this.w(widget.TEXT, { x: px(70), y: px(92), w: px(340), h: px(30), text: 'Touche une touche', text_size: px(20), color: 0x999999, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      this.dessinerTouches()
+      const toucher = (info) => this.toucheClavier(info)
+      try { fond.addEventListener(event.CLICK_DOWN, toucher) } catch (e) { C.info.setProperty(prop.TEXT, 'Toucher non dispo : ' + ((e && e.message) || e)) }
+    },
+    dessinerTouches() {
+      const C = this.clavier
+      C.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) })
+      C.touches = []
+      const ajout = (k, lib, x, y, w, h, coul) => {
+        const r = createWidget(widget.FILL_RECT, { x: px(x), y: px(y), w: px(w), h: px(h), radius: px(10), color: coul || 0x37474f })
+        const l = createWidget(widget.TEXT, { x: px(x), y: px(y), w: px(w), h: px(h), text: lib, text_size: px(h > 60 ? 36 : 24), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V })
+        const t = { k, cx: x + w / 2, cy: y + h / 2, w, h, r, l, coul: coul || 0x37474f }
+        C.touches.push(t)
+        ;[r, l].forEach((z) => { try { z.addEventListener(event.CLICK_DOWN, (info) => this.toucheClavier(info, t)) } catch (e) {} })
+      }
+      if (C.mode === 'chiffres') {
+        const L = [['1', '2', '3'], ['4', '5', '6'], ['7', '8', '9'], [',', '0', 'eff']]
+        L.forEach((ligne, j) => ligne.forEach((k, i) => ajout(k, k === 'eff' ? '<-' : k, 105 + i * 92, 128 + j * 66, 86, 60, k === 'eff' ? 0x6d4c41 : null)))
+        ajout('abc', 'ABC', 105, 394, 126, 50, 0x283593); ajout('ok', 'OK', 249, 394, 126, 50, 0x2e7d32)
+      } else {
+        const L = ['AZERTYUIOP', 'QSDFGHJKLM', "WXCVBN'"]
+        L.forEach((ligne, j) => { const n = ligne.length, w = 40, x0 = 240 - (n * w + (n - 1) * 2) / 2; ligne.split('').forEach((k, i) => ajout(k, k, x0 + i * (w + 2), 140 + j * 56, w, 50)) })
+        ajout('eff', '<-', 344, 252, 60, 50, 0x6d4c41)
+        ajout('123', '123', 80, 310, 90, 50, 0x283593); ajout(' ', 'espace', 174, 310, 130, 50); ajout('ok', 'OK', 308, 310, 90, 50, 0x2e7d32)
+      }
+    },
+    toucheClavier(info, t0) {
+      const C = this.clavier; if (!C || !info) return
+      let x = Number(info.x), y = Number(info.y); if (!(x >= 0) || !(y >= 0)) return
+      // touché sur une touche : si la position semble relative à la touche, on la remet en position d'écran
+      if (t0 && !(Math.abs(x - px(t0.cx)) < px(t0.w) && Math.abs(y - px(t0.cy)) < px(t0.h))) { x += px(t0.cx - t0.w / 2); y += px(t0.cy - t0.h / 2) }
+      let best = null, dmin = 1e9
+      C.touches.forEach((t) => { const d = Math.hypot(x - px(t.cx), y - px(t.cy)); if (d < dmin) { dmin = d; best = t } })
+      if (!best) return
+      const taille = Math.max(px(best.w), px(best.h))
+      if (dmin > taille * 1.2) { C.loin++; C.info.setProperty(prop.TEXT, 'Trop loin d\'une touche (' + Math.round(dmin) + ' px)'); return }
+      C.n++; C.somme += dmin
+      try { best.r.setProperty(prop.COLOR, 0xffb300); setTimeout(() => { try { best.r.setProperty(prop.COLOR, best.coul) } catch (e) {} }, 150) } catch (e) {}
+      const k = best.k
+      if (k === 'eff') C.texte = C.texte.slice(0, -1)
+      else if (k === 'abc' || k === '123') { C.mode = k === 'abc' ? 'lettres' : 'chiffres'; this.dessinerTouches() }
+      else if (k === 'ok') { this.noter({ type: 'clavier', texte: C.texte, n: C.n, ecart: C.n ? Math.round(C.somme / C.n) : 0, loin: C.loin }, 'Essai clavier envoye'); this.dessiner('normal'); return }
+      else C.texte += k
+      C.ecran.setProperty(prop.TEXT, C.texte || ' ')
+      C.info.setProperty(prop.TEXT, (k.length === 1 ? '"' + k + '"' : k) + ' a ' + Math.round(dmin) + ' px du centre')
     },
 
     /* ---------- écran normal : eau + favoris ---------- */
@@ -98,6 +152,7 @@ Page(
       this.afficherFavs()
       this.majEau()
       if (seance) this.w(widget.BUTTON, { x: px(150), y: px(442), w: px(180), h: px(34), radius: px(17), normal_color: 0xb45f00, press_color: 0x8a4800, text: 'Sport', text_size: px(24), click_func: () => this.dessiner('sport') })
+      else this.w(widget.BUTTON, { x: px(150), y: px(442), w: px(180), h: px(34), radius: px(17), normal_color: 0x37474f, press_color: 0x263238, text: 'Clavier (essai)', text_size: px(22), click_func: () => this.dessiner('clavier') })
     },
     favs() { return lire('favs', []) },
     afficherFavs() {
@@ -117,7 +172,30 @@ Page(
       this.afficherAttente()
     },
     tourner(sens) { const n = Math.max(1, Math.ceil(this.favs().length / 4)); page = (page + sens + n) % n; this.afficherFavs() },
-    favori(i) { const f = this.favs()[page * 4 + i]; if (!f) { this.chargerFavoris(); return } this.noter({ type: 'fav', fid: f.id, nom: f.nom, q: f.q, lib: f.lib }, f.lib || f.nom) },
+    favori(i) { const f = this.favs()[page * 4 + i]; if (!f) { this.chargerFavoris(); return } this.quantite(f) },
+    /* ⌚ essai 103 : après un favori, 3 s pour ajuster la quantité avec − / + (sans rien toucher : quantité habituelle) */
+    quantite(f) {
+      const u = f.u || '', base = Number(f.q) || 1
+      const pas = u === 'g' || u === 'ml' ? (base >= 100 ? 10 : 5) : (base < 1 ? 0.25 : 0.5)
+      let q = base, fini = false, minut = null
+      const unite = (x) => u === 'portion' ? 'portion' + (x > 1 ? 's' : '') : u
+      const lib = (x) => (x === base && f.lib ? f.lib : f.nom + ' ' + String(x).replace('.', ',') + ' ' + unite(x))
+      const W = []
+      const fermer = () => {
+        if (fini) return; fini = true; if (minut) clearTimeout(minut)
+        W.forEach((x) => { try { deleteWidget(x) } catch (e) {} })
+        this.noter({ type: 'fav', fid: f.id, nom: f.nom, q, lib: lib(q) }, lib(q))
+      }
+      const relancer = () => { if (minut) clearTimeout(minut); minut = setTimeout(fermer, 3000) }
+      W.push(createWidget(widget.FILL_RECT, { x: 0, y: 0, w: px(480), h: px(480), color: 0x000000 }))
+      W.push(createWidget(widget.TEXT, { x: px(50), y: px(60), w: px(380), h: px(80), text: f.nom, text_size: px(34), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP }))
+      const val = createWidget(widget.TEXT, { x: px(50), y: px(150), w: px(380), h: px(80), text: '', text_size: px(56), color: 0xffd54f, align_h: align.CENTER_H, align_v: align.CENTER_V }); W.push(val)
+      const maj = () => val.setProperty(prop.TEXT, String(q).replace('.', ',') + ' ' + unite(q))
+      W.push(createWidget(widget.BUTTON, { x: px(50), y: px(245), w: px(180), h: px(110), radius: px(26), normal_color: 0x424242, press_color: 0x616161, text: '-', text_size: px(60), click_func: () => { q = Math.max(pas, Math.round((q - pas) * 100) / 100); maj(); relancer() } }))
+      W.push(createWidget(widget.BUTTON, { x: px(250), y: px(245), w: px(180), h: px(110), radius: px(26), normal_color: 0x424242, press_color: 0x616161, text: '+', text_size: px(60), click_func: () => { q = Math.round((q + pas) * 100) / 100; maj(); relancer() } }))
+      W.push(createWidget(widget.BUTTON, { x: px(140), y: px(370), w: px(200), h: px(70), radius: px(35), normal_color: 0x2e7d32, press_color: 0x1b5e20, text: 'OK', text_size: px(36), click_func: () => fermer() }))
+      maj(); relancer()
+    },
     majEau() { if (mode !== 'normal' || !eauTxt) return; const j = lire('eauJour', {}); const ml = j.jour === jourDe(Date.now()) ? j.ml : 0; eauTxt.setProperty(prop.TEXT, 'Eau notee ici : ' + ml / 10 + ' cl') },
 
     /* ---------- écran sport : 3 pages (Boire, Grignoter, Score), temps de séance ---------- */
