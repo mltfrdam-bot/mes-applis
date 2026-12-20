@@ -109,7 +109,7 @@ public class LienMontre {
                     }
                     recus.put(id); deja.add(id); vus.put(id); continue;
                 }
-                if (type.equals("clavier")) { recus.put(id); deja.add(id); vus.put(id); continue; }   // ⌨ essai 103 : essai de clavier, gardé seulement dans montre-recu.txt
+                if (type.equals("clavier") || type.equals("sonde")) { recus.put(id); deja.add(id); vus.put(id); continue; }   // 🚲 essai 106 : « sonde » = relevé de l'extension vélo, gardé seulement dans montre-recu.txt
                 if (type.equals("ravito")) {   // ⌚ essai 100 : raisins, cacahuètes (seulement pendant une séance)
                     String k = n.optString("k"); if (!k.equals("raisins") && !k.equals("cacahuetes")) continue;
                     if (ServiceSeance.grignoterMontre(k, n.optDouble("q", 0), n.optInt("n", 0), ts)) { recus.put(id); deja.add(id); vus.put(id); continue; }

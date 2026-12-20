@@ -1,0 +1,69 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1094753,
+    "appName": "Velo essai",
+    "appType": "app",
+    "version": {
+      "code": 1,
+      "name": "1.0.0"
+    },
+    "icon": "icon.png",
+    "vender": "frederic",
+    "description": "Extension d'entrainement Velo d'interieur : panneau du Journal ESSAI et donnees de la montre"
+  },
+  "permissions": [
+    "data:user.hd.workout"
+  ],
+  "runtime": {
+    "apiVersion": {
+      "compatible": "1.0",
+      "target": "1.0",
+      "minVersion": "3.6"
+    }
+  },
+  "debug": false,
+  "targets": {
+    "common": {
+      "module": {
+        "data-widget": {
+          "widgets": [
+            {
+              "path": "page/velo",
+              "name": "Velo essai",
+              "icon": "icon.png",
+              "runtime": {
+                "ability": [
+                  {
+                    "type": 1,
+                    "subType": [8, 143]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "app-side": {
+          "path": "app-side/index"
+        }
+      },
+      "platforms": [
+        {
+          "st": "r"
+        }
+      ],
+      "designWidth": 480
+    }
+  },
+  "i18n": {
+    "fr-FR": {
+      "appName": "Velo essai",
+      "data-widget": { "widgets": [{ "name": "Velo essai" }] }
+    },
+    "en-US": {
+      "appName": "Velo essai",
+      "data-widget": { "widgets": [{ "name": "Velo essai" }] }
+    }
+  },
+  "defaultLanguage": "fr-FR"
+}

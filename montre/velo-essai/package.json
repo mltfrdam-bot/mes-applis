@@ -1,0 +1,12 @@
+{
+  "name": "velo-essai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Montre Amazfit : extension d'entraînement Vélo d'intérieur reliée au Journal ESSAI",
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  },
+  "dependencies": {
+    "@zeppos/zml": "0.0.27"
+  }
+}

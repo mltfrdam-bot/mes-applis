@@ -679,6 +679,15 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                     o.put("f", new org.json.JSONObject(f.etatJson(sec, d, f.prevision(sec, d), -1, 0)).put("d", Math.round(d)).put("sec", Math.round(sec)));
                 } else if (g != null) o.put("gps", true);
             } catch (Exception ignored) {}
+            try {   // ⌚ essai 106 : home-trainer pour l'extension « Vélo d'intérieur » de la montre
+                if (s.velo != null || s.route != null) {
+                    org.json.JSONObject ht = new org.json.JSONObject().put("fc", s.fc);
+                    if (s.panneauMontre != null) ht.put("pn", s.panneauMontre).put("pnT", s.panneauMontreMs);
+                    if (s.kickr != null && s.kickr.frais()) { Ftms.Mesure m = s.kickr.mesure(); synchronized (m) { ht.put("w", m.puissance).put("cad", Math.round(m.cadence)); } }
+                    Braquets b = s.vtt; if (b != null) ht.put("v", b.vitesseNo());
+                    o.put("ht", ht);
+                }
+            } catch (Exception ignored) {}
             try {   // ⌚ essai 100 : score tenu par la page (fichier « montre-score.json »)
                 java.io.File f = new java.io.File(new java.io.File(s.getFilesDir(), "donnees"), "montre-score.json");
                 if (f.exists() && f.lastModified() >= e.debut) o.put("score", new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8)));
@@ -1271,7 +1280,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     volatile int rappelV = 0; private long rappelMs = 0; private boolean rappelDit = false;
     private String panneauxMode() { return getSharedPreferences("reglages", MODE_PRIVATE).getString("panneaux", "auto"); }
     void panneauxRegler(String m) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("panneaux", "rappel".equals(m) || "rien".equals(m) ? m : "auto").apply(); }
+    // ⌚ essai 106 : dernier panneau passé, lu par l'extension d'entraînement de la montre (GET /etat)
+    private volatile String panneauMontre = null; private volatile long panneauMontreMs = 0;
     private void panneauSeconde(ParcoursHt.Consigne c, long maintenant) {
+        if (c != null && c.texte != null) { panneauMontre = c.texte; panneauMontreMs = maintenant; }
         Braquets b = vtt;
         if (c != null && b != null) { int n = c.vitesse(); String m = panneauxMode();
             if (n > 0 && n != b.vitesseNo()) { if ("auto".equals(m)) vttAllerIci(n, "Panneau"); else if ("rappel".equals(m)) { rappelV = n; rappelMs = maintenant + 10000; rappelDit = false; } } }
