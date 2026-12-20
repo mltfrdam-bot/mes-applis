@@ -47,7 +47,7 @@ final class OffBase {
                 o.put("taille", f.length()).put("date", f.lastModified());
                 try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(f), StandardCharsets.UTF_8))) {
                     String t = r.readLine();
-                    if (t != null && t.startsWith("#off-france")) { String[] p = t.split("\t"); if (p.length > 1) o.put("n", Integer.parseInt(p[1].trim())); }
+                    if (t != null && t.startsWith("#off-france")) { String[] p = t.split("\t"); if (p.length > 1) o.put("n", Integer.parseInt(p[1].trim())); o.put("v", p.length > 2 && p[2].startsWith("v") ? Integer.parseInt(p[2].trim().substring(1)) : 1); }
                 }
             }
             return o.toString();
@@ -125,11 +125,11 @@ final class OffBase {
     }
 
     private static JSONObject objet(String[] p) throws Exception {
-        String[] k = {"code", "nom", "", "marque", "qte", "ml", "reu", "kcal", "g", "s", "l", "sat", "p", "f", "sel"};
+        String[] k = {"code", "nom", "", "marque", "qte", "ml", "reu", "kcal", "g", "s", "l", "sat", "p", "f", "sel", "ns", "nova"};
         JSONObject o = new JSONObject();
         for (int i = 0; i < k.length && i < p.length; i++) {
             if (k[i].isEmpty() || p[i].isEmpty()) continue;
-            if (i >= 5) { try { o.put(k[i], Double.parseDouble(p[i])); } catch (Exception e) { /* vide */ } }
+            if (i >= 5 && i != 15) { try { o.put(k[i], Double.parseDouble(p[i])); } catch (Exception e) { /* vide */ } }
             else o.put(k[i], p[i]);
         }
         return o;

@@ -3,7 +3,8 @@
 Lit l'export CSV d'Open Food Facts (tabulations, gzip) sur l'entrée standard ou un fichier,
 garde les produits vendus en France ou à La Réunion qui ont au moins énergie + glucides + protéines + lipides,
 et écrit un TSV compact, trié par nom (gzip) :
-code, nom, nom_normalisé, marque, quantité, ml(1/0), reunion(1/0), kcal, glucides, sucres, lipides, satures, proteines, fibres, sel  (pour 100 g ou 100 ml)
+code, nom, nom_normalisé, marque, quantité, ml(1/0), reunion(1/0), kcal, glucides, sucres, lipides, satures, proteines, fibres, sel  (pour 100 g ou 100 ml),
+nutriscore (a à e, vide si inconnu), nova (1 à 4, vide si inconnu)
 Usage : python3 off_france.py export.csv.gz sortie.tsv.gz   (marche aussi dans Termux)"""
 import gzip, sys, unicodedata, re, io
 
@@ -60,11 +61,15 @@ def main(src, dst):
             ml = 1 if re.search(r"\d\s*(ml|cl|dl|l|litres?)\b", qte.lower()) else 0
             reu = 1 if "en:reunion" in pays else 0
             nom = re.sub(r"\s+", " ", nom)[:80]
+            ns = col(r, "nutriscore_grade").strip().lower()
+            ns = ns if ns in ("a", "b", "c", "d", "e") else ""
+            nova = col(r, "nova_group").strip()[:1]
+            nova = nova if nova in ("1", "2", "3", "4") else ""
             sortie.append((norm(nom + " " + marque), "\t".join([code, nom, norm(nom + " " + marque), marque[:30], qte, str(ml), str(reu), f(kc), f(g),
-                f(num(col(r, "sugars_100g"), 100)), f(l), f(num(col(r, "saturated-fat_100g"), 100)), f(p), f(num(col(r, "fiber_100g"), 100)), f(num(col(r, "salt_100g"), 100))])))
+                f(num(col(r, "sugars_100g"), 100)), f(l), f(num(col(r, "saturated-fat_100g"), 100)), f(p), f(num(col(r, "fiber_100g"), 100)), f(num(col(r, "salt_100g"), 100)), ns, nova])))
     sortie.sort(key=lambda x: x[0])
     with gzip.open(dst, "wt", encoding="utf-8", compresslevel=9) as out:
-        out.write("#off-france\t%d\n" % len(sortie))
+        out.write("#off-france\t%d\tv2\n" % len(sortie))
         for _, t in sortie:
             out.write(t.replace("\n", " ") + "\n")
     print("lus : %d, gardés : %d" % (lus, len(sortie)))

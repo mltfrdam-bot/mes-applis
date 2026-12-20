@@ -2314,6 +2314,7 @@ table.pa td.ac { color: var(--accent); }
     $("#q-mode").textContent = e ? "Modifier la prise de " + (e.heure || "") : "Nouvelle prise";
     $("#q-add").textContent = e ? "Enregistrer" : "Ajouter";
     $("#q-nom").textContent = f ? f.nom : (e.description || e.repas || "Prise");
+    if (f && (f.nutriscore || f.nova)) try { $("#q-nom").appendChild(offBadges(f)); } catch (eB) {}
     $("#q-note").textContent = f ? (f.note || "") : "Prise notée à la main : tu peux changer l'heure et le moment.";
     (function () { var box = $("#q-cuis"); box.replaceChildren(); var g = cuisFor((f ? f.nom : "") + " " + (e && e.description || "")); if (g) box.appendChild(cuisNode(g)); var cr = f && f.ciqual != null ? compRow(f.ciqual) : null; if (cr) box.appendChild(compFold(cr)); })();
     var hasQty = !!f;
@@ -6412,6 +6413,15 @@ table.pa td.ac { color: var(--accent); }
     else if (o && !o.ok && o.erreur !== "annulé") toast("🛒 " + (o.erreur || "Échec"), null, true);
     var b = $("#cq-off"); if (b && $("#cq-q").value) offChercherUI($("#cq-q").value, b);
   }
+  var NOVA_TXT = { 1: "brut ou peu transformé", 2: "ingrédient de cuisine", 3: "transformé", 4: "ultra-transformé" };
+  var NS_COUL = { a: "#038141", b: "#85bb2f", c: "#fecb02", d: "#ee8100", e: "#e63e11" };
+  function offBadges(p) {
+    var w = h("span"); w.style.cssText = "display:inline-flex;gap:4px;margin-left:6px;vertical-align:middle";
+    var ns = p.ns || p.nutriscore, nv = p.nova;
+    if (ns) { var b = h("b", null, ns.toUpperCase()); b.title = "Nutri-Score " + ns.toUpperCase(); b.style.cssText = "background:" + NS_COUL[ns] + ";color:" + (ns === "c" ? "#222" : "#fff") + ";border-radius:4px;padding:0 5px;font-size:12px"; w.appendChild(b); }
+    if (nv) { var n = h("b", null, "N" + nv); n.title = "NOVA " + nv + " : " + NOVA_TXT[nv]; n.style.cssText = "border:1px solid " + (nv >= 4 ? "#e63e11" : nv == 3 ? "#ee8100" : "#85bb2f") + ";border-radius:4px;padding:0 4px;font-size:12px"; w.appendChild(n); }
+    return w;
+  }
   function offNomFav(p) { return (p.nom + (p.marque && normTxt(p.nom).indexOf(normTxt(p.marque)) < 0 ? " " + p.marque : "")).replace(/\s+/g, " ").trim(); }
   function offFavData(p) {
     var ml = !!p.ml, mic = {};
@@ -6419,7 +6429,8 @@ table.pa td.ac { color: var(--accent); }
     var c = window.Etiquette ? Etiquette.contenance(p.qte || "") : null;
     var f = { nom: offNomFav(p), famille: ml ? "boissons" : "autres", ordre: 50, unite: ml ? "ml" : "g", par: 100, defaut: ml ? 200 : 100, pas: ml ? [100, 200, 250] : [50, 100, 200], boisson: ml,
       kcal: p.kcal || 0, glucides_g: p.g || 0, proteines_g: p.p || 0, lipides_g: p.l || 0, micro: mic, off: String(p.code),
-      note: "Valeurs Open Food Facts (code-barres " + p.code + "), pour 100 " + (ml ? "ml" : "g") + ". 📷 Vérifiables avec l'étiquette." };
+      note: "Valeurs Open Food Facts (code-barres " + p.code + "), pour 100 " + (ml ? "ml" : "g") + "." + (p.ns ? " Nutri-Score " + p.ns.toUpperCase() + "." : "") + (p.nova ? " Transformation NOVA " + p.nova + " (" + NOVA_TXT[p.nova] + ")." : "") + " 📷 Vérifiables avec l'étiquette." };
+    if (p.ns) f.nutriscore = p.ns; if (p.nova) f.nova = p.nova;
     if (c && c.u === (ml ? "ml" : "g")) f.contenance = c.v;
     return f;
   }
@@ -6444,6 +6455,7 @@ table.pa td.ac { color: var(--accent); }
       var b2 = h("button", "link", "ou importer le fichier off-france fait avec Termux"); b2.type = "button"; b2.addEventListener("click", function () { window.AndroidApp.offImporter(); }); box.appendChild(b2);
       return;
     }
+    if ((e.v || 1) < 2) { var bm = h("button", "link", "🛒 Mettre à jour la base des produits (ajoute Nutri-Score et transformation)"); bm.type = "button"; bm.addEventListener("click", function () { OFF.dl = 0; window.AndroidApp.offTelecharger(); offChercherUI(q, box); }); box.appendChild(bm); }
     if (cqTerms(q).length === 0 || q.trim().length < 3) return;
     box.appendChild(h("p", "cq-off-t", "🛒 Recherche dans les produits du commerce…"));
     clearTimeout(offTm);
@@ -6453,11 +6465,11 @@ table.pa td.ac { color: var(--accent); }
         box.replaceChildren();
         var l = (o.liste || []).filter(function (p) { return !(favs || []).some(function (f) { return f.off === String(p.code); }); });
         if (!l.length) { box.appendChild(h("p", "cq-off-t", "🛒 Aucun produit du commerce trouvé.")); return; }
-        box.appendChild(h("p", "cq-off-t", "🛒 Produits du commerce (Open Food Facts) : " + o.n + " trouvé" + (o.n > 1 ? "s" : "") + (o.n > l.length ? ", les " + l.length + " plus proches" : "") + ". 📍 = vu à La Réunion."));
+        box.appendChild(h("p", "cq-off-t", "🛒 Produits du commerce (Open Food Facts) : " + o.n + " trouvé" + (o.n > 1 ? "s" : "") + (o.n > l.length ? ", les " + l.length + " plus proches" : "") + ". 📍 = vu à La Réunion · A à E = Nutri-Score · N1 à N4 = transformation (N4 = ultra-transformé)."));
         l.forEach(function (p) {
           var b = h("button"); b.type = "button"; b.setAttribute("role", "listitem");
           b.appendChild(h("span", null, (p.reu ? "📍 " : "") + offNomFav(p) + (p.qte ? " · " + p.qte : "")));
-          b.appendChild(h("small", null, Math.round(p.kcal || 0) + " kcal / 100 " + (p.ml ? "ml" : "g")));
+          var sm = h("small", null, Math.round(p.kcal || 0) + " kcal / 100 " + (p.ml ? "ml" : "g")); sm.appendChild(offBadges(p)); b.appendChild(sm);
           b.addEventListener("click", function () { offPick(p, b); });
           box.appendChild(b);
         });
