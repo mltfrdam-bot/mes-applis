@@ -144,6 +144,8 @@ public class MainActivity extends Activity {
     private static final int PHOTO_ETIQUETTE = 46;   // 📷 essai 96 : appareil photo
     private static final int GALERIE_ETIQUETTE = 47; // 📷 essai 96 : photo déjà faite
     private Uri photoEtiquette;
+    private String butPhoto = "etiquette";       // 📷 « etiquette », « code » (code-barres) ou « ticket » (ticket de caisse)
+    private static final int CHOIX_BASE_OFF = 48; // 🛒 base Open Food Facts faite avec Termux
     /** 1.20 : le carnet intégré utilise un champ « fichier » classique (import de sauvegarde) : Android le sert ici. */
     private ValueCallback<Uri[]> choixCarnet;
     private static final int DEMANDE_NOTIF = 42;
@@ -601,8 +603,20 @@ public class MainActivity extends Activity {
 
         /** {"present", "droit", "allume"} : état du Bluetooth du téléphone. */
         /* ⌚ Amazfit par Santé Connect (essai 94) : état, autorisation, lecture en arrière-plan → window.scRetour(id, ok, texte) */
+        /** 🛒 Base Open Food Facts France (hors ligne) : état, téléchargement, import d'un fichier fait avec Termux, recherche. Réponses par window.offRetour(id, json). */
+        @JavascriptInterface public String offEtat() { return OffBase.etat(MainActivity.this); }
+        @JavascriptInterface public void offTelecharger() { OffBase.telecharger(MainActivity.this, (id, json) -> offFin(id, json)); }
+        @JavascriptInterface public void offImporter() {
+            runOnUiThread(() -> { try { Intent i = new Intent(Intent.ACTION_GET_CONTENT); i.setType("*/*"); startActivityForResult(i, CHOIX_BASE_OFF); } catch (Exception e) { offFin("import", OffBase.erreur("" + e.getMessage())); } });
+        }
+        @JavascriptInterface public void offChercher(final String id, final String q) { OffBase.chercher(MainActivity.this, q, 12, json -> offFin(id, json)); }
+        @JavascriptInterface public void offCode(final String id, final String code) { OffBase.parCode(MainActivity.this, code, json -> offFin(id, json)); }
+
         /** 📷 Essai 96 : photo d'une étiquette (« camera » ou « galerie ») ; le texte lu revient au carnet par window.etiquetteRetour(json). */
-        @JavascriptInterface public void etiquettePhoto(final String mode) {
+        @JavascriptInterface public void etiquettePhoto(final String mode0) {
+            String m = mode0 == null ? "camera" : mode0;
+            butPhoto = m.startsWith("code") ? "code" : m.startsWith("ticket") ? "ticket" : "etiquette";
+            final String mode = m.endsWith("galerie") ? "galerie" : "camera";
             runOnUiThread(() -> {
                 try {
                     if ("galerie".equals(mode)) {
@@ -612,7 +626,7 @@ public class MainActivity extends Activity {
                     } else {
                         java.io.File d = new java.io.File(getCacheDir(), "photos");
                         d.mkdirs();
-                        java.io.File f = new java.io.File(d, "etiquette.jpg");
+                        java.io.File f = new java.io.File(d, butPhoto + ".jpg");
                         photoEtiquette = androidx.core.content.FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fichiers", f);
                         Intent i = new Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE);
                         i.putExtra(android.provider.MediaStore.EXTRA_OUTPUT, photoEtiquette);
@@ -1184,8 +1198,15 @@ public class MainActivity extends Activity {
         if (code == PHOTO_ETIQUETTE || code == GALERIE_ETIQUETTE) {
             Uri u = code == PHOTO_ETIQUETTE ? photoEtiquette : (data != null ? data.getData() : null);
             if (res != RESULT_OK || u == null) { etiquetteFin(Etiquette.annule()); return; }
-            Bug.note(this, "Étiquette", "photo reçue, lecture…");
-            Etiquette.lire(this, u, json -> etiquetteFin(json));
+            Bug.note(this, "Étiquette", butPhoto + " : photo reçue, lecture…");
+            if ("code".equals(butPhoto)) Etiquette.lireCode(this, u, json -> etiquetteFin(json));
+            else Etiquette.lire(this, u, json -> etiquetteFin(json));
+            return;
+        }
+        if (code == CHOIX_BASE_OFF) {
+            Uri u = data != null ? data.getData() : null;
+            if (res != RESULT_OK || u == null) { offFin("import", OffBase.erreur("annulé")); return; }
+            OffBase.importer(this, u, (id, json) -> offFin(id, json));
             return;
         }
         if (code == CHOIX_CARNET) {
@@ -1240,7 +1261,16 @@ public class MainActivity extends Activity {
     /** Rend le texte lu au carnet (page à part du Journal). */
     private void etiquetteFin(String json) {
         runOnUiThread(() -> {
-            try { if (webCarnet != null) webCarnet.evaluateJavascript("window.etiquetteRetour && window.etiquetteRetour(" + JSONObject.quote(json) + ")", null); }
+            String f = "code".equals(butPhoto) ? "codeRetour" : "ticket".equals(butPhoto) ? "ticketRetour" : "etiquetteRetour";
+            try { if (webCarnet != null) webCarnet.evaluateJavascript("window." + f + " && window." + f + "(" + JSONObject.quote(json) + ")", null); }
+            catch (Exception ignored) {}
+        });
+    }
+
+    /** 🛒 Réponse de la base Open Food Facts au carnet. */
+    private void offFin(String id, String json) {
+        runOnUiThread(() -> {
+            try { if (webCarnet != null) webCarnet.evaluateJavascript("window.offRetour && window.offRetour(" + JSONObject.quote(id) + "," + JSONObject.quote(json) + ")", null); }
             catch (Exception ignored) {}
         });
     }

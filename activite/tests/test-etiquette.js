@@ -34,3 +34,17 @@ test("« traces » vaut 0 et le sodium en mg n'est pas pris pour le sel", () => 
   assert.strictEqual(r.lipides_g, 0); assert.strictEqual(r.sel_g, 0.01); });
 
 console.log(n + " tests OK");
+
+/* 🧾 Ticket de caisse */
+test("ticket : magasin, date, articles, quantité, arrêt au total", () => {
+  const r = E.ticket([L("E.LECLERC SAINTE-MARIE", 0, 0), L("20/12/2026 10:15", 0, 30),
+    L("LAIT SOJA BJORG 1L", 0, 80), L("2,45", 400, 81), L("BANANES VRAC", 0, 110), L("1,98 €", 400, 110),
+    L("FRAISES 250G", 0, 140), L("2 x 3,50", 200, 140), L("7,00", 400, 141), L("SOUS-TOTAL", 0, 170), L("11,43", 400, 170),
+    L("TOTAL", 0, 200), L("11,43", 400, 200), L("CB", 0, 230), L("11,43", 400, 230)]);
+  assert.strictEqual(r.magasin, "Leclerc"); assert.strictEqual(r.date, "2026-12-20"); assert.strictEqual(r.articles.length, 3);
+  assert.deepStrictEqual(r.articles[0], { nom: "LAIT SOJA BJORG 1L", prix: 2.45, nb: 1, cont: { v: 1000, u: "ml" } });
+  assert.strictEqual(r.articles[2].nb, 2); assert.strictEqual(r.articles[2].prix, 7); assert.deepStrictEqual(r.articles[2].cont, { v: 250, u: "g" }); });
+test("ticket : abréviations rapprochées des aliments", () => {
+  assert.ok(E.proche("LT SOJA BJ 1L", "Lait de soja") > E.proche("LT SOJA BJ 1L", "Riz"));
+  assert.ok(E.proche("BANANES VRAC", "Banane") > 0); });
+console.log(n + " tests OK (avec ticket)");

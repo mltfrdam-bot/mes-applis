@@ -82,6 +82,60 @@
     }
     return r;
   }
-  var api = { lire: lire, norm: norm, nombres: nombres };
+
+  // 🧾 Ticket de caisse : magasin, date et une ligne par article { nom, prix, nb, cont: { v, u } }
+  var ENSEIGNES = ["e.leclerc", "leclerc", "carrefour market", "carrefour", "super u", "hyper u", "u express", "score", "jumbo", "leader price", "run market", "auchan", "intermarche", "casino", "vival", "simply", "geant", "cora", "lidl", "aldi", "franprix", "monoprix", "spar", "8 a huit", "big"];
+  var PAS_ARTICLE = /total|sous[ -]?tot|tva|\bcb\b|carte|rendu|especes|monnaie|cheque|remise fidel|fidelite|avoir|\bnb\b.*article|articles?\s*:|merci|ticket|caisse|siret|tel\b|www|\bhoraires?\b|a payer|net a payer|solde|points?\b|economie/;
+  function contenance(t) {
+    var m = norm(t).match(/(\d+(?:[.,]\d+)?)\s*(kg|g|gr|l|cl|ml|lt)\b/);
+    if (!m) return null;
+    var v = parseFloat(m[1].replace(",", ".")), u = m[2];
+    if (u === "kg") return { v: v * 1000, u: "g" }; if (u === "g" || u === "gr") return { v: v, u: "g" };
+    if (u === "l" || u === "lt") return { v: v * 1000, u: "ml" }; if (u === "cl") return { v: v * 10, u: "ml" }; return { v: v, u: "ml" };
+  }
+  function ticket(lignes) {
+    var L = (lignes || []).map(function (l, i) {
+      if (typeof l === "string") return { t: l, x: 0, y: i * 10, w: 100, h: 10 };
+      return { t: l.t || "", x: +l.x || 0, y: +l.y || 0, w: +l.w || 0, h: +l.h || 10 };
+    }).sort(function (a, b) { return a.y - b.y || a.x - b.x; });
+    // regrouper par rangée (même hauteur)
+    var rangs = [];
+    L.forEach(function (l) {
+      var cy = l.y + l.h / 2, r = rangs.find(function (r) { return Math.abs(r.cy - cy) <= Math.max(5, r.h * 0.55); });
+      if (r) { r.l.push(l); } else rangs.push({ cy: cy, h: l.h, l: [l] });
+    });
+    var tout = L.map(function (l) { return norm(l.t); }).join(" ");
+    var res = { magasin: null, date: null, articles: [] };
+    for (var i = 0; i < ENSEIGNES.length; i++) if (tout.indexOf(ENSEIGNES[i]) >= 0) { res.magasin = ENSEIGNES[i].replace("e.leclerc", "leclerc").replace(/\b\w/g, function (c) { return c.toUpperCase(); }); break; }
+    var md = tout.match(/\b(\d{2})[\/.-](\d{2})[\/.-](\d{2,4})\b/);
+    if (md) { var an = md[3].length === 2 ? "20" + md[3] : md[3]; if (+md[2] >= 1 && +md[2] <= 12 && +md[1] >= 1 && +md[1] <= 31) res.date = an + "-" + md[2] + "-" + md[1]; }
+    var fini = false;
+    rangs.forEach(function (r) {
+      if (fini) return;
+      r.l.sort(function (a, b) { return a.x - b.x; });
+      var t = r.l.map(function (l) { return l.t; }).join(" ").replace(/\s+/g, " ").trim(), n = norm(t);
+      if (/\b(total|a payer|net a payer)\b/.test(n) && res.articles.length) { fini = true; return; }
+      var m = t.match(/(-?\d+[.,]\d{2})\s*(€|eur|e)?\s*[A-Z0-9]?\s*$/i);
+      if (!m) return;
+      var prix = parseFloat(m[1].replace(",", ".")), nom = t.slice(0, m.index).replace(/[*€]+/g, " ").replace(/\s+/g, " ").trim();
+      if (!(prix > 0) || prix > 500) return;
+      if (PAS_ARTICLE.test(n) || nom.replace(/[^A-Za-zÀ-ÿ]/g, "").length < 3) return;
+      // « 2 x 1,25 » : quantité sur la ligne
+      var nb = 1, mx = nom.match(/(\d+)\s*[xX*]\s*\d+[.,]\d{2}/);
+      if (mx) { nb = +mx[1]; nom = nom.replace(mx[0], " ").replace(/\s+/g, " ").trim(); }
+      nom = nom.replace(/\s+\d+[.,]\d{2}$/, "").trim();
+      res.articles.push({ nom: nom, prix: prix, nb: nb, cont: contenance(nom) });
+    });
+    return res;
+  }
+  // Rapprocher un nom de ticket (souvent abrégé : « LT SOJA BJ 1L ») d'un aliment : mots en commun ou débuts de mots
+  function proche(a, b) {
+    var A = norm(a).split(" ").filter(function (w) { return w.length > 1 && !/^\d/.test(w); }), B = norm(b).split(" ").filter(function (w) { return w.length > 1; });
+    if (!A.length || !B.length) return 0;
+    var sc = 0;
+    A.forEach(function (w) { if (B.some(function (v) { return v === w; })) sc += 2; else if (w.length >= 3 && B.some(function (v) { return v.indexOf(w) === 0 || (v.length >= 3 && w.indexOf(v) === 0); })) sc += 1; });
+    return sc / Math.max(A.length, 2);
+  }
+  var api = { lire: lire, norm: norm, nombres: nombres, ticket: ticket, proche: proche, contenance: contenance };
   if (typeof module !== "undefined" && module.exports) module.exports = api; else root.Etiquette = api;
 })(typeof window !== "undefined" ? window : this);

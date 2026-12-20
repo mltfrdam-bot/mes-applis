@@ -384,6 +384,13 @@ details.fold .foldin { display: flex; flex-direction: column; gap: 12px; padding
   padding: 16px max(16px, env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
   box-shadow: 0 -8px 24px color-mix(in srgb, var(--ink) 18%, transparent);
 }
+.tk-t { border-collapse: collapse; width: 100%; font-size: 14px; }
+.tk-t th, .tk-t td { border: 1px solid var(--line, #ccc); padding: 4px 5px; text-align: left; vertical-align: middle; }
+.tk-t th { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); }
+.tk-t select { max-width: 150px; font-size: 14px; }
+.tk-t input { width: 66px; font-size: 14px; }
+.tk-t tr.ign td { opacity: .45; }
+.cq-off-t { font-size: 13px; color: var(--muted, #666); margin: 6px 2px 2px; }
 .etq-g { display: grid; grid-template-columns: 1fr 96px; gap: 6px 10px; align-items: center; }
 .etq-g label { font-size: 15px; }
 .etq-g input { width: 96px; }
@@ -1227,7 +1234,7 @@ table.pa td.ac { color: var(--accent); }
         <div class="cq-in"><input id="cq-q" type="text" autocomplete="off" autocapitalize="off" enterkeyhint="search" placeholder="Chercher ou créer un aliment : croissant…" aria-label="Chercher un aliment dans tes favoris et la table Ciqual"><button type="button" id="cq-x" aria-label="Effacer" hidden>×</button></div>
         <div class="cq-res" id="cq-res" role="list" hidden></div>
       </div>
-      <div class="qrow" style="justify-content:flex-start;gap:10px;margin:4px 0"><button type="button" class="link" id="etq-new">📷 Nouvel aliment d'après son étiquette</button></div>
+      <div class="qrow" style="justify-content:flex-start;gap:10px;margin:4px 0"><button type="button" class="link" id="etq-new">📷 Nouvel aliment d'après son étiquette</button><button type="button" class="link" id="off-scan" hidden>▥ Scanner un code-barres</button><button type="button" class="link" id="tk-new" hidden>🧾 Prix d'un ticket de caisse</button></div>
       <div id="dictee-row" class="qrow" hidden style="justify-content:flex-start;gap:10px;flex-wrap:wrap;margin:6px 0"><button type="button" class="btn" id="dictee-go">🎙️ Dicter ce que je mange ou bois</button><button type="button" class="link" id="dictee-rap">📋 Copier le rapport des dictées</button></div>
       <div class="chips" id="chips" role="group" aria-label="Tes favoris"></div>
       <p class="qcalc">« − » et « + » règlent la quantité · touche le nom pour l'ajouter · « h+ » pour choisir l'heure · appui long pour changer l'heure ou le repas.</p>
@@ -1283,6 +1290,14 @@ table.pa td.ac { color: var(--accent); }
       <div class="field"><label for="etq-prix">Prix (facultatif)</label><div class="qrow" style="justify-content:flex-start;gap:8px"><input id="etq-prix" type="number" inputmode="decimal" step="0.01" min="0" style="width:96px" placeholder="—"><span class="qcalc" id="etq-prixu">€ / L</span></div></div>
       <p class="qcalc" id="etq-ctrl"></p>
       <div class="qfoot"><button type="button" class="btn qbtn" id="etq-ok">Valider</button><button type="button" class="link" id="etq-txt" hidden>📋 Copier le texte lu (pour Claude)</button></div>
+    </div>
+    <div class="qpanel sheet" id="tk" hidden role="dialog" aria-modal="true" aria-labelledby="tk-titre" style="z-index:45">
+      <div class="qtitle"><div><div class="qmode">🧾 Ticket de caisse</div><h3 id="tk-titre">Prix de tes courses</h3></div><button type="button" class="qclose" id="tk-x">Fermer</button></div>
+      <div class="qrow" style="justify-content:flex-start;gap:10px;flex-wrap:wrap"><button type="button" class="btn" id="tk-cam">📷 Photographier le ticket</button><button type="button" class="link" id="tk-gal">🖼️ Photo déjà faite</button></div>
+      <p class="qcalc" id="tk-msg">Ticket bien à plat, toute la largeur dans la photo. Pour un long ticket, fais-le en 2 photos.</p>
+      <div class="qrow" style="justify-content:flex-start;gap:8px;flex-wrap:wrap"><label for="tk-mag">Magasin</label><input id="tk-mag" type="text" style="width:150px" autocomplete="off"><label for="tk-date">Date</label><input id="tk-date" type="date" style="width:150px"></div>
+      <div id="tk-table" style="overflow-x:auto"></div>
+      <div class="qfoot"><button type="button" class="btn qbtn" id="tk-ok" disabled>Enregistrer les prix</button><button type="button" class="link" id="tk-txt" hidden>📋 Copier le texte lu (pour Claude)</button></div>
     </div>
     <div class="actbar" id="actbar">
       <button type="button" class="act" data-a="tension"><b>Tension</b><small id="act-tension">–</small></button>
@@ -5939,6 +5954,16 @@ table.pa td.ac { color: var(--accent); }
     return CQ;
   }
   function cqTerms(q) { return normTxt(q).split(/[\s,;'’]+/).filter(function (t) { return t.length > 1 && ["de", "du", "la", "le", "les", "des", "au", "aux", "et", "en"].indexOf(t) < 0; }).map(function (t) { return t.length > 3 && /s$/.test(t) ? t.slice(0, -1) : t; }); }
+  /* Mots de tous les jours → mots de la table Ciqual (ex. « lait de soja » = « boisson au soja ») */
+  var CQ_SYN = { coca: ["cola"], soda: ["boisson gazeuse"], frite: ["pomme de terre frite"], yogourt: ["yaourt"], yoghourt: ["yaourt"], whisky: ["whisky"],
+    steak: ["boeuf steak", "steak hache"], ketchup: ["sauce tomate ketchup"], mayo: ["mayonnaise"], cafe: ["cafe"], pates: ["pate alimentaire"], pate: ["pate alimentaire", "pate"],
+    camembert: ["camembert"], baguette: ["pain baguette"], pain: ["pain"], chips: ["chips"], nutella: ["pate a tartiner"], cordon: ["cordon bleu"] };
+  function cqVariantes(terms) {
+    var out = [terms];
+    if (terms.indexOf("lait") >= 0 && terms.some(function (t) { return CQ_VEG.test(t); })) out.push(terms.map(function (t) { return t === "lait" ? "boisson" : t; }));
+    terms.forEach(function (t, i) { (CQ_SYN[t] || []).forEach(function (r) { var v = terms.slice(); v.splice.apply(v, [i, 1].concat(r.split(" "))); out.push(v); }); });
+    return out;
+  }
   /* Saisie automatique : 6 mots au plus, tes favoris d'abord, puis les mots les plus fréquents de la table Ciqual */
   var AC_IDX = null, AC_STOP = ["avec", "sans", "pour", "dans", "sur", "par", "une", "aux", "des", "les", "type", "aliment", "moyen", "non", "precision"];
   function acWords(name) { return String(name || "").toLowerCase().split(/[^a-zà-ÿœæ]+/).filter(function (w) { return w.length > 2; }); }
@@ -5999,8 +6024,9 @@ table.pa td.ac { color: var(--accent); }
   function cqSearch(q) {
     var terms = cqTerms(q); if (!terms.length) return { favs: [], cq: [], n: 0 };
     var fl = (favs || []).filter(function (f) { var n = normTxt(f.nom); return terms.every(function (t) { return n.indexOf(t) >= 0; }); });
-    var hits = cqData().filter(function (o) { return !cqFavFor(o.r[1]) && terms.every(function (t) { return o.n.indexOf(t) >= 0; }); });
-    var t0 = terms[0];
+    var vars = cqVariantes(terms);
+    var hits = cqData().filter(function (o) { return !cqFavFor(o.r[1]) && vars.some(function (v) { return v.every(function (t) { return o.n.indexOf(t) >= 0; }); }); });
+    var t0 = vars.length > 1 && !hits.some(function (o) { return o.n.indexOf(terms[0]) === 0; }) ? vars[1][0] : terms[0];
     hits.sort(function (a, b) {
       var sa = a.n.indexOf(t0) === 0 ? 0 : 1, sb = b.n.indexOf(t0) === 0 ? 0 : 1;
       if (sa !== sb) return sa - sb;
@@ -6154,6 +6180,8 @@ table.pa td.ac { color: var(--accent); }
     });
     if (s.n > s.cq.length) box.appendChild(h("p", null, s.n + " aliments Ciqual trouvés, les " + s.cq.length + " plus proches affichés. Ajoute un mot pour préciser (ex. « croissant beurre »)."));
     else if (s.n) box.appendChild(h("p", null, "Table Ciqual 2025 (Anses). Toucher un aliment l'ajoute à tes favoris."));
+    // 🛒 produits du commerce (base Open Food Facts hors ligne), en dessous de Ciqual
+    var offBox = h("div"); offBox.id = "cq-off"; box.appendChild(offBox); offChercherUI(q, offBox);
     // Toujours possible : créer l'aliment avec le nom tapé
     var typed = q.trim().replace(/\s+/g, " ");
     var known = (favs || []).concat(rl).some(function (f) { return normTxt(f.nom) === normTxt(typed); }) || cqData().some(function (o) { return o.n === normTxt(typed); });
@@ -6261,7 +6289,7 @@ table.pa td.ac { color: var(--accent); }
     REPARE_EN_COURS = false;
   }
   function etqOuvrir(f) {
-    ETQ.f = f || null; ETQ.lu = null; ETQ.txt = "";
+    ETQ.f = f || null; ETQ.lu = null; ETQ.txt = ""; ETQ.code = null;
     $("#etq-titre").textContent = f ? f.nom : "Nouvel aliment";
     $("#etq-nomrow").hidden = !!f; $("#etq-nom").value = "";
     var base = f ? (f.unite === "ml" ? "ml" : "g") : "ml"; $("#etq-base").value = base;
@@ -6325,6 +6353,7 @@ table.pa td.ac { color: var(--accent); }
     if (etqVal("sel_g") !== null) mic.sodium_mg = Math.round(etqVal("sel_g") * 400);
     var champs = Object.assign({ par: 100, kcal: kc, glucides_g: etqVal("glucides_g") || 0, proteines_g: etqVal("proteines_g") || 0, lipides_g: etqVal("lipides_g") || 0, micro: mic,
       etiquette: new Date().toISOString(), note: "Valeurs de l'étiquette (📷 " + new Date().toLocaleDateString("fr-FR") + "), pour 100 " + base + ".", aCompleter: false }, uniteChamps(base));
+    if (ETQ.code || (f && f.off)) champs.off = ETQ.code || f.off;
     if (f && f.unite === base) { champs.pas = f.pas; champs.defaut = f.defaut; }
     if (f && f.unite === "portion") { delete champs.pas; delete champs.defaut; }
     var px = etqVal("prix");
@@ -6365,6 +6394,176 @@ table.pa td.ac { color: var(--accent); }
         var ff = (favs || []).find(function (x) { return x.id === f.id; }) || Object.assign({}, f, champs); showSheet(ff, editE); }
       catch (err) { say("alimentation", errText(err), true); }
     });
+  })();
+
+  /* ---------- 🛒 Base Open Food Facts France (hors ligne) et ▥ code-barres ---------- */
+  var OFF = { att: {}, n: 0, etat: null, dl: null };
+  function offApk() { return !!(window.AndroidApp && window.AndroidApp.offEtat); }
+  function offEtat() { if (!offApk()) return null; try { OFF.etat = JSON.parse(window.AndroidApp.offEtat()); } catch (e) { OFF.etat = null; } return OFF.etat; }
+  function offAppel(fn, arg, cb) { var id = "o" + (++OFF.n); OFF.att[id] = cb; try { window.AndroidApp[fn](id, arg); } catch (e) { delete OFF.att[id]; cb({ ok: false, erreur: String(e) }); } }
+  window.offRetour = function (id, json) {
+    var o = null; try { o = JSON.parse(json); } catch (e) { o = { ok: false }; }
+    if (id === "dl" || id === "import") { offDlMaj(o); return; }
+    var cb = OFF.att[id]; delete OFF.att[id]; if (cb) cb(o);
+  };
+  function offDlMaj(o) {
+    OFF.dl = o && o.ok && !o.fini ? o.progres : null;
+    if (o && o.fini) { offEtat(); toast("🛒 Base des produits prête : " + (OFF.etat && OFF.etat.n ? OFF.etat.n.toLocaleString("fr-FR") + " produits" : "OK") + "."); }
+    else if (o && !o.ok && o.erreur !== "annulé") toast("🛒 " + (o.erreur || "Échec"), null, true);
+    var b = $("#cq-off"); if (b && $("#cq-q").value) offChercherUI($("#cq-q").value, b);
+  }
+  function offNomFav(p) { return (p.nom + (p.marque && normTxt(p.nom).indexOf(normTxt(p.marque)) < 0 ? " " + p.marque : "")).replace(/\s+/g, " ").trim(); }
+  function offFavData(p) {
+    var ml = !!p.ml, mic = {};
+    if (p.f != null) mic.fibres_g = p.f; if (p.s != null) mic.sucres_g = p.s; if (p.sel != null) mic.sodium_mg = Math.round(p.sel * 400);
+    var c = window.Etiquette ? Etiquette.contenance(p.qte || "") : null;
+    var f = { nom: offNomFav(p), famille: ml ? "boissons" : "autres", ordre: 50, unite: ml ? "ml" : "g", par: 100, defaut: ml ? 200 : 100, pas: ml ? [100, 200, 250] : [50, 100, 200], boisson: ml,
+      kcal: p.kcal || 0, glucides_g: p.g || 0, proteines_g: p.p || 0, lipides_g: p.l || 0, micro: mic, off: String(p.code),
+      note: "Valeurs Open Food Facts (code-barres " + p.code + "), pour 100 " + (ml ? "ml" : "g") + ". 📷 Vérifiables avec l'étiquette." };
+    if (c && c.u === (ml ? "ml" : "g")) f.contenance = c.v;
+    return f;
+  }
+  async function offPick(p, btn) {
+    if (!db) return; if (btn) btn.disabled = true;
+    try {
+      var ex = (favs || []).find(function (f) { return f.off === String(p.code); });
+      if (!ex) { var id = "off-" + p.code, data = offFavData(p); await db.collection("favoris").doc(id).set(data); ex = await cqWaitFav(id, data); toast(data.nom + " ajouté à tes favoris."); }
+      cqClear(); openFav(ex);
+    } catch (err) { say("alimentation", errText(err), true); }
+    if (btn) btn.disabled = false;
+  }
+  var offTm = null;
+  function offChercherUI(q, box) {
+    if (!offApk()) return;
+    var e = OFF.etat || offEtat();
+    box.replaceChildren();
+    if (OFF.dl != null) { box.appendChild(h("p", "cq-off-t", "🛒 Téléchargement de la base des produits… " + OFF.dl + " %")); return; }
+    if (!e || !e.present) {
+      var b1 = h("button", "cq-new"); b1.type = "button"; var lb = h("span"); lb.appendChild(h("b", null, "🛒 Produits du commerce : télécharger la base")); lb.appendChild(h("em", null, "Open Food Facts France, environ 20 à 40 Mo, une seule fois (Wi-Fi conseillé). Ensuite tout marche sans internet."));
+      b1.appendChild(lb); b1.addEventListener("click", function () { OFF.dl = 0; window.AndroidApp.offTelecharger(); offChercherUI(q, box); }); box.appendChild(b1);
+      var b2 = h("button", "link", "ou importer le fichier off-france fait avec Termux"); b2.type = "button"; b2.addEventListener("click", function () { window.AndroidApp.offImporter(); }); box.appendChild(b2);
+      return;
+    }
+    if (cqTerms(q).length === 0 || q.trim().length < 3) return;
+    box.appendChild(h("p", "cq-off-t", "🛒 Recherche dans les produits du commerce…"));
+    clearTimeout(offTm);
+    offTm = setTimeout(function () {
+      offAppel("offChercher", q, function (o) {
+        if (!o || !o.ok || $("#cq-q").value !== q) { if (o && !o.ok && !o.absent && $("#cq-q").value === q) { box.replaceChildren(); box.appendChild(h("p", "cq-off-t", "🛒 " + (o.erreur || "Erreur"))); } return; }
+        box.replaceChildren();
+        var l = (o.liste || []).filter(function (p) { return !(favs || []).some(function (f) { return f.off === String(p.code); }); });
+        if (!l.length) { box.appendChild(h("p", "cq-off-t", "🛒 Aucun produit du commerce trouvé.")); return; }
+        box.appendChild(h("p", "cq-off-t", "🛒 Produits du commerce (Open Food Facts) : " + o.n + " trouvé" + (o.n > 1 ? "s" : "") + (o.n > l.length ? ", les " + l.length + " plus proches" : "") + ". 📍 = vu à La Réunion."));
+        l.forEach(function (p) {
+          var b = h("button"); b.type = "button"; b.setAttribute("role", "listitem");
+          b.appendChild(h("span", null, (p.reu ? "📍 " : "") + offNomFav(p) + (p.qte ? " · " + p.qte : "")));
+          b.appendChild(h("small", null, Math.round(p.kcal || 0) + " kcal / 100 " + (p.ml ? "ml" : "g")));
+          b.addEventListener("click", function () { offPick(p, b); });
+          box.appendChild(b);
+        });
+      });
+    }, 350);
+  }
+  // ▥ code-barres : photo → code → base hors ligne → favori (ou étiquette si inconnu)
+  window.codeRetour = function (json) {
+    var o = null; try { o = JSON.parse(json); } catch (e) {}
+    if (!o || !o.ok) { if (!(o && o.annule)) toast("▥ " + ((o && o.erreur) || "Code-barres illisible."), null, true); return; }
+    var e = OFF.etat || offEtat();
+    if (!e || !e.present) { toast("▥ Code " + o.code + " lu. Télécharge d'abord la base des produits (tape un mot dans la recherche).", null, true); return; }
+    offAppel("offCode", o.code, function (r) {
+      var ex = (favs || []).find(function (f) { return f.off === String(o.code); });
+      if (ex) { openFav(ex); return; }
+      if (r && r.ok && r.produit) { offPick(r.produit, null); return; }
+      toast("▥ Produit " + o.code + " pas dans la base : photographie son étiquette.");
+      etqOuvrir(null); ETQ.code = String(o.code);
+    });
+  };
+
+  /* ---------- 🧾 Ticket de caisse → prix des aliments (€/kg, €/L ou €/pièce), avec date et magasin ---------- */
+  var TK = { lignes: [], txt: "" };
+  function tkOuvrir() {
+    TK.lignes = []; TK.txt = ""; $("#tk-table").replaceChildren(); $("#tk-ok").disabled = true; $("#tk-txt").hidden = true;
+    $("#tk-date").value = todayStr(); $("#tk-mag").value = (function () { try { return localStorage.getItem("tk-magasin") || ""; } catch (e) { return ""; } })();
+    $("#tk-msg").textContent = "Ticket bien à plat, toute la largeur dans la photo. Pour un long ticket, fais-le en 2 photos.";
+    $("#tk").hidden = false; $("#qback").hidden = false;
+  }
+  function tkFermer() { $("#tk").hidden = true; if ($("#qpanel").hidden) $("#qback").hidden = true; }
+  function tkPropose(a) {
+    var best = null, bs = 0;
+    (favs || []).forEach(function (f) { if (f.recette) return; var sc = Etiquette.proche(a.nom, f.nom); var mem = (f.tkNoms || []).indexOf(normTxt(a.nom)) >= 0 ? 5 : 0; sc += mem; if (sc > bs) { bs = sc; best = f; } });
+    return bs >= 0.5 ? best : null;
+  }
+  window.ticketRetour = function (json) {
+    var o = null; try { o = JSON.parse(json); } catch (e) {}
+    if ($("#tk").hidden) return;
+    if (!o || !o.ok) { $("#tk-msg").textContent = o && o.annule ? "Photo annulée." : "❌ " + ((o && o.erreur) || "Lecture impossible."); return; }
+    var t = Etiquette.ticket(o.lignes || []);
+    TK.txt += (TK.txt ? "\n---\n" : "") + (o.lignes || []).map(function (l) { return l.t; }).join("\n"); $("#tk-txt").hidden = false;
+    if (t.magasin && !$("#tk-mag").value) $("#tk-mag").value = t.magasin;
+    if (t.date) $("#tk-date").value = t.date;
+    t.articles.forEach(function (a) { if (!TK.lignes.some(function (x) { return x.nom === a.nom && x.prix === a.prix; })) TK.lignes.push(a); });
+    $("#tk-msg").textContent = t.articles.length ? "🧾 " + t.articles.length + " article" + (t.articles.length > 1 ? "s" : "") + " lu" + (t.articles.length > 1 ? "s" : "") + ". Vérifie l'aliment de chaque ligne (« — » = ignorer), puis enregistre." : "❌ Aucun article avec un prix trouvé. Reprends la photo plus près.";
+    tkTable();
+  };
+  function tkTable() {
+    var box = $("#tk-table"); box.replaceChildren();
+    if (!TK.lignes.length) { $("#tk-ok").disabled = true; return; }
+    var tb = h("table", "tk-t"), th = h("tr");
+    ["Sur le ticket", "Prix", "Aliment", "Contenance", "Prix calculé"].forEach(function (x) { th.appendChild(h("th", null, x)); }); tb.appendChild(th);
+    var liste = (favs || []).filter(function (f) { return !f.recette; }).slice().sort(function (a, b) { return a.nom.localeCompare(b.nom, "fr"); });
+    TK.lignes.forEach(function (a, i) {
+      if (a.f === undefined) { var pr = tkPropose(a); a.f = pr ? pr.id : ""; }
+      var tr = h("tr"); if (!a.f) tr.className = "ign";
+      tr.appendChild(h("td", null, a.nom + (a.nb > 1 ? " (×" + a.nb + ")" : "")));
+      var tdp = h("td"), ip = h("input"); ip.type = "number"; ip.step = "0.01"; ip.inputMode = "decimal"; ip.value = a.prix; ip.addEventListener("input", function () { a.prix = parseFloat(ip.value.replace(",", ".")) || 0; maj(); }); tdp.appendChild(ip); tr.appendChild(tdp);
+      var tds = h("td"), se = h("select"); se.appendChild(new Option("—", ""));
+      liste.forEach(function (f) { se.appendChild(new Option(f.nom, f.id)); }); se.value = a.f;
+      se.addEventListener("change", function () { a.f = se.value; a.c = undefined; tkTable(); }); tds.appendChild(se); tr.appendChild(tds);
+      var f = liste.find(function (x) { return x.id === a.f; });
+      var tdc = h("td"), ic = h("input"); ic.type = "number"; ic.inputMode = "decimal";
+      if (a.c === undefined) a.c = f ? (f.unite === "portion" ? (a.nb || 1) : (a.cont && a.cont.u === f.unite ? a.cont.v * (a.nb || 1) : num(f.contenance) ? f.contenance * (a.nb || 1) : null)) : null;
+      ic.value = a.c == null ? "" : a.c; ic.placeholder = f ? (f.unite === "portion" ? "nb" : f.unite) : "";
+      ic.addEventListener("input", function () { a.c = parseFloat(ic.value.replace(",", ".")) || null; maj(); });
+      tdc.appendChild(ic); if (f) tdc.appendChild(document.createTextNode(" " + (f.unite === "portion" ? "pièce(s)" : f.unite))); tr.appendChild(tdc);
+      var tdr = h("td"); tr.appendChild(tdr);
+      function maj() { a.pu = f && a.c > 0 && a.prix > 0 ? (f.unite === "portion" ? a.prix / a.c : a.prix / a.c * 1000) : null; tdr.textContent = a.pu ? euro(a.pu) + " " + prixUnit(f).replace("€ ", "") : (f ? "contenance ?" : ""); }
+      maj(); tb.appendChild(tr);
+    });
+    box.appendChild(tb);
+    $("#tk-ok").disabled = !TK.lignes.some(function (a) { return a.f && a.pu; });
+  }
+  async function tkValider() {
+    if (!db) return;
+    var date = $("#tk-date").value || todayStr(), mag = String($("#tk-mag").value || "").trim(), n = 0, lst = [];
+    try { localStorage.setItem("tk-magasin", mag); } catch (e) {}
+    $("#tk-ok").disabled = true;
+    try {
+      for (var i = 0; i < TK.lignes.length; i++) {
+        var a = TK.lignes[i]; if (!a.f || !a.pu) continue;
+        var f = (favs || []).find(function (x) { return x.id === a.f; }); if (!f) continue;
+        var tl = tarifs(f).filter(function (x) { return !(x.depuis === date && (x.magasin || "") === mag); });
+        var tf = { depuis: date, prix: Math.round(a.pu * 100) / 100, ticket: a.nom }; if (mag) tf.magasin = mag; tl.push(tf);
+        var up = { prix: Math.round(a.pu * 100) / 100, tarifs: tl, tkNoms: (f.tkNoms || []).filter(function (x) { return x !== normTxt(a.nom); }).concat([normTxt(a.nom)]).slice(-5) };
+        if (f.unite !== "portion" && a.c > 0) up.contenance = a.c / (a.nb || 1);
+        await db.collection("favoris").doc(f.id).update(up); n++; lst.push(f.nom + " " + euro(up.prix));
+      }
+      toast("🧾 " + n + " prix enregistré" + (n > 1 ? "s" : "") + (mag ? " (" + mag + ")" : "") + ".");
+      say("alimentation", "🧾 Prix du " + date.split("-").reverse().join("/") + (mag ? " chez " + mag : "") + " : " + lst.join(" · ") + ".");
+      tkFermer();
+    } catch (err) { $("#tk-msg").textContent = errText(err); }
+    $("#tk-ok").disabled = false;
+  }
+  (function setupOffTicket() {
+    if (!$("#tk")) return;
+    var apk = !!(window.AndroidApp && window.AndroidApp.etiquettePhoto);
+    $("#off-scan").hidden = !apk; $("#tk-new").hidden = !apk;
+    $("#off-scan").addEventListener("click", function () { window.AndroidApp.etiquettePhoto("code"); });
+    $("#tk-new").addEventListener("click", tkOuvrir);
+    $("#tk-x").addEventListener("click", tkFermer);
+    $("#tk-cam").addEventListener("click", function () { $("#tk-msg").textContent = "📷 Lecture du ticket…"; window.AndroidApp.etiquettePhoto("ticket"); });
+    $("#tk-gal").addEventListener("click", function () { $("#tk-msg").textContent = "📷 Lecture du ticket…"; window.AndroidApp.etiquettePhoto("ticket-galerie"); });
+    $("#tk-ok").addEventListener("click", tkValider);
+    $("#tk-txt").addEventListener("click", function () { var t = "🧾 Texte lu sur le ticket :\n" + TK.txt; if (window.AndroidApp && window.AndroidApp.copier) window.AndroidApp.copier(t); else try { navigator.clipboard.writeText(t); } catch (e) {} toast("Texte copié."); });
   })();
 
   setupRecettes();
