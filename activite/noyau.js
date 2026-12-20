@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros", "jours-incomplets"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros", "jours-incomplets", "amazfit-jours", "coros-vfc"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -1780,7 +1780,73 @@ function corosImporter(base, s, exos) { const c = corosCourse(s, exos), avant = 
       if (e.duree) { const l = exosLire(base), x = l.find(y => y.nom === e.exo); if (x) { x.comptage = "duree"; exosEcrire(base, l); } } } });
   const b = fusionner(base, { courses: [c], reglages: {} }); return { course: c, ajoutee: b.seances.aj > 0, notesAj: b.notes.aj, crees }; }
 
-const N = { EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+
+/* ===== ⌚ Amazfit par Santé Connect (essai 94, 20/12/2026) =====
+   L'APK lit Santé Connect (sans Internet) : la montre Amazfit y écrit par l'appli Zepp. Données gardées à part (réglage « amazfit-jours »,
+   une entrée par jour de réveil), jamais mélangées à celles de l'appli ni de COROS. Chaque appareil est comparé à SA propre moyenne.
+   Paquet reçu de la partie Android : { src:[paquets], sl:[{s,e,i,st:[[type,s,e]…]}], hr, hrv, o2, rr:[[t,v,i]…] (pendant les nuits), rhr:[[t,v,i]], pas:[[t,v,i]] }.
+   Types de phases Santé Connect : 1 éveillé, 2 endormi, 3 hors du lit, 4 léger, 5 profond, 6 paradoxal, 7 éveillé au lit. */
+function scSource(p) { p = String(p || ""); return /huami|zepp|amazfit/i.test(p) ? "Amazfit" : /coros/i.test(p) ? "COROS" : /com\.mi\.health|xiaomi/i.test(p) ? "Mi Fitness" : /google\.android\.apps\.fitness/.test(p) ? "Google Fit" : /samsung/i.test(p) ? "Samsung Health" : /healthdata|^android$/.test(p) ? "Téléphone" : p; }
+/* minutes couvertes par des intervalles [début, fin] (les chevauchements ne comptent qu'une fois) */
+function minutesUnion(iv) { const l = iv.filter(x => x && x[1] > x[0]).sort((a, b) => a[0] - b[0]); let tot = 0, d = null, f = null;
+  l.forEach(([a, b]) => { if (f == null || a > f) { if (f != null) tot += f - d; d = a; f = b; } else if (b > f) f = b; }); if (f != null) tot += f - d; return Math.round(tot / 60000); }
+/* jour de réveil d'une période de sommeil : finie après 20 h = nuit suivante ; finie entre 11 h et 20 h = sieste du jour */
+function scJourNuit(fin) { const d = new Date(fin), h = d.getHours(); if (h >= 20) return { date: isoJour(fin + 6 * 3600e3), sieste: false }; return { date: isoJour(fin), sieste: h >= 11 }; }
+function scJours(o, quel) { quel = quel || "Amazfit"; if (!o || !Array.isArray(o.src)) return []; const ok = new Set(o.src.map((p, i) => scSource(p) === quel ? i : -1).filter(i => i >= 0)); if (!ok.size) return [];
+  const pris = (l) => (Array.isArray(l) ? l : []).filter(x => Array.isArray(x) && ok.has(x[2])), J = {}, jour = (d) => J[d] || (J[d] = { src: quel, date: d });
+  const moy = (v) => v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, r1 = (x) => x == null ? null : Math.round(x * 10) / 10;
+  const per = {}; (o.sl || []).filter(x => x && ok.has(x.i) && x.e > x.s).forEach(x => { const k = scJourNuit(x.e); if (k.sieste) { const j = jour(k.date); j.sieste = (j.sieste || 0) + minutesUnion([[x.s, x.e]]); return; } (per[k.date] = per[k.date] || []).push(x); });
+  Object.keys(per).forEach(d => { const L = per[d], j = jour(d), st = (types) => [].concat(...L.map(x => (x.st || []).filter(t => types.includes(t[0])).map(t => [t[1], t[2]])));
+    const a = Math.min(...L.map(x => x.s)), b = Math.max(...L.map(x => x.e)), avecPhases = L.some(x => (x.st || []).length);
+    Object.assign(j, { debut: a, fin: b, coucher: heure(a), lever: heure(b), periode: minutesUnion(L.map(x => [x.s, x.e])), phases: L.length,
+      dormi: avecPhases ? minutesUnion(st([2, 4, 5, 6])) : minutesUnion(L.map(x => [x.s, x.e])), profond: avecPhases ? minutesUnion(st([5])) : null, leger: avecPhases ? minutesUnion(st([2, 4])) : null,
+      paradoxal: avecPhases ? minutesUnion(st([6])) : null, eveil: avecPhases ? minutesUnion(st([1, 3, 7])) : null });
+    const dans = (l) => pris(l).filter(x => L.some(s => x[0] >= s.s && x[0] <= s.e)).map(x => x[1]);
+    const v = dans(o.hrv), f = dans(o.hr), ox = dans(o.o2), rr = dans(o.rr);
+    if (v.length) Object.assign(j, { vfc: Math.round(moy(v)), vfcMin: Math.round(Math.min(...v)), vfcMax: Math.round(Math.max(...v)), vfcN: v.length });
+    if (f.length) Object.assign(j, { fcMin: Math.min(...f), fcMoy: Math.round(moy(f)) });
+    if (ox.length) Object.assign(j, { spo2: r1(moy(ox)), spo2Min: r1(Math.min(...ox)) });
+    if (rr.length) j.resp = r1(moy(rr)); });
+  pris(o.rhr).sort((a, b) => a[0] - b[0]).forEach(x => { jour(isoJour(x[0])).fcRepos = x[1]; });
+  pris(o.pas).forEach(x => { const j = jour(isoJour(x[0])); j.pas = (j.pas || 0) + x[1]; });
+  return Object.keys(J).sort().map(d => J[d]); }
+/* les jours Amazfit gardés (un par date : le dernier reçu), du plus récent au plus ancien */
+function amazfitJours(base) { const par = {}; lireListe(base.reglages["amazfit-jours"]).forEach(j => { if (j && j.date && (!par[j.date] || (j.recu || 0) >= (par[j.date].recu || 0))) par[j.date] = j; });
+  return Object.keys(par).sort().reverse().map(k => par[k]); }
+/* range les jours lus : nouveau = ajouté ; déjà là et changé (montre synchronisée plus tard) = mis à jour ; le jour en cours n'efface rien de déjà lu */
+function amazfitRanger(base, liste, quand) { const par = {}; amazfitJours(base).forEach(j => par[j.date] = j); const r = { aj: [], maj: [], pres: 0 };
+  (liste || []).forEach(n => { const a = par[n.date], nv = Object.assign({}, a || {}, n, { recu: quand || 0 }); if (!a) { par[n.date] = nv; r.aj.push(n.date); return; }
+    const x = Object.assign({}, a), y = Object.assign({}, nv); delete x.recu; delete y.recu; if (stable(x) === stable(y)) r.pres++; else { par[n.date] = nv; r.maj.push(n.date); } });
+  base.reglages["amazfit-jours"] = JSON.stringify(Object.keys(par).sort().map(k => par[k])); return r; }
+/* ⌚ VFC de nuit COROS (outil querySleepHrv) : { date, vfc, bas, haut, ref } */
+function corosVfc(texte) { const r = []; const t = corosTexte(texte).split(/Sleep HRV Time Series/)[0];
+  t.replace(/(\d{4}-\d{2}-\d{2}):\s*\n\s*HRV Avg:\s*(\d+(?:\.\d+)?)\s*ms[^\n]*(?:\n\s*Normal Range:\s*(\d+)\s*-\s*(\d+)\s*ms)?(?:\n\s*Baseline:\s*(\d+)\s*ms)?/g, (m, d, v, a, b, c) => { r.push({ src: "COROS", date: d, vfc: Number(v), bas: a ? Number(a) : null, haut: b ? Number(b) : null, ref: c ? Number(c) : null }); return m; });
+  return r; }
+function corosVfcListe(base) { const par = {}; lireListe(base.reglages["coros-vfc"]).forEach(j => { if (j && j.date && j.vfc != null) par[j.date] = j; }); return Object.keys(par).sort().reverse().map(k => par[k]); }
+function corosVfcRanger(base, liste) { const par = {}; corosVfcListe(base).forEach(j => par[j.date] = j); let n = 0; (liste || []).forEach(j => { if (!par[j.date] || stable(par[j.date]) !== stable(j)) n++; par[j.date] = j; });
+  base.reglages["coros-vfc"] = JSON.stringify(Object.keys(par).sort().map(k => par[k])); return n; }
+/* écart à sa propre moyenne (les ≤ 7 valeurs précédentes, 3 au moins) : 🟢 ≥ −10 %, 🟠 ≥ −20 %, 🔴 en dessous */
+function ecartPropre(serie, date, v) { if (v == null) return null; const av = serie.filter(x => x.date < date && x.v != null).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 7).map(x => x.v);
+  if (av.length < 3) return { v, ref: null, pc: null, feu: "", n: av.length }; const ref = av.reduce((a, b) => a + b, 0) / av.length, pc = Math.round((v / ref - 1) * 100);
+  return { v, ref: Math.round(ref), pc, feu: pc >= -10 ? "🟢" : pc >= -20 ? "🟠" : "🔴", n: av.length }; }
+/* ⚖️ Matin comparé : H10 (test VFC du réveil) | ⌚ COROS (VFC de la nuit) | ⌚ Amazfit (VFC de la nuit), une ligne par jour de réveil */
+function matinCompare(base, nb) { const T = vfcTests(base).filter(e => e.type === "reveil" && e.fiable), parJ = {};
+  T.forEach(e => { const d = isoJour(e.t); if (!parJ[d]) parJ[d] = e; });   // le 1er test du matin compte
+  const h10 = Object.keys(parJ).map(d => ({ date: d, v: parJ[d].rmssd, pos: vfcPos(parJ[d]), fc: parJ[d].fc })), co = corosVfcListe(base).map(j => ({ date: j.date, v: j.vfc })), am = amazfitJours(base).map(j => ({ date: j.date, v: j.vfc, fc: j.fcMin }));
+  const dates = Array.from(new Set([].concat(h10, co, am).filter(x => x.v != null).map(x => x.date))).sort().reverse().slice(0, nb || 14);
+  return dates.map(d => { const a = h10.find(x => x.date === d), c = co.find(x => x.date === d), z = am.find(x => x.date === d);
+    return { date: d, h10: a ? Object.assign(ecartPropre(h10.filter(x => x.pos === a.pos), d, a.v), { fc: a.fc, pos: a.pos }) : null, coros: c ? ecartPropre(co, d, c.v) : null, amazfit: z && z.v != null ? Object.assign(ecartPropre(am, d, z.v), { fc: z.fc }) : null }; }); }
+function ecartCellTxt(e) { if (!e) return "–"; return String(Math.round(e.v)).replace(".", ",") + " ms" + (e.pc != null ? " (" + (e.pc > 0 ? "+" : "") + e.pc + " % " + e.feu + ")" : " (moyenne : " + e.n + "/3 jours)"); }
+function amazfitTxt(base, nbj) { const L = amazfitJours(base).slice(0, nbj || 14), M = matinCompare(base, nbj || 14), j2 = (d) => d.slice(8) + "/" + d.slice(5, 7), hmn = (m) => m == null ? "–" : hm(m * 60);
+  const t = ["⌚ AMAZFIT (Santé Connect) ET MATIN COMPARÉ — " + dateHeure(Date.now()), "", "⚖️ MATIN COMPARÉ (écart à la moyenne de chaque appareil sur ses 7 jours précédents)", "Réveil | H10 réveil (VFC, FC) | COROS nuit | Amazfit nuit (VFC, FC min)"];
+  M.forEach(r => t.push(j2(r.date) + " | " + (r.h10 ? ecartCellTxt(r.h10) + ", FC " + r.h10.fc : "–") + " | " + ecartCellTxt(r.coros) + " | " + (r.amazfit ? ecartCellTxt(r.amazfit) + (r.amazfit.fc ? ", FC min " + r.amazfit.fc : "") : "–")));
+  t.push("", "😴 NUITS AMAZFIT", "Réveil | Coucher → lever | Dormi | Profond | Léger | Paradoxal | Éveillé | Phases | Sieste");
+  L.filter(j => j.dormi != null || j.sieste).forEach(j => t.push(j2(j.date) + " | " + (j.coucher ? j.coucher + " → " + j.lever : "–") + " | " + hmn(j.dormi) + " | " + (j.profond != null ? j.profond + " min" : "–") + " | " + (j.leger != null ? j.leger + " min" : "–") + " | " + (j.paradoxal != null ? j.paradoxal + " min" : "–") + " | " + (j.eveil != null ? j.eveil + " min" : "–") + " | " + (j.phases || "–") + " | " + (j.sieste ? j.sieste + " min" : "–")));
+  t.push("", "❤️ CŒUR ET SOUFFLE DE LA NUIT (AMAZFIT)", "Réveil | VFC moy (min-max, mesures) | FC min / moy | FC repos | SpO2 moy (min) | Respiration | Pas du jour");
+  L.forEach(j => t.push(j2(j.date) + " | " + (j.vfc != null ? j.vfc + " ms (" + j.vfcMin + "-" + j.vfcMax + ", " + j.vfcN + ")" : "–") + " | " + (j.fcMin != null ? j.fcMin + " / " + j.fcMoy : "–") + " | " + (j.fcRepos != null ? j.fcRepos : "–") + " | " + (j.spo2 != null ? String(j.spo2).replace(".", ",") + " % (" + String(j.spo2Min).replace(".", ",") + ")" : "–") + " | " + (j.resp != null ? String(j.resp).replace(".", ",") + " /min" : "–") + " | " + (j.pas != null ? nb(j.pas) : "–")));
+  return t.join("\n"); }
+
+const N = { scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,

@@ -145,6 +145,7 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> choixCarnet;
     private static final int DEMANDE_NOTIF = 42;
     private static final int DEMANDE_BLUETOOTH = 43;
+    static final int DEMANDE_SANTE = 7394;   // ⌚ Santé Connect (essai 94)
     private static final int DEMANDE_GPS = 44;
     private static final int NB_SAUVEGARDES = 7;
     private static final Pattern NOM_OK = Pattern.compile("^(sauvegardes/|enregistrements/)?[A-Za-z0-9._-]{1,80}$");
@@ -595,6 +596,31 @@ public class MainActivity extends Activity {
         // ----- Ceinture H10 et séance (étape 2) -----
 
         /** {"present", "droit", "allume"} : état du Bluetooth du téléphone. */
+        /* ⌚ Amazfit par Santé Connect (essai 94) : état, autorisation, lecture en arrière-plan → window.scRetour(id, ok, texte) */
+        @JavascriptInterface public String scEtat() { return SanteConnect.etat(MainActivity.this); }
+        @JavascriptInterface public void scDemander() {
+            runOnUiThread(() -> {
+                try { requestPermissions(SanteConnect.DROITS, DEMANDE_SANTE); }
+                catch (Exception e) { js("window.scDroitsFin && window.scDroitsFin()"); }
+            });
+        }
+        @JavascriptInterface public void scOuvrir() {
+            runOnUiThread(() -> {
+                for (String a : new String[]{"android.health.connect.action.HEALTH_HOME_SETTINGS", "android.health.connect.action.MANAGE_HEALTH_PERMISSIONS"}) {
+                    try { Intent i = new Intent(a); if (a.endsWith("PERMISSIONS")) i.putExtra(Intent.EXTRA_PACKAGE_NAME, getPackageName()); startActivity(i); return; } catch (Exception ignored) {}
+                }
+                Toast.makeText(MainActivity.this, "Impossible d'ouvrir Santé Connect.", Toast.LENGTH_LONG).show();
+            });
+        }
+        @JavascriptInterface public void scLire(final String id, final int jours) {
+            new Thread(() -> {
+                boolean ok; String t;
+                try { t = SanteConnect.lire(MainActivity.this, jours); ok = true; }
+                catch (Throwable e) { ok = false; t = e.getMessage() == null ? e.toString() : e.getMessage(); }
+                js("window.scRetour && window.scRetour(" + Json.texte(id) + "," + ok + "," + Json.texte(t) + ")");
+            }).start();
+        }
+
         @JavascriptInterface public String btEtat() {
             boolean droit = LienH10.droit(MainActivity.this), present = false, allume = false;
             try {
@@ -1176,6 +1202,7 @@ public class MainActivity extends Activity {
     public void onRequestPermissionsResult(int code, String[] permissions, int[] resultats) {
         super.onRequestPermissionsResult(code, permissions, resultats);
         if (code == DEMANDE_NOTIF || code == DEMANDE_BLUETOOTH || code == DEMANDE_GPS) js("window.surReprise && window.surReprise()");
+        if (code == DEMANDE_SANTE) js("window.scDroitsFin && window.scDroitsFin()");
     }
 
     @Override

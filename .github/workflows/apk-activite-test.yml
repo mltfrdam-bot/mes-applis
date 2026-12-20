@@ -63,6 +63,8 @@ jobs:
         run: node activite/tests/test-zones.js
       - name: Tester la zone cardio, les allures et la sieste (essai 90)
         run: node activite/tests/test-zone-cardio.js && node activite/tests/test-allures.js
+      - name: Tester ⌚ Amazfit par Santé Connect et le matin comparé (essai 94)
+        run: node activite/tests/test-amazfit.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK

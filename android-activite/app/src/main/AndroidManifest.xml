@@ -30,6 +30,15 @@
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
+    <!-- ⌚ Amazfit par Santé Connect (essai 94) : lecture seule, rien n'est écrit -->
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_RESTING_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_OXYGEN_SATURATION" />
+    <uses-permission android:name="android.permission.health.READ_RESPIRATORY_RATE" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+
     <queries>
         <intent><action android:name="android.intent.action.TTS_SERVICE" /></intent>
         <!-- 🎙️ « envoyer à Claude » : ouvrir l'appli Claude avec la note déjà écrite -->
@@ -61,6 +70,18 @@
                 <data android:scheme="${applicationId}" />
             </intent-filter>
         </activity>
+
+        <!-- ⌚ Santé Connect : écran « pourquoi ces données » demandé par Android 14 et plus (essai 94) -->
+        <activity-alias
+            android:name=".UsageSanteConnect"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Service permanent de séance : tient la ceinture H10, écoute le GPS et enregistre, même écran éteint -->
         <service
