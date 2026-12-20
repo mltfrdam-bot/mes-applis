@@ -1,0 +1,32 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1094751,
+    "appName": "Lien essai",
+    "appType": "app",
+    "version": { "code": 1, "name": "1.0.0" },
+    "icon": "icon.png",
+    "vender": "frederic",
+    "description": "Essai : envoyer une note de la montre au Journal ESSAI"
+  },
+  "permissions": [],
+  "runtime": {
+    "apiVersion": { "compatible": "3.0", "target": "3.0", "minVersion": "3.0" }
+  },
+  "debug": false,
+  "targets": {
+    "common": {
+      "module": {
+        "page": { "pages": ["page/home/index.page"] },
+        "app-side": { "path": "app-side/index" }
+      },
+      "platforms": [{ "st": "r" }],
+      "designWidth": 480
+    }
+  },
+  "i18n": {
+    "fr-FR": { "appName": "Lien essai" },
+    "en-US": { "appName": "Lien essai" }
+  },
+  "defaultLanguage": "fr-FR"
+}

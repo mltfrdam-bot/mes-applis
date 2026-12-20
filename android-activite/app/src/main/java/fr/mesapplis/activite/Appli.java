@@ -17,6 +17,7 @@ public class Appli extends Application {
 
     @Override public void onCreate() {
         super.onCreate();
+        try { LienMontre.demarrer(this); } catch (Throwable ignored) {}   // ⌚ essai 95 : boîte aux lettres de la montre
         final Thread.UncaughtExceptionHandler avant = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
             try {

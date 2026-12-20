@@ -187,6 +187,7 @@ public class MainActivity extends Activity {
         super.onCreate(b);
         if (Appli.fichier(this).exists()) { try { startActivity(new Intent(this, Plantage.class)); } catch (Exception ignored) {} finish(); return; }   // 🐞 essai 32
         courante = new java.lang.ref.WeakReference<>(this);
+        LienMontre.surRecu = () -> { MainActivity m = courante.get(); if (m != null) m.js("window.montreRecu && window.montreRecu()"); };   // ⌚ essai 95
         dossier = new File(getFilesDir(), "donnees");
         if (!dossier.exists()) dossier.mkdirs();
         try { sauvegardeDuJour(); } catch (Exception ignored) {}
@@ -619,6 +620,11 @@ public class MainActivity extends Activity {
                 catch (Throwable e) { ok = false; t = e.getMessage() == null ? e.toString() : e.getMessage(); }
                 js("window.scRetour && window.scRetour(" + Json.texte(id) + "," + ok + "," + Json.texte(t) + ")");
             }).start();
+        }
+
+        /* ⌚ Lien montre (essai 95) : les notes reçues de la mini-appli de la montre (une ligne JSON par note) */
+        @JavascriptInterface public String montreRecus() {
+            try { File f = LienMontre.fichier(MainActivity.this); return f.exists() ? lireTexte(f) : ""; } catch (Exception e) { return ""; }
         }
 
         @JavascriptInterface public String btEtat() {

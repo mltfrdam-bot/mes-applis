@@ -253,7 +253,9 @@ const Pont = {
   scEtat() { try { return JSON.parse(A.scEtat()) || {}; } catch (e) { return { dispo: false, droits: 0, total: 7 }; } },
   scDemander() { try { if (A && A.scDemander) A.scDemander(); } catch (e) {} },
   scOuvrir() { try { if (A && A.scOuvrir) A.scOuvrir(); } catch (e) {} },
-  scLire(id, jours) { try { if (!A || !A.scLire) return false; A.scLire(id, jours); return true; } catch (e) { return false; } }
+  scLire(id, jours) { try { if (!A || !A.scLire) return false; A.scLire(id, jours); return true; } catch (e) { return false; } },
+  /* ⌚ Lien montre (essai 95) : notes reçues de la mini-appli de la montre */
+  montreRecus() { try { return String(A && A.montreRecus ? A.montreRecus() : "").split("\n").map(l => { try { return JSON.parse(l); } catch (e) { return null; } }).filter(x => x && x.recu); } catch (e) { return []; } }
 };
 
 /* ===== Données ===== */
@@ -655,7 +657,13 @@ function vueAmazfit() { titre("⌚ Amazfit", "lu dans Santé Connect — gardé 
     L.map(j => '<tr><td>' + j2(j.date) + '</td><td class="n"><b>' + (j.vfc != null ? j.vfc : "–") + '</b>' + (j.vfc != null ? '<div class="gris" style="font-size:12px">' + j.vfcMin + '-' + j.vfcMax + '</div>' : "") + '</td><td class="n">' + (j.fcMin != null ? j.fcMin : "–") + '</td><td class="n">' + (j.fcRepos != null ? j.fcRepos : "–") + '</td><td class="n">' + (j.spo2 != null ? String(j.spo2).replace(".", ",") + " %" : "–") + '</td><td class="n">' + (j.resp != null ? String(j.resp).replace(".", ",") : "–") + '</td><td class="n">' + (j.pas != null ? N.nb(j.pas) : "–") + '</td></tr>').join("") + '</tbody></table>' +
     '<p class="aide">Mesures prises pendant les nuits seulement (VFC, FC min, oxygène, souffle par minute). Une nuit en 2 périodes est réunie en une, sans compter 2 fois les minutes qui se chevauchent. Une période finie entre 11 h et 20 h compte comme sieste.</p>';
   else h += '<p class="aide">Pour que les mesures arrivent : appli Zepp → Profil → Ajouter des comptes → Santé Connect → tout cocher, puis synchronise la montre. L\'appli lit ensuite toute seule à l\'ouverture (au plus toutes les 2 h).</p>';
+  h += htmlMontreRecus();
   $("#vue").innerHTML = h; }
+/* 📡 essai 95 : ce que la mini-appli « Lien essai » de la montre a envoyé (par Zepp, à l'intérieur du téléphone) */
+window.montreRecu = () => { const l = Pont.montreRecus(), d = l[l.length - 1]; toast("⌚ Reçu de la montre : " + (d && d.note ? (d.note.quoi || "note") + (d.note.cl ? " " + d.note.cl + " cl" : "") : "note"), 5000); if (ECRAN.nom === "amazfit") vueAmazfit(); };
+function htmlMontreRecus() { const l = Pont.montreRecus().slice(-20).reverse(); if (!l.length) return '<h2>📡 Reçu de la montre (essai)</h2><p class="gris">Rien reçu pour l\'instant. Sur la montre, ouvre « Lien essai » et touche 💧 20 cl.</p>';
+  return '<h2>📡 Reçu de la montre (essai)</h2><table><thead><tr><th>Reçu à</th><th>Note</th><th class="n">Délai</th></tr></thead><tbody>' + l.map(x => { const n = x.note || {}, t = Number(n.t) || 0;
+    return '<tr><td>' + esc(N.jourCourt(x.recu)) + '<br><span class="gris">' + N.heureS(x.recu) + '</span></td><td>' + esc((n.quoi || JSON.stringify(n)) + (n.cl ? " " + n.cl + " cl" : "")) + (t ? '<div class="gris" style="font-size:12px">touché sur la montre à ' + N.heureS(t) + '</div>' : "") + '</td><td class="n">' + (t ? Math.max(0, Math.round((x.recu - t) / 1000)) + " s" : "–") + '</td></tr>'; }).join("") + '</tbody></table>'; }
 async function amazfitCopier() { const ok = await Pont.copier(N.amazfitTxt(BASE, 14)); toast(ok ? "📋 Copié : colle-le dans la conversation avec Claude." : "Copie impossible."); }
 let SOM = null;
 function hNow() { const d = new Date(); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); }
