@@ -4,5 +4,5 @@
   "private": true,
   "description": "Essai : note de la montre Amazfit vers le Journal ESSAI",
   "devDependencies": { "@zeppos/device-types": "^3.0.0" },
-  "dependencies": { "@zeppos/zml": "0.0.50" }
+  "dependencies": { "@zeppos/zml": "0.0.27" }
 }

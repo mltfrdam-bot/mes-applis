@@ -27,7 +27,7 @@ Page(
     },
     envoyer() {
       etat.setProperty(prop.TEXT, 'Envoi...')
-      this.request({ method: 'envoyer', params: { quoi: 'eau', cl: 20, t: Date.now() } }, { timeout: 20000 })
+      this.request({ method: 'envoyer', params: { quoi: 'eau', cl: 20, t: Date.now() } })
         .then((r) => etat.setProperty(prop.TEXT, r && r.ok ? 'OK : recu par le Journal' : 'Erreur : ' + ((r && r.err) || 'pas de reponse')))
         .catch((e) => etat.setProperty(prop.TEXT, 'Erreur Zepp : ' + ((e && e.message) || e)))
     },
