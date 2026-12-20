@@ -5,9 +5,13 @@ import { createWidget, widget, prop, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import { LocalStorage } from '@zos/storage'
 
-const ls = new LocalStorage()
-function lire(k, d) { try { const v = ls.getItem(k); return v === undefined || v === null || v === '' ? d : JSON.parse(v) } catch (e) { return d } }
-function ecrire(k, v) { try { ls.setItem(k, JSON.stringify(v)) } catch (e) {} }
+// Mémoire de la montre ; si elle n'est pas disponible, on garde en mémoire vive (rien ne plante)
+let ls = null
+try { ls = new LocalStorage() } catch (e) { ls = null }
+const vive = {}
+function lire(k, d) { try { const v = ls ? ls.getItem(k) : vive[k]; return v === undefined || v === null || v === '' ? d : JSON.parse(v) } catch (e) { return d } }
+function ecrire(k, v) { try { if (ls) ls.setItem(k, JSON.stringify(v)); else vive[k] = JSON.stringify(v) } catch (e) { vive[k] = JSON.stringify(v) } }
+function texteBouton(b, t) { try { b.setProperty(prop.MORE, { text: t }) } catch (e) { try { b.setProperty(prop.TEXT, t) } catch (e2) {} } }
 function jourDe(ms) { const d = new Date(ms); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate() }
 
 let statut = null, eauTxt = null, page = 0, envoiEnCours = false, minuteur = null
@@ -17,6 +21,12 @@ let flecheG = null, flecheD = null
 Page(
   BasePage({
     build() {
+      try { this.construire() } catch (e) {
+        createWidget(widget.TEXT, { x: px(40), y: px(120), w: px(400), h: px(240), text: 'Erreur : ' + ((e && e.message) || e), text_size: px(26), color: 0xff8080, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP })
+      }
+    },
+    construire() {
+      favBtn.length = 0; page = 0; envoiEnCours = false
       eauTxt = createWidget(widget.TEXT, { x: px(80), y: px(28), w: px(320), h: px(44), text: '', text_size: px(28), color: 0x7ec8ff, align_h: align.CENTER_H, align_v: align.CENTER_V })
       const eaux = [100, 150, 200]
       eaux.forEach((ml, i) => {
@@ -47,7 +57,7 @@ Page(
       if (page >= nbPages) page = 0
       for (let i = 0; i < 4; i++) {
         const f = F[page * 4 + i]
-        favBtn[i].setProperty(prop.TEXT, f ? String(f.lib || f.nom).slice(0, 14) : '-')
+        texteBouton(favBtn[i], f ? String(f.lib || f.nom).slice(0, 14) : '-')
       }
       this.dire(F.length ? (page + 1) + '/' + nbPages : 'Favoris : ouvre le Journal')
     },
