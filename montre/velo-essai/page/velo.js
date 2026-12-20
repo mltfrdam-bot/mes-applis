@@ -1,30 +1,39 @@
-// ⌚ Vélo essai (essai 106) : extension d'entraînement pour « Vélo d'intérieur » sur l'Amazfit Active Max.
-// Une page de plus DANS la séance de la montre. Elle montre :
-//  - en haut : le dernier panneau passé dans le Journal ESSAI (« V6 », « EFFORT 1 min V8 »…), la montre vibre quand il change ;
-//  - au milieu : 4 cases mesurées par la montre elle-même (FC, watts, cadence, temps) ;
-//  - en bas : ce que le Journal voit (watts / cadence du KICKR, FC de la H10, vitesse VTT) et l'état du lien.
-// But de l'essai : savoir ce que la montre donne en direct et si le lien avec le Journal tient pendant une séance.
-// Toucher le panneau = redemander tout de suite. Toutes les 2 min, un relevé « sonde » est envoyé au Journal (📋 de l'écran ⌚ Amazfit).
+// ⌚ Extension d'entraînement « Journal » (essais 107-108) : une page de plus DANS la séance de la montre (tous les sports).
+// Elle s'adapte à ce que le Journal ESSAI fait sur le téléphone (GET /etat toutes les 3 s) :
+//  - 🚲 home-trainer : panneau en cours (vibre quand il change), 4 cases de la montre (FC, watts, cadence, temps), ligne Journal ;
+//  - 👻 marche / footing avec fantôme : écart en m (vert devant, rouge derrière), arrivée prévue, allure limite, reste,
+//    + 2 boutons boisson (5 cl par appui, rangés dans la séance comme le bouton boisson de la manette) ;
+//  - autre séance : les 2 boutons boisson.
+// Toutes les 2 min, un relevé « sonde » part au Journal (📋 de l'écran ⌚ Amazfit) : il dit ce que la montre mesure elle-même
+// (getSportData : distance, temps…), utile pour savoir si un fantôme 100 % montre (sans téléphone) est possible.
+// Textes sans accents, comme « Noter » (police de la montre).
 import { BasePage } from '@zeppos/zml/base-page'
-import { createWidget, widget, prop, align, text_style, event, edit_widget_group_type, sport_data } from '@zos/ui'
+import { createWidget, deleteWidget, widget, prop, align, text_style, event, edit_widget_group_type, sport_data } from '@zos/ui'
 import { px } from '@zos/utils'
 import * as capteurs from '@zos/sensor'
 import * as acces from '@zos/app-access'
 
-const SONDES = ['cadence', 'speed', 'distance', 'duration', 'heart_rate', 'power']   // les 2 dernières ne sont pas dans la doc : on regarde si ça répond
-const NOMS = { cadence: 'cad', speed: 'vit', distance: 'dist', duration: 'temps', heart_rate: 'fc', power: 'W' }
+const SONDES = ['distance', 'duration', 'speed', 'pace', 'cadence', 'heart_rate', 'power']   // les 2 dernières ne sont pas dans la doc
+const NOMS = { distance: 'dist', duration: 'temps', speed: 'vit', pace: 'allure', cadence: 'cad', heart_rate: 'fc', power: 'W' }
+const GORGEE = 50
+const NOM_GOURDE = { erable: 'Erable', sucre: 'Sucre-sel', eau: 'Gourde' }
 
-let txtPanneau = null, txtDepuis = null, txtJournal = null, txtEtat = null
-let horloge = null, nTour = 0
+let vue = [], w = {}, mode = ''
+let horloge = null, nTour = 0, enCours = false
 let dernierPn = null, dernierPnT = 0, pnRecuMs = 0
 let lienOk = 0, lienKo = 0, dernierDelai = 0, derniereErreur = ''
-let sonde = {}
-let enCours = false
+let sonde = {}, journalVu = ''
+let fantSigne = 0, fantNom = ''
+let seanceDebut = 0, bu = 0, gourde = 'eau'
+let file = [], envoiEnCours = false
 
 function vibrer(ms) { try { const V = capteurs.Vibrator; if (!V) return; const v = new V(); v.start(); setTimeout(() => { try { v.stop() } catch (e) {} }, ms || 300) } catch (e) {} }
 function t2(n) { return n < 10 ? '0' + n : '' + n }
 function duree(ms) { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + t2(s % 60) }
-function ecrire(w, t) { try { if (w) w.setProperty(prop.TEXT, t) } catch (e) {} }
+function ecrire(x, t) { try { if (x) x.setProperty(prop.TEXT, t) } catch (e) {} }
+function couleur(x, c) { try { if (x) x.setProperty(prop.COLOR, c) } catch (e) {} }
+function allureTxt(sKm) { if (!(sKm > 0) || sKm > 3600) return '--'; const m = Math.floor(sKm / 60), s = Math.round(sKm % 60); return m + ':' + t2(s) + ' /km' }
+function ecartTxt(sec) { const v = Math.round(Math.abs(sec)); return (sec >= 0 ? '+' : '-') + (v >= 60 ? Math.floor(v / 60) + ' min ' + t2(v % 60) : v + ' s') }
 
 function sonder() {
   const fn = acces && acces.getSportData
@@ -43,57 +52,18 @@ function sonder() {
     } catch (e) { sonde[k] = 'exc' }
   })
 }
-function sondeTxt() {
-  if (sonde.absent) return sonde.absent
-  return SONDES.map((k) => NOMS[k] + ' ' + (sonde[k] === undefined ? '…' : sonde[k])).join(' · ')
-}
+function sondeTxt() { return sonde.absent || SONDES.map((k) => NOMS[k] + ' ' + (sonde[k] === undefined ? '...' : sonde[k])).join(' . ') }
 
-function cases() {
-  // 4 cases dessinées par la montre elle-même (données de sa propre séance). Écran rond 480 : on reste dans le cercle.
-  const liste = [
-    { t: sport_data.HR, x: 62, y: 178, c: 0xff5252 },
-    { t: sport_data.DEVICE_POWER, x: 242, y: 178, c: 0xffd54f },
-    { t: sport_data.DEVICE_CADENCE, x: 62, y: 272, c: 0x4fc3f7 },
-    { t: sport_data.DURATION_NET, x: 242, y: 272, c: 0xffffff },
-  ]
-  liste.forEach((d, i) => {
-    try {
-      createWidget(widget.SPORT_DATA, {
-        x: px(d.x), y: px(d.y), w: px(176), h: px(88),
-        edit_id: i + 1, category: edit_widget_group_type.SPORTS, default_type: d.t,
-        text_size: px(40), text_color: d.c,
-        sub_text_visible: true, sub_text_size: px(20), sub_text_color: 0x9e9e9e,
-        rect_visible: true, line_color: 0x424242,
-      })
-    } catch (e) {
-      createWidget(widget.TEXT, { x: px(d.x), y: px(d.y), w: px(176), h: px(88), text: 'case ' + (i + 1) + ' : erreur', text_size: px(20), color: 0xff5252, align_h: align.CENTER_H, align_v: align.CENTER_V })
-    }
-  })
+function T(x, y, wd, h, taille, c, texte, wrap) {
+  const o = { x: px(x), y: px(y), w: px(wd), h: px(h), text: texte || '', text_size: px(taille), color: c, align_h: align.CENTER_H, align_v: wrap ? align.TOP : align.CENTER_V }
+  if (wrap) o.text_style = text_style.WRAP
+  const r = createWidget(widget.TEXT, o); vue.push(r); return r
 }
 
 DataWidget(
   BasePage({
     build() {
-      // Bande du haut (heure / batterie) : 68 px sur l'écran rond 480
-      txtPanneau = createWidget(widget.TEXT, {
-        x: px(40), y: px(70), w: px(400), h: px(72),
-        text: 'Panneau : ...', text_size: px(46), color: 0xffd600,
-        align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.ELLIPSIS,
-      })
-      txtPanneau.addEventListener(event.CLICK_DOWN, () => { vibrer(60); this.demander() })
-      txtDepuis = createWidget(widget.TEXT, {
-        x: px(60), y: px(140), w: px(360), h: px(34),
-        text: '', text_size: px(22), color: 0x9e9e9e, align_h: align.CENTER_H, align_v: align.CENTER_V,
-      })
-      cases()
-      txtJournal = createWidget(widget.TEXT, {
-        x: px(50), y: px(364), w: px(380), h: px(34),
-        text: 'Journal : ...', text_size: px(24), color: 0x80deea, align_h: align.CENTER_H, align_v: align.CENTER_V,
-      })
-      txtEtat = createWidget(widget.TEXT, {
-        x: px(90), y: px(398), w: px(300), h: px(62),
-        text: '', text_size: px(17), color: 0x9e9e9e, align_h: align.CENTER_H, align_v: align.TOP, text_style: text_style.WRAP,
-      })
+      this.dessiner('attente')
       sonder()
       this.demander()
       this.lancer()
@@ -106,57 +76,165 @@ DataWidget(
       horloge = setInterval(() => {
         nTour++
         this.demander()
-        if (nTour % 5 === 0) sonder()               // toutes les 10 s
-        if (nTour % 60 === 0) this.envoyerSonde()  // toutes les 2 min
-        this.majTextes()
-      }, 2000)
+        if (file.length) this.envoyer()
+        if (nTour % 4 === 0) sonder()                // toutes les 12 s
+        if (nTour % 40 === 0) this.envoyerSonde()    // toutes les 2 min
+        this.majPied()
+      }, 3000)
     },
     arreter() { if (horloge) { try { clearInterval(horloge) } catch (e) {} horloge = null } },
-    majTextes() {
-      if (dernierPn) ecrire(txtDepuis, 'depuis ' + duree(Date.now() - pnRecuMs))
-      ecrire(txtEtat, (lienKo && !lienOk ? 'Lien : ' + derniereErreur : 'Lien ' + lienOk + ' ok / ' + lienKo + ' ratés · ' + dernierDelai + ' ms') + '\n' + sondeTxt())
+
+    // ---------- écrans ----------
+    vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {} },
+    dessiner(m) {
+      if (m === mode) return
+      this.vider(); mode = m
+      if (m === 'velo') this.ecranVelo()
+      else if (m === 'fantome') this.ecranFantome()
+      else if (m === 'boire') this.ecranBoire()
+      else { w.titre = T(40, 150, 400, 70, 40, 0xffffff, 'Journal'); w.sous = T(60, 230, 360, 80, 26, 0x9e9e9e, 'Connexion au telephone...', true) }
+      w.pied = T(90, 404, 300, 52, 17, 0x9e9e9e, '', true)
+      this.majPied()
     },
+    ecranVelo() {
+      w.panneau = T(40, 70, 400, 72, 46, 0xffd600, 'Panneau : ...')
+      w.panneau.addEventListener(event.CLICK_DOWN, () => { vibrer(60); this.demander() })
+      w.depuis = T(60, 140, 360, 34, 22, 0x9e9e9e, '')
+      const liste = [
+        { t: sport_data.HR, x: 62, y: 178, c: 0xff5252 },
+        { t: sport_data.DEVICE_POWER, x: 242, y: 178, c: 0xffd54f },
+        { t: sport_data.DEVICE_CADENCE, x: 62, y: 272, c: 0x4fc3f7 },
+        { t: sport_data.DURATION_NET, x: 242, y: 272, c: 0xffffff },
+      ]
+      liste.forEach((d, i) => {
+        try {
+          vue.push(createWidget(widget.SPORT_DATA, {
+            x: px(d.x), y: px(d.y), w: px(176), h: px(88),
+            edit_id: i + 1, category: edit_widget_group_type.SPORTS, default_type: d.t,
+            text_size: px(40), text_color: d.c, sub_text_visible: true, sub_text_size: px(20), sub_text_color: 0x9e9e9e,
+            rect_visible: true, line_color: 0x424242,
+          }))
+        } catch (e) { T(d.x, d.y, 176, 88, 20, 0xff5252, 'case ' + (i + 1) + ' : erreur') }
+      })
+      w.journal = T(50, 364, 380, 34, 24, 0x80deea, 'Journal : ...')
+    },
+    ecranFantome() {
+      w.ecart = T(60, 70, 360, 76, 64, 0xffffff, '--')
+      w.ecart.addEventListener(event.CLICK_DOWN, () => { vibrer(60); this.demander() })
+      w.sous = T(50, 144, 380, 34, 26, 0xcccccc, '')
+      w.prev = T(40, 180, 400, 40, 32, 0xffd54f, '')
+      w.tenir = T(40, 220, 400, 40, 32, 0x7ec8ff, '')
+      w.reste = T(60, 260, 360, 32, 24, 0xcccccc, '')
+      this.boutonsBoire(298, 76, 32)
+    },
+    ecranBoire() {
+      w.titre = T(60, 74, 360, 44, 32, 0xffffff, 'Seance')
+      this.boutonsBoire(130, 200, 40)
+    },
+    boutonsBoire(y, h, taille) {
+      const g = NOM_GOURDE[gourde] || 'Gourde'
+      vue.push(createWidget(widget.BUTTON, { x: px(62), y: px(y), w: px(174), h: px(h), radius: px(24), normal_color: 0x1565c0, press_color: 0x0d47a1, text: 'Eau\n+5 cl', text_size: px(taille), click_func: () => this.boire('eau') }))
+      vue.push(createWidget(widget.BUTTON, { x: px(244), y: px(y), w: px(174), h: px(h), radius: px(24), normal_color: 0xb45f00, press_color: 0x8a4800, text: g + '\n+5 cl', text_size: px(taille), click_func: () => this.boire('gourde') }))
+      w.bu = T(90, y + h + 2, 300, 26, 22, 0x90caf9, 'Bu : 0 cl')
+    },
+    majPied() {
+      const lien = lienKo && !lienOk ? 'Lien : ' + derniereErreur : 'Lien ' + lienOk + ' ok / ' + lienKo + ' rates . ' + dernierDelai + ' ms'
+      ecrire(w.pied, lien + (file.length ? ' . ' + file.length + ' en attente' : '') + '\n' + sondeTxt())
+      if (dernierPn) ecrire(w.depuis, 'depuis ' + duree(Date.now() - pnRecuMs))
+    },
+
+    // ---------- lien avec le Journal ----------
     demander() {
       if (enCours) return
       enCours = true
       const t0 = Date.now()
       let fini = false
-      setTimeout(() => { if (!fini) { fini = true; enCours = false; lienKo++; derniereErreur = 'pas de réponse (5 s)'; this.majTextes() } }, 5000)
+      setTimeout(() => { if (!fini) { fini = true; enCours = false; lienKo++; derniereErreur = 'pas de reponse (5 s)'; this.majPied() } }, 5000)
       try {
         this.request({ method: 'etat' })
           .then((r) => {
             if (fini) return
-            fini = true; enCours = false
-            dernierDelai = Date.now() - t0
-            if (!r || r.ok === false) { lienKo++; derniereErreur = (r && r.err) || 'réponse vide'; this.majTextes(); return }
+            fini = true; enCours = false; dernierDelai = Date.now() - t0
+            if (!r || r.ok === false) { lienKo++; derniereErreur = (r && r.err) || 'reponse vide'; this.majPied(); return }
             lienOk++
             this.afficher(r)
           })
-          .catch((e) => { if (fini) return; fini = true; enCours = false; lienKo++; derniereErreur = 'Zepp : ' + ((e && e.message) || e); this.majTextes() })
-      } catch (e) { fini = true; enCours = false; lienKo++; derniereErreur = 'request : ' + ((e && e.message) || e); this.majTextes() }
+          .catch((e) => { if (fini) return; fini = true; enCours = false; lienKo++; derniereErreur = 'Zepp : ' + ((e && e.message) || e); this.majPied() })
+      } catch (e) { fini = true; enCours = false; lienKo++; derniereErreur = 'request : ' + ((e && e.message) || e); this.majPied() }
     },
     afficher(r) {
-      if (!r.seance) { ecrire(txtPanneau, 'Pas de séance'); ecrire(txtDepuis, 'Lance le home-trainer dans le Journal'); ecrire(txtJournal, 'Journal : en attente'); this.majTextes(); return }
-      const ht = r.ht
-      if (!ht) { ecrire(txtPanneau, r.act || 'Séance'); ecrire(txtDepuis, 'Pas de home-trainer'); ecrire(txtJournal, 'Journal : séance ' + (r.act || '')); this.majTextes(); return }
+      if (!r.seance) {
+        this.dessiner('attente'); ecrire(w.titre, 'Pas de seance'); ecrire(w.sous, 'Lance la seance dans le Journal sur le telephone'); this.majPied(); return
+      }
+      if (r.debut && r.debut !== seanceDebut) { seanceDebut = r.debut; bu = 0 }
+      if (r.gourde && r.gourde !== gourde) { gourde = r.gourde; if (mode === 'fantome' || mode === 'boire') { mode = ''; } }
+      if (r.ht) { this.dessiner('velo'); this.afficherVelo(r.ht) }
+      else if (r.f || r.gps) { this.dessiner('fantome'); this.afficherFantome(r.f) }
+      else { this.dessiner('boire'); ecrire(w.titre, String(r.act || 'Seance')) }
+      ecrire(w.bu, 'Bu : ' + bu / 10 + ' cl')
+      this.majPied()
+    },
+    afficherVelo(ht) {
       if (ht.pn) {
         if (ht.pn !== dernierPn || ht.pnT !== dernierPnT) {
           if (dernierPn !== null || dernierPnT !== 0) vibrer(/effort|sprint/i.test(ht.pn) ? 700 : 350)
           dernierPn = ht.pn; dernierPnT = ht.pnT; pnRecuMs = ht.pnT || Date.now()
         }
-        ecrire(txtPanneau, ht.pn)
-      } else ecrire(txtPanneau, ht.v ? 'Vitesse ' + ht.v : 'Pas de panneau')
-      const bouts = []
-      if (ht.w !== undefined && ht.w >= 0) bouts.push(ht.w + ' W')
-      if (ht.cad !== undefined && ht.cad >= 0) bouts.push(ht.cad + ' tr')
-      if (ht.v) bouts.push('V' + ht.v)
-      if (ht.fc) bouts.push('FC ' + ht.fc)
-      ecrire(txtJournal, 'Journal : ' + (bouts.length ? bouts.join(' · ') : 'KICKR muet'))
-      this.journalVu = bouts.join(' · ')
-      this.majTextes()
+        ecrire(w.panneau, ht.pn)
+      } else ecrire(w.panneau, ht.v ? 'Vitesse ' + ht.v : 'Pas de panneau')
+      const b = []
+      if (ht.w !== undefined && ht.w >= 0) b.push(ht.w + ' W')
+      if (ht.cad !== undefined && ht.cad >= 0) b.push(ht.cad + ' tr')
+      if (ht.v) b.push('V' + ht.v)
+      if (ht.fc) b.push('FC ' + ht.fc)
+      journalVu = b.join(' . ')
+      ecrire(w.journal, 'Journal : ' + (b.length ? journalVu : 'KICKR muet'))
+    },
+    afficherFantome(f) {
+      if (!f) { ecrire(w.ecart, '--'); couleur(w.ecart, 0xffffff); ecrire(w.sous, 'Pas de fantome'); ecrire(w.prev, ''); ecrire(w.tenir, ''); ecrire(w.reste, 'Choisis-le sur le telephone'); journalVu = 'gps sans fantome'; return }
+      const devant = f.m >= 0
+      if (!f.fini) { const sg = devant ? 1 : -1; if (fantSigne && sg !== fantSigne) vibrer(sg > 0 ? 200 : 600); fantSigne = sg }
+      ecrire(w.ecart, (devant ? '+' : '-') + Math.abs(f.m) + ' m'); couleur(w.ecart, devant ? 0x66bb6a : 0xef5350)
+      ecrire(w.sous, (devant ? 'devant' : 'derriere') + ', soit ' + ecartTxt(f.s).replace('+', '').replace('-', ''))
+      if (f.fini) { ecrire(w.prev, 'Fantome arrive'); ecrire(w.tenir, '') }
+      else if (f.prev) {
+        ecrire(w.prev, 'Arrivee : ' + ecartTxt(f.prev.e)); couleur(w.prev, f.prev.e >= 0 ? 0x66bb6a : 0xef5350)
+        ecrire(w.tenir, f.prev.tenir > 0 ? 'Limite : ' + allureTxt(f.prev.tenir) : 'Fantome trop loin')
+      } else { ecrire(w.prev, 'Prevision dans 30 s'); couleur(w.prev, 0xffd54f); ecrire(w.tenir, '') }
+      const reste = Math.max(0, (f.total || 0) - (f.d || 0))
+      ecrire(w.reste, 'Reste ' + (reste / 1000).toFixed(2).replace('.', ',') + ' km')
+      journalVu = 'fantome ' + f.m + ' m . moi ' + (f.d || 0) + ' m en ' + (f.sec || 0) + ' s'
+    },
+
+    // ---------- boisson ----------
+    boire(k) {
+      vibrer(80)
+      const t = Date.now()
+      file.push({ id: 'ext-' + t, t, type: 'boisson', k, ml: GORGEE })
+      bu += GORGEE
+      ecrire(w.bu, 'Bu : ' + bu / 10 + ' cl')
+      this.envoyer()
+    },
+    envoyer() {
+      if (envoiEnCours || !file.length) return
+      envoiEnCours = true
+      const paquet = file.slice(0, 20)
+      let fini = false
+      setTimeout(() => { if (!fini) { fini = true; envoiEnCours = false } }, 8000)
+      try {
+        this.request({ method: 'notes', params: { notes: paquet } })
+          .then((r) => {
+            if (fini) return
+            fini = true; envoiEnCours = false
+            const recus = (r && r.recus) || []
+            file = file.filter((n) => recus.indexOf(n.id) < 0)
+            this.majPied()
+          })
+          .catch(() => { fini = true; envoiEnCours = false })
+      } catch (e) { fini = true; envoiEnCours = false }
     },
     envoyerSonde() {
-      const texte = 'lien ' + lienOk + ' ok / ' + lienKo + ' ratés (' + dernierDelai + ' ms) · montre : ' + sondeTxt() + ' · Journal : ' + (this.journalVu || '-') + (dernierPn ? ' · panneau ' + dernierPn : '')
+      const texte = 'ecran ' + mode + ' . lien ' + lienOk + ' ok / ' + lienKo + ' rates (' + dernierDelai + ' ms) . montre : ' + sondeTxt() + ' . Journal : ' + (journalVu || '-') + (dernierPn ? ' . panneau ' + dernierPn : '') + (bu ? ' . bu ' + bu / 10 + ' cl' : '')
       const t = Date.now()
       try { this.request({ method: 'notes', params: { notes: [{ id: 'sonde-' + t, t, type: 'sonde', texte }] } }).catch(() => {}) } catch (e) {}
     },
