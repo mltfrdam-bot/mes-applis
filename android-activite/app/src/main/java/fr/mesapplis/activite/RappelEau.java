@@ -284,7 +284,7 @@ public class RappelEau extends BroadcastReceiver {
     }
 
     /** Boisson ou aliment noté pendant la séance (🍇 raisins, 🥜 cacahuètes, 🍁 boisson érable-sel) : rangé dans le carnet à sa prochaine ouverture. */
-    static boolean noter(Context c, String json) {
+    static synchronized boolean noter(Context c, String json) {
         try {
             JSONObject o = new JSONObject(json);
             long ts = o.optLong("ts", System.currentTimeMillis());

@@ -1113,6 +1113,17 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String dicteesRepas() { return RappelEau.prefs(MainActivity.this).getString("dictees", "[]"); }
         @JavascriptInterface public String eauEnAttente() { return RappelEau.prefs(MainActivity.this).getString("attente", "[]"); }
         @JavascriptInterface public void eauVider() { RappelEau.prefs(MainActivity.this).edit().putString("attente", "[]").apply(); }
+        /** ⌚ Retire seulement les prises rangées par le carnet (leurs « ts ») : une prise arrivée pendant le rangement, ou un favori pas encore trouvé, reste en attente. */
+        @JavascriptInterface public void eauRetirer(String tsJson) {
+            synchronized (RappelEau.class) {
+                try {
+                    org.json.JSONArray faits = new org.json.JSONArray(tsJson), l = new org.json.JSONArray(RappelEau.prefs(MainActivity.this).getString("attente", "[]")), garde = new org.json.JSONArray();
+                    java.util.Set<Long> f = new java.util.HashSet<>(); for (int i = 0; i < faits.length(); i++) f.add(faits.optLong(i));
+                    for (int i = 0; i < l.length(); i++) { org.json.JSONObject x = l.optJSONObject(i); if (x != null && !f.contains(x.optLong("ts", -1))) garde.put(x); }
+                    RappelEau.prefs(MainActivity.this).edit().putString("attente", garde.toString()).apply();
+                } catch (Exception ignored) {}
+            }
+        }
         @JavascriptInterface public String eauReglages() { return RappelEau.reglages(MainActivity.this).toString(); }
         @JavascriptInterface public void eauRegler(String json) { RappelEau.prefs(MainActivity.this).edit().putString("reglages", json == null ? "{}" : json).apply(); RappelEau.programmer(MainActivity.this); RappelEau.rafraichir(MainActivity.this); }
         @JavascriptInterface public String eauTest() {
