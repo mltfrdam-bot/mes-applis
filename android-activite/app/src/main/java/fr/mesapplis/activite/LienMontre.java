@@ -67,6 +67,9 @@ public class LienMontre {
             Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
         } else if (ligne1.startsWith("GET /favoris")) {
             rep = favoris(app);
+        } else if (ligne1.startsWith("GET /musique")) {   // ⌚ 1.4.0 : écran Musique de la montre
+            java.util.regex.Matcher mc = java.util.regex.Pattern.compile("[?&]c=([a-z]+)").matcher(ligne1);
+            rep = Musique.commande(app, mc.find() ? mc.group(1) : "etat");
         } else if (ligne1.startsWith("GET /fantome")) {
             rep = ServiceSeance.fantomeMontre(app);
         } else if (ligne1.startsWith("GET /etat")) {
@@ -184,7 +187,16 @@ public class LienMontre {
             String json = SortieMontre.json(debut, n.optString("act", "marche"), n.optInt("pas", 5), dd, ff);
             if (json == null) return true;   // rien d'utilisable : confirmé quand même (pas de renvoi sans fin)
             new org.json.JSONObject(json);   // jamais de texte abîmé
-            return !ServiceSeance.ecrireEnregistrement(ServiceSeance.dossierDonnees(app), debut, json).isEmpty();
+            // ⌚ 1.4.0 : la montre envoie la sortie à la pause puis à la fin : on garde la plus longue, et on signale la mise à jour à la page
+            File dossier = ServiceSeance.dossierDonnees(app), ancien = new File(new File(dossier, "enregistrements"), "rec-" + debut + ".json");
+            boolean maj = ancien.exists();
+            if (maj) {
+                try { org.json.JSONObject a = new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(ancien.toPath()), StandardCharsets.UTF_8));
+                    if (a.optJSONObject("gps") != null && a.getJSONObject("gps").optInt("duree", 0) >= (dd.length - 1) * Math.max(1, n.optInt("pas", 5))) return true; } catch (Exception ignored) {}
+            }
+            if (ServiceSeance.ecrireEnregistrement(dossier, debut, json).isEmpty()) return false;
+            if (maj) try (FileOutputStream fo = new FileOutputStream(new File(dossier, "montre-maj.txt"), true)) { fo.write((debut + "\n").getBytes(StandardCharsets.UTF_8)); }
+            return true;
         } catch (Exception e) { return false; }
     }
 
