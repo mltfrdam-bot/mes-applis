@@ -3,7 +3,7 @@
 const assert = require("assert"), fs = require("fs"), os = require("os"), path = require("path"), { execFileSync, spawnSync } = require("child_process");
 const racine = path.join(__dirname, "..", ".."), src = path.join(racine, "android-activite/app/src/main/java/fr/mesapplis/activite"), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "fantome-"));
 const env = Object.assign({}, process.env); delete env.JAVA_TOOL_OPTIONS;
-execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "Fantome.java"), path.join(src, "Json.java"), path.join(racine, "android-activite/tests/EssaiFantome.java")], { env, stdio: "inherit" });
+execFileSync("javac", ["-encoding", "UTF-8", "-d", path.join(tmp, "classes"), path.join(src, "Fantome.java"), path.join(src, "Json.java"), path.join(src, "SortieMontre.java"), path.join(racine, "android-activite/tests/EssaiFantome.java")], { env, stdio: "inherit" });
 function java(fantome, questions) { const f = path.join(tmp, "f.json"), q = path.join(tmp, "q.txt"), s = path.join(tmp, "s.json"); fs.writeFileSync(f, typeof fantome === "string" ? fantome : JSON.stringify(fantome)); fs.writeFileSync(q, questions.join("\n") + "\n");
   const r = spawnSync("java", ["-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-cp", path.join(tmp, "classes"), "fr.mesapplis.activite.EssaiFantome", f, q, s], { env, encoding: "utf8" }); assert.strictEqual((r.stdout || "").trim(), "OK", r.stderr); return JSON.parse(fs.readFileSync(s, "utf8")); }
 let n = 0; function test(nom, fn) { fn(); n++; console.log("✅ " + nom); }
