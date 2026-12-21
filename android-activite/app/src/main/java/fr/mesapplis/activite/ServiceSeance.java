@@ -672,6 +672,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             if (s == null || e == null) return "{\"seance\":false}";
             org.json.JSONObject c = s.cfgManettes();
             org.json.JSONObject o = new org.json.JSONObject().put("seance", true).put("act", e.activite()).put("debut", e.debut).put("gourde", c.optString("gourde", "eau"));
+            if (s.fantome != null) o.put("fref", s.fantome.ref);   // ⌚ extension 1.2.0 : la montre télécharge ce fantôme (GET /fantome) s'il est nouveau pour elle
             try {   // ⌚ essai 101 : fantôme (écart, arrivée prévue, allure limite) pour la page « Fantôme » de la montre
                 Parcours g = s.gps; Fantome f = s.fantome;
                 if (g != null && f != null && g.aPosition()) {
@@ -694,6 +695,12 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             } catch (Exception ignored) {}
             return o.toString();
         } catch (Exception x) { return "{\"seance\":false}"; }
+    }
+
+    /* ⌚ Extension 1.2.0 : la course du fantôme de la séance en cours, pour le fantôme 100 % montre */
+    static String fantomeMontre() {
+        ServiceSeance s = actif; Fantome f = s == null ? null : s.fantome;
+        try { return f == null ? "{\"ok\":false,\"err\":\"pas de fantome\"}" : f.profilMontre(); } catch (Exception x) { return "{\"ok\":false,\"err\":\"erreur\"}"; }
     }
 
     /* ⌚ Une gorgée notée sur la montre pendant la séance : même chemin que le bouton « boisson » de la manette

@@ -5,15 +5,16 @@
     "appName": "Journal sport",
     "appType": "app",
     "version": {
-      "code": 2,
-      "name": "1.1.0"
+      "code": 3,
+      "name": "1.2.0"
     },
     "icon": "icon.png",
     "vender": "frederic",
-    "description": "Extension d'entrainement : home-trainer, fantome et boisson du Journal ESSAI"
+    "description": "Extension d'entrainement : home-trainer, fantome (aussi 100 % montre) et boisson du Journal ESSAI"
   },
   "permissions": [
-    "data:user.hd.workout"
+    "data:user.hd.workout",
+    "device:os.local_storage"
   ],
   "runtime": {
     "apiVersion": {

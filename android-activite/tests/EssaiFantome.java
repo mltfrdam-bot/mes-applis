@@ -19,6 +19,7 @@ public class EssaiFantome {
             premier = false;
             if (x[0].equals("P")) sb.append(Json.texte(Fantome.phrase(Double.parseDouble(x[1]), Double.parseDouble(x[2]))));
             else if (x[0].equals("Q")) sb.append(Json.texte(Fantome.phrasePrev(Double.parseDouble(x[1]), Double.parseDouble(x[2]))));
+            else if (x[0].equals("M") && f != null) sb.append(f.profilMontre());   // ⌚ « M x x » : profil envoyé à la montre (extension 1.2.0)
             else if (x[0].equals("V") && f != null) {   // « V sec maDist sec0 dist0 » : la prévision
                 double[] v = f.prevision(Double.parseDouble(x[1]), Double.parseDouble(x[2]), Double.parseDouble(x[3]), Double.parseDouble(x[4]));
                 sb.append(v == null ? "null" : "[" + Math.round(v[0]) + "," + Math.round(v[1]) + "," + Math.round(v[2]) + "," + Math.round(v[3]) + "]");

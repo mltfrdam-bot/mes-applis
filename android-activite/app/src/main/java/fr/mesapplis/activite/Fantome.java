@@ -60,6 +60,24 @@ final class Fantome {
     /** Le fantôme tel qu'il a été reçu : rangé dans la séance, pour pouvoir refaire le bilan plus tard. */
     String json() { return source; }
 
+    /**
+     * ⌚ Fantôme 100 % montre (extension 1.2.0, 21/12/2026) : la course du fantôme envoyée à la montre (GET /fantome),
+     * une distance (m, entière) toutes les 5 s comptées depuis SON départ (sa première position GPS), jusqu'à son arrivée.
+     * La montre la garde en mémoire : elle peut ensuite courir contre ce fantôme sans le téléphone.
+     */
+    String profilMontre() {
+        int t = temps(), pasM = 5;
+        StringBuilder b = new StringBuilder("{\"ok\":true,\"ref\":").append(ref).append(",\"nom\":").append(Json.texte(nom))
+            .append(",\"pas\":").append(pasM).append(",\"temps\":").append(t).append(",\"dist\":").append(dist).append(",\"prof\":[");
+        for (int s = 0; ; s += pasM) {
+            int x = Math.min(s, t);
+            if (s > 0) b.append(',');
+            b.append(Math.round(distA(x)));
+            if (x >= t) break;
+        }
+        return b.append("]}").toString();
+    }
+
     /** Temps de course du fantôme (depuis sa première position). */
     int temps() { return Math.max(0, duree - premier); }
 

@@ -67,6 +67,8 @@ public class LienMontre {
             Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
         } else if (ligne1.startsWith("GET /favoris")) {
             rep = favoris(app);
+        } else if (ligne1.startsWith("GET /fantome")) {
+            rep = ServiceSeance.fantomeMontre();
         } else if (ligne1.startsWith("GET /etat")) {
             rep = ServiceSeance.etatMontre();
         } else {
