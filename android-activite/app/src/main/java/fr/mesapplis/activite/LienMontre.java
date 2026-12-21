@@ -112,7 +112,7 @@ public class LienMontre {
                     recus.put(id); deja.add(id); vus.put(id); continue;
                 }
                 if (type.equals("fantRecu")) {   // ⌚ 1.3.1 : la montre a gardé le fantôme → bouton « ⌚ Reçu ✅ » dans le Journal
-                    try (FileOutputStream o = new FileOutputStream(new File(ServiceSeance.dossierDonnees(app), "fantome-montre-recu.txt"))) { o.write(String.valueOf(n.optLong("ref", 0)).getBytes(StandardCharsets.UTF_8)); }
+                    try (FileOutputStream fo = new FileOutputStream(new File(ServiceSeance.dossierDonnees(app), "fantome-montre-recu.txt"))) { fo.write(String.valueOf(n.optLong("ref", 0)).getBytes(StandardCharsets.UTF_8)); }
                     recus.put(id); deja.add(id); vus.put(id); continue;
                 }
                 if (type.equals("sortie")) {   // ⌚ 1.3.0 : sortie enregistrée par la montre → enregistrement « rec-<début>.json » (rangé dans l'Historique par la page)
