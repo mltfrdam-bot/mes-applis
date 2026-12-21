@@ -711,7 +711,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         ServiceSeance s = actif; if (s == null || s.enr == null || ml <= 0) return false;
         try {
             org.json.JSONObject c = s.cfgManettes();
-            String type = "gourde".equals(k) ? c.optString("gourde", "eau") : "eau";
+            String type = "erable".equals(k) ? "erable" : "gourde".equals(k) ? c.optString("gourde", "eau") : "eau";   // ⌚ 2.0.0 : bouton « Erable » direct
             double su = "eau".equals(type) ? 0 : c.optDouble("s", 0), sl = "eau".equals(type) ? 0 : c.optDouble("sl", 0);
             org.json.JSONObject o = new org.json.JSONObject().put("ts", ts).put("ml", ml).put("type", type).put("note", "Pendant la séance (⌚ montre)");
             if (!"eau".equals(type)) o.put("kcal", Math.round(ml * su * 4)).put("glucides", Math.round(ml * su * 10) / 10.0);

@@ -19,6 +19,7 @@ AppSideService(
       if (req.method === 'notes') this.appel('post', '/montre', { notes: req.params.notes }, 0, [], res)
       else if (req.method === 'favoris') this.appel('get', '/favoris', null, 0, [], res)
       else if (req.method === 'etat') this.appel('get', '/etat', null, 0, [], res)
+      else if (req.method === 'action') this.appel('get', '/action?a=' + encodeURIComponent((req.params && req.params.a) || '') + '&t=' + encodeURIComponent((req.params && req.params.t) || ''), null, 0, [], res)   // 2.0.0 : annonce / dictee
       else if (req.method === 'musique') this.appel('get', '/musique?c=' + encodeURIComponent((req.params && req.params.c) || 'etat'), null, 0, [], res)   // 🎵 1.4.0
       else if (req.method === 'fantome') this.appel('get', '/fantome', null, 0, [], res)   // 👻 1.2.0 : fantôme à garder dans la montre
     },

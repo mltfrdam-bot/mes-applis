@@ -67,6 +67,8 @@ public class LienMontre {
             Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
         } else if (ligne1.startsWith("GET /favoris")) {
             rep = favoris(app);
+        } else if (ligne1.startsWith("GET /action")) {   // ⌚ 2.0.0 : « dire » (annonce, musique en pause) ou « note » (dictée de séance sur le téléphone)
+            rep = action(app, ligne1);
         } else if (ligne1.startsWith("GET /musique")) {   // ⌚ 1.4.0 : écran Musique de la montre
             java.util.regex.Matcher mc = java.util.regex.Pattern.compile("[?&]c=([a-z]+)").matcher(ligne1);
             rep = Musique.commande(app, mc.find() ? mc.group(1) : "etat");
@@ -114,6 +116,10 @@ public class LienMontre {
                     }
                     recus.put(id); deja.add(id); vus.put(id); continue;
                 }
+                if (type.equals("sensation")) {   // ⌚ 2.0.0 : ressenti touché sur la montre → note de la séance en cours (comme une note dictée)
+                    try { ServiceSeance.evtMontre(new org.json.JSONObject().put("ts", ts).put("k", "vnote").put("t", "Sensation : " + n.optString("lib", "?")).put("ctx", "⌚ montre")); } catch (Exception ignored) {}
+                    recus.put(id); deja.add(id); vus.put(id); continue;
+                }
                 if (type.equals("fantRecu")) {   // ⌚ 1.3.1 : la montre a gardé le fantôme → bouton « ⌚ Reçu ✅ » dans le Journal
                     try (FileOutputStream fo = new FileOutputStream(new File(ServiceSeance.dossierDonnees(app), "fantome-montre-recu.txt"))) { fo.write(String.valueOf(n.optLong("ref", 0)).getBytes(StandardCharsets.UTF_8)); }
                     recus.put(id); deja.add(id); vus.put(id); continue;
@@ -150,6 +156,20 @@ public class LienMontre {
         } catch (Exception e) {
             return "{\"ok\":false,\"err\":" + Json.texte(String.valueOf(e.getMessage())) + ",\"recus\":" + recus + "}";
         }
+    }
+
+    static String action(Context app, String ligne1) {
+        try {
+            String q = ligne1.split(" ")[1]; int i = q.indexOf('?'); q = i < 0 ? "" : q.substring(i + 1);
+            String a = "", t = "";
+            for (String kv : q.split("&")) { int e = kv.indexOf('='); if (e < 0) continue; String k = kv.substring(0, e), v = java.net.URLDecoder.decode(kv.substring(e + 1), "UTF-8"); if (k.equals("a")) a = v; else if (k.equals("t")) t = v; }
+            if (a.equals("dire")) { Annonce.dire(app, t); return "{\"ok\":true}"; }
+            if (a.equals("note")) {
+                if (NoteVocale.actif != null) return "{\"ok\":false,\"err\":\"note deja ouverte\"}";
+                ServiceTelecommande.ouvrirNote(app, "seance", "ECRAN", t); return "{\"ok\":true}";
+            }
+            return "{\"ok\":false,\"err\":\"action inconnue\"}";
+        } catch (Exception e) { return "{\"ok\":false,\"err\":\"action\"}"; }
     }
 
     // ---------- ⌚ 1.3.0 : fantôme envoyé à la montre sans séance ----------

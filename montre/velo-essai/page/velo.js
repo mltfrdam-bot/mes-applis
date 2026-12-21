@@ -16,6 +16,10 @@
 // boire, musique ; velo : cockpit, Journal, musique. Ecran MUSIQUE : pilote le lecteur du telephone (GET /musique). La sortie part
 // au Journal des que la seance est en pause (et sa version complete a la fin).
 // 1.4.1 : l'ecran Musique reste affiche (pas de retour seul) ; une seule sortie par seance meme si la page est rouverte.
+// 2.0.0 (21/12/2026) : ECRANS EN CROIX. On touche le BORD de l'ecran pour aller de ce cote (bord oppose = retour au centre) :
+//   centre = avance/retard (vert/rouge), arrivee prevue, allure limite — toucher le milieu = annonce vocale (musique en pause)
+//   haut = encouragement + annonce ; gauche = sensation (5 boutons) + micro (dictee sur le telephone) ;
+//   droite = alimentation (eau, erable, raisin +1) ; bas = musique. En velo : centre = cockpit, haut = Journal (km/h, km).
 // Textes sans accents, comme « Noter » (police de la montre).
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop, align, text_style, event, edit_widget_group_type, sport_data } from '@zos/ui'
@@ -45,9 +49,11 @@ let fantM = null, chargeEnCours = false, chargeMsg = ''     // 👻 fantôme gar
 let mSec = null, mD = null, mHist = [], mArrivee = 0, mEtat = null, mLuMs = 0
 let memoire = null
 let confirmeRef = null
-let ecran = 0, ecranMs = 0, cleVue = '', dernierHt = null, attTitre = '', attSous = '', musEtat = null, musMsg = ''
+let cote = 'c', ecranMs = 0, raisins = 0, sensLib = '', cleVue = '', dernierHt = null, attTitre = '', attSous = '', musEtat = null, musMsg = ''
 let secPrec = -1, arretTours = 0, envoyePause = 0
-const NB = { fantome: 4, velo: 3, boire: 2, attente: 2 }
+const OPPOSE = { h: 'b', b: 'h', g: 'd', d: 'g' }
+const NOMS_COTE = { h: 'Encouragement', b: 'Musique', g: 'Sensation', d: 'Manger / boire' }
+const SENS = [['Tres facile', 0x2e7d32], ['Facile', 0x558b2f], ['Moyen', 0xf9a825], ['Dur', 0xef6c00], ['Tres dur', 0xc62828]]
 let affin = {}, mKmh = 0, enr = null, actTel = '', htVu = false, nEnr = 0, fcCapteur = null
 function memo() { if (!memoire) { try { memoire = new LocalStorage() } catch (e) { memoire = null } } return memoire }
 function imperial() { try { return getDistanceUnit() === DISTANCE_UNIT_IMPERIAL } catch (e) { return false } }
@@ -136,7 +142,7 @@ DataWidget(
         if (file.length) this.envoyer()
         if (nTour % 4 === 0) sonder()                // toutes les 12 s
         this.lireMontre()                            // 👻 distance et temps de la montre (fantôme montre)
-        if (ecran && !w.musEtat && Date.now() - ecranMs > 15000) { ecran = 0; this.dessiner(mode) }   // retour seul a l'ecran 1 (pas depuis Musique : 1.4.1)
+        if (cote !== 'c' && cote !== 'b' && cote !== 'g' && Date.now() - ecranMs > 15000) { cote = 'c'; this.dessiner(mode) }   // retour seul au centre (pas depuis Musique ni Sensation)
         // seance en pause (temps fige 9 s) : la sortie part tout de suite (la fin la completera)
         if (mSec > 0 && mSec === secPrec) arretTours++; else { arretTours = 0; secPrec = mSec }
         if (arretTours === 3 && enr && enr.d.length > envoyePause) { envoyePause = enr.d.length; this.envoyerSortie() }
@@ -149,33 +155,43 @@ DataWidget(
     // ---------- écrans ----------
     vider() { vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {} },
     dessiner(m) {
-      if (m !== mode) ecran = 0
-      const cle = m + ':' + ecran
+      if (m !== mode) cote = 'c'
+      const cle = m + ':' + cote
       if (cle === cleVue) return
       this.vider(); mode = m; cleVue = cle
-      const E = {
-        fantome: [this.ecranFantome, this.ecranDetails, this.ecranBoire, this.ecranMusique],
-        velo: [this.ecranVelo, this.ecranJournal, this.ecranMusique],
-        boire: [this.ecranBoire, this.ecranMusique],
-        attente: [this.ecranAttente, this.ecranMusique],
-      }[m] || [this.ecranAttente]
-      E[Math.min(ecran, E.length - 1)].call(this)
-      const n = NB[m] || 1
-      if (n > 1) vue.push(createWidget(widget.BUTTON, { x: px(165), y: px(350), w: px(150), h: px(50), radius: px(25), normal_color: 0x37474f, press_color: 0x263238, text: '> ' + (ecran + 1) + '/' + n, text_size: px(28), click_func: () => this.suivant() }))
-      w.pied = T(100, 404, 280, 44, 15, 0x757575, '', true)
+      if (cote === 'c') { if (m === 'velo') this.ecranVelo(); else if (m === 'fantome') this.ecranFantome(); else this.ecranAttente() }
+      else if (cote === 'h') { if (m === 'velo') this.ecranJournal(); else this.ecranHaut() }
+      else if (cote === 'g') this.ecranSensation()
+      else if (cote === 'd') this.ecranManger()
+      else this.ecranMusique()
+      this.bords()
+      w.pied = null
       this.majPied()
       this.reafficher()
     },
-    suivant() { vibrer(40); ecran = (ecran + 1) % (NB[mode] || 1); ecranMs = Date.now(); this.dessiner(mode); if (w.musEtat) this.musique('etat') },
+    // les 4 bords : au centre, chacun mene a son ecran ; sur un cote, seul le bord oppose (retour au centre)
+    bords() {
+      const Z = { h: [90, 2, 300, 66], b: [90, 414, 300, 64], g: [0, 90, 64, 300], d: [416, 90, 64, 300] }
+      const fl = { h: '^', b: 'v', g: '<', d: '>' }
+      Object.keys(Z).forEach((k) => {
+        let vers = null, txt = ''
+        if (cote === 'c') { vers = k; txt = k === 'h' || k === 'b' ? fl[k] + ' ' + (mode === 'velo' && k === 'h' ? 'Journal' : NOMS_COTE[k]) : fl[k] }
+        else if (OPPOSE[cote] === k) { vers = 'c'; txt = k === 'h' || k === 'b' ? fl[k] + ' Retour' : fl[k] }
+        if (!vers) return
+        const z = Z[k]
+        vue.push(createWidget(widget.BUTTON, { x: px(z[0]), y: px(z[1]), w: px(z[2]), h: px(z[3]), radius: px(20), normal_color: 0x000000, press_color: 0x37474f, color: 0x9e9e9e, text: txt, text_size: px(k === 'h' || k === 'b' ? 24 : 34), click_func: () => this.aller(vers) }))
+      })
+    },
+    aller(v) { vibrer(40); cote = v; ecranMs = Date.now(); this.dessiner(mode); if (w.musEtat) this.musique('etat') },
     // remet les dernieres valeurs sur l'ecran qui vient d'etre dessine
     reafficher() {
       if (mode === 'fantome') this.afficherFantome(telF)
       else if (mode === 'velo' && dernierHt) this.afficherVelo(dernierHt)
       else if (mode === 'attente') { ecrire(w.titre, attTitre || 'Journal'); ecrire(w.sous, attSous || 'Connexion au telephone...') }
-      ecrire(w.bu, 'Bu : ' + bu / 10 + ' cl')
-      this.afficherMusique()
+      ecrire(w.bu, 'Bu ' + bu / 10 + ' cl' + (raisins ? ' . ' + raisins + ' raisin' + (raisins > 1 ? 's' : '') : ''))
+      this.afficherMusique(); this.majEncourage()
     },
-    ecranAttente() { w.titre = T(40, 140, 400, 70, 40, 0xffffff, 'Journal'); w.sous = T(50, 215, 380, 120, 28, 0x9e9e9e, 'Connexion au telephone...', true) },
+    ecranAttente() { w.titre = T(70, 120, 340, 70, 40, 0xffffff, 'Journal'); w.sous = T(70, 195, 340, 150, 28, 0x9e9e9e, 'Connexion au telephone...', true) },
     ecranDetails() {
       w.prev = T(20, 70, 440, 64, 46, 0xffd54f, '')
       w.reste = T(20, 140, 440, 56, 40, 0xffffff, '')
@@ -183,17 +199,18 @@ DataWidget(
       w.allure = T(20, 260, 440, 56, 36, 0xbdbdbd, '')
     },
     ecranJournal() {
-      w.jkmh = T(20, 60, 440, 90, 76, 0x80deea, '--')
-      w.jdist = T(20, 150, 440, 70, 58, 0xffffff, '--')
-      w.jw = T(20, 218, 440, 40, 30, 0xffd54f, '')
-      this.boutonsBoire(262, 60, 26)
+      w.jkmh = T(66, 84, 348, 90, 76, 0x80deea, '--')
+      w.jdist = T(66, 176, 348, 70, 58, 0xffffff, '--')
+      w.jw = T(66, 248, 348, 40, 28, 0xffd54f, '')
+      w.aide = T(90, 300, 300, 30, 20, 0x616161, 'Touche = annonce')
+      ;[w.jkmh, w.jdist, w.jw, w.aide].forEach((x) => { try { x.addEventListener(event.CLICK_DOWN, () => this.annoncer()) } catch (e) {} })
     },
     ecranMusique() {
-      T(90, 56, 300, 36, 28, 0x9e9e9e, 'Musique du telephone')
-      w.musEtat = T(30, 96, 420, 44, 30, 0xffffff, '...')
+      T(90, 72, 300, 34, 26, 0x9e9e9e, 'Musique du telephone')
+      w.musEtat = T(30, 106, 420, 40, 30, 0xffffff, '...')
       const B = (x, y, wd, h, t, c, col) => vue.push(createWidget(widget.BUTTON, { x: px(x), y: px(y), w: px(wd), h: px(h), radius: px(26), normal_color: col || 0x1565c0, press_color: 0x0d47a1, text: t, text_size: px(40), click_func: () => { vibrer(50); this.musique(c) } }))
-      B(36, 148, 130, 110, '|<<', 'prec'); B(175, 148, 130, 110, '> ||', 'pp', 0x2e7d32); B(314, 148, 130, 110, '>>|', 'suiv')
-      B(90, 270, 140, 70, 'vol -', 'vmoins', 0x455a64); B(250, 270, 140, 70, 'vol +', 'vplus', 0x455a64)
+      B(36, 152, 130, 110, '|<<', 'prec'); B(175, 152, 130, 110, '> ||', 'pp', 0x2e7d32); B(314, 152, 130, 110, '>>|', 'suiv')
+      B(90, 274, 140, 70, 'vol -', 'vmoins', 0x455a64); B(250, 274, 140, 70, 'vol +', 'vplus', 0x455a64)
     },
     afficherMusique() {
       if (!w.musEtat) return
@@ -209,19 +226,19 @@ DataWidget(
       } catch (e) { musEtat = { ok: false, err: 'request' }; this.afficherMusique() }
     },
     ecranVelo() {
-      w.panneau = T(40, 52, 400, 64, 42, 0xffd600, 'Panneau : ...')
+      w.panneau = T(66, 72, 348, 56, 40, 0xffd600, 'Panneau : ...')
       w.panneau.addEventListener(event.CLICK_DOWN, () => { vibrer(60); this.demander() })
-      w.depuis = T(60, 114, 360, 30, 20, 0x9e9e9e, '')
+      w.depuis = T(90, 126, 300, 26, 20, 0x9e9e9e, '')
       const liste = [
-        { t: sport_data.HR, x: 62, y: 150, c: 0xff5252 },
-        { t: sport_data.DEVICE_POWER, x: 242, y: 150, c: 0xffd54f },
-        { t: sport_data.DEVICE_CADENCE, x: 62, y: 246, c: 0x4fc3f7 },
-        { t: sport_data.DURATION_NET, x: 242, y: 246, c: 0xffffff },
+        { t: sport_data.HR, x: 66, y: 154, c: 0xff5252 },
+        { t: sport_data.DEVICE_POWER, x: 242, y: 154, c: 0xffd54f },
+        { t: sport_data.DEVICE_CADENCE, x: 66, y: 248, c: 0x4fc3f7 },
+        { t: sport_data.DURATION_NET, x: 242, y: 248, c: 0xffffff },
       ]
       liste.forEach((d, i) => {
         try {
           vue.push(createWidget(widget.SPORT_DATA, {
-            x: px(d.x), y: px(d.y), w: px(176), h: px(88),
+            x: px(d.x), y: px(d.y), w: px(172), h: px(88),
             edit_id: i + 1, category: edit_widget_group_type.SPORTS, default_type: d.t,
             text_size: px(40), text_color: d.c, sub_text_visible: true, sub_text_size: px(20), sub_text_color: 0x9e9e9e,
             rect_visible: true, line_color: 0x424242,
@@ -230,11 +247,32 @@ DataWidget(
       })
     },
     ecranFantome() {
-      w.source = T(90, 58, 300, 32, 24, 0x9e9e9e, '')
-      w.ecart = T(10, 96, 460, 124, 104, 0xffffff, '--')
-      w.ecart.addEventListener(event.CLICK_DOWN, () => { vibrer(60); this.demander() })
-      w.sous = T(30, 222, 420, 48, 36, 0xdddddd, '')
-      w.tel = T(30, 274, 420, 48, 34, 0x80deea, '')
+      const ann = () => this.annoncer()
+      w.ecart = T(66, 76, 348, 96, 84, 0xffffff, '--')
+      w.sous = T(66, 170, 348, 40, 30, 0xdddddd, '')
+      w.prev = T(66, 214, 348, 46, 36, 0xffd54f, '')
+      w.limite = T(66, 262, 348, 46, 34, 0x80deea, '')
+      w.tel = T(66, 312, 348, 34, 24, 0x9e9e9e, '')
+      w.aide = T(90, 350, 300, 30, 20, 0x616161, 'Touche = annonce')
+      ;[w.ecart, w.sous, w.prev, w.limite, w.tel, w.aide].forEach((x) => { try { x.addEventListener(event.CLICK_DOWN, ann) } catch (e) {} })
+    },
+    ecranHaut() {
+      w.encour = T(70, 80, 340, 150, 34, 0xffffff, '', true)
+      w.resume = T(70, 232, 340, 40, 28, 0x9e9e9e, '')
+      vue.push(createWidget(widget.BUTTON, { x: px(120), y: px(282), w: px(240), h: px(100), radius: px(30), normal_color: 0x2e7d32, press_color: 0x1b5e20, text: 'Annonce', text_size: px(40), click_func: () => this.annoncer() }))
+      this.majEncourage()
+    },
+    ecranSensation() {
+      SENS.forEach((x, i) => vue.push(createWidget(widget.BUTTON, { x: px(70), y: px(76 + i * 60), w: px(236), h: px(54), radius: px(20), normal_color: x[1], press_color: 0x212121, text: x[0], text_size: px(28), click_func: () => this.sentir(i) })))
+      vue.push(createWidget(widget.BUTTON, { x: px(314), y: px(136), w: px(96), h: px(180), radius: px(30), normal_color: 0xb71c1c, press_color: 0x7f0000, text: 'Micro', text_size: px(28), click_func: () => this.dicter() }))
+      w.sens = T(70, 378, 340, 30, 22, 0xbdbdbd, sensLib ? 'Note : ' + sensLib : '')
+    },
+    ecranManger() {
+      const B = (y, t, col, f) => vue.push(createWidget(widget.BUTTON, { x: px(100), y: px(y), w: px(280), h: px(92), radius: px(28), normal_color: col, press_color: 0x212121, text: t, text_size: px(36), click_func: f }))
+      B(78, 'Eau +5 cl', 0x1565c0, () => this.boire('eau'))
+      B(178, 'Erable +5 cl', 0xb45f00, () => this.boire('erable'))
+      B(278, 'Raisin +1', 0x6a1b9a, () => this.grignoter())
+      w.bu = T(90, 376, 300, 32, 24, 0x90caf9, '')
     },
     ecranBoire() {
       w.titre = T(60, 60, 360, 44, 32, 0xffffff, 'Boire')
@@ -330,9 +368,10 @@ DataWidget(
       }
       const devant = haut.m >= 0
       if (!haut.fini) { const sg = devant ? 1 : -1; const change = fantSigne && sg !== fantSigne; if (change) vibrer(sg > 0 ? 200 : 600); fantSigne = sg
-        if (change && !w.musEtat && (ecran !== 0 || mode !== 'fantome')) { ecran = 0; this.dessiner('fantome'); return } }
+        if (change && cote !== 'b' && cote !== 'g' && cote !== 'c') { cote = 'c'; this.dessiner('fantome'); return } }
       ecrire(w.ecart, (devant ? '+' : '-') + Math.abs(haut.m) + ' m'); couleur(w.ecart, devant ? 0x66bb6a : 0xef5350)
-      ecrire(w.sous, (devant ? 'devant' : 'derriere') + ', soit ' + ecartTxt(haut.s).replace('+', '').replace('-', ''))
+      ecrire(w.sous, (devant ? 'devant' : 'derriere') + ' . ' + ecartTxt(haut.s).replace('+', '').replace('-', '')); couleur(w.sous, devant ? 0x66bb6a : 0xef5350)
+      this.majEncourage()
       let limite = ''
       if (m && mArrivee) { ecrire(w.prev, 'Arrivee : ' + ecartTxt(m.s)); couleur(w.prev, m.s >= 0 ? 0x66bb6a : 0xef5350) }
       else if (haut.fini) { ecrire(w.prev, 'Fantome arrive'); couleur(w.prev, 0xffd54f) }
@@ -341,7 +380,7 @@ DataWidget(
         limite = haut.prev.tenir > 0 ? 'Limite ' + allureTxt(haut.prev.tenir) : ''
       } else { ecrire(w.prev, 'Prevision dans 30 s'); couleur(w.prev, 0xffd54f) }
       // ligne de comparaison : l'autre source
-      if (m) ecrire(w.tel, f ? 'Tel : ' + (f.m >= 0 ? '+' : '-') + Math.abs(f.m) + ' m . ' + kmTxt(f.d || 0) : 'Tel : absent' + (telVuMs ? ' (vu il y a ' + duree(Date.now() - telVuMs) + ')' : ''))
+      if (m) ecrire(w.tel, f ? 'Tel ' + (f.m >= 0 ? '+' : '-') + Math.abs(f.m) + ' m' : 'Tel absent')
       else ecrire(w.tel, fantM ? (mSec > 0 ? 'Montre : distance illisible' : 'Montre : seance pas lancee') : 'Montre : ' + (chargeMsg || 'fantome pas recu'))
       const reste = Math.max(0, (haut.total || 0) - (haut.d || 0))
       ecrire(w.reste, 'Reste ' + kmTxt(reste)); ecrire(w.limite, limite)
@@ -412,8 +451,59 @@ DataWidget(
       const t = Date.now()
       file.push({ id: 'ext-' + t, t, type: 'boisson', k, ml: GORGEE })
       bu += GORGEE
-      ecrire(w.bu, 'Bu : ' + bu / 10 + ' cl')
+      ecrire(w.bu, 'Bu ' + bu / 10 + ' cl' + (raisins ? ' . ' + raisins + ' raisin' + (raisins > 1 ? 's' : '') : ''))
+      ecranMs = Date.now()
       this.envoyer()
+    },
+    grignoter() {
+      vibrer(80); raisins++; ecranMs = Date.now()
+      const t = Date.now(); file.push({ id: 'ext-r-' + t, t, type: 'ravito', k: 'raisins', q: 0.5, n: 1 })
+      ecrire(w.bu, 'Bu ' + bu / 10 + ' cl . ' + raisins + ' raisin' + (raisins > 1 ? 's' : ''))
+      this.envoyer()
+    },
+    sentir(i) {
+      vibrer(80); sensLib = SENS[i][0]
+      const t = Date.now(); file.push({ id: 'ext-s-' + t, t, type: 'sensation', v: i + 1, lib: sensLib })
+      ecrire(w.sens, 'Note : ' + sensLib); this.envoyer()
+    },
+    dicter() {
+      vibrer(120); ecrire(w.sens, 'Telephone : je t\'ecoute...')
+      this.action('note', '', (r) => ecrire(w.sens, r && r.ok ? 'Parle. Finis par « termine »' : 'Telephone : ' + ((r && r.err) || 'pas de reponse')))
+    },
+    action(a, t, fin) {
+      try {
+        this.request({ method: 'action', params: { a, t } })
+          .then((r) => { if (fin) fin(r) })
+          .catch(() => { if (fin) fin({ ok: false, err: 'pas de reponse' }) })
+      } catch (e) { if (fin) fin({ ok: false, err: 'request' }) }
+    },
+    // le recap lu par le telephone (musique en pause pendant la phrase)
+    recapTxt() {
+      if (mode === 'velo' && dernierHt) { const h = dernierHt; return (h.kmh !== undefined ? Math.round(h.kmh) + ' kilometres heure. ' : '') + (h.dv !== undefined ? (h.dv / 1000).toFixed(1).replace('.', ',') + ' kilometres. ' : '') + (h.w >= 0 ? h.w + ' watts. ' : '') + (h.fc ? 'Coeur ' + h.fc + '.' : '') }
+      const e = mEtat || telF
+      if (!e) return mD ? (mD / 1000).toFixed(2).replace('.', ',') + ' kilometres.' : 'Pas encore de mesure.'
+      const mm = (sec) => { const v = Math.abs(Math.round(sec)), n = Math.floor(v / 60); return v >= 60 ? n + (n > 1 ? ' minutes ' : ' minute ') + (v % 60 ? v % 60 : '') : v + ' secondes' }
+      let t = Math.abs(e.m) + ' metres ' + (e.m >= 0 ? 'devant' : 'derriere') + ', soit ' + mm(e.s) + '. '
+      if (e.prev) t += 'Arrivee prevue ' + mm(e.prev.e) + (e.prev.e >= 0 ? " d'avance. " : ' de retard. ') + (e.prev.tenir > 0 ? 'Allure limite ' + Math.floor(e.prev.tenir / 60) + ' ' + (e.prev.tenir % 60) + '.' : '')
+      else if (e.fini) t += 'Fantome arrive.'
+      return t
+    },
+    annoncer() {
+      vibrer(60); ecranMs = Date.now()
+      ecrire(w.aide, 'Annonce...')
+      this.action('dire', this.recapTxt(), (r) => ecrire(w.aide, r && r.ok ? 'Touche = annonce' : 'Telephone : ' + ((r && r.err) || 'absent')))
+    },
+    majEncourage() {
+      if (!w.encour) return
+      const e = mEtat || telF
+      let t = 'Belle sortie, continue comme ca !'
+      if (e) {
+        if (e.fini) t = e.m >= 0 ? 'Fantome battu, bravo !' : 'Fantome arrive. Termine fort !'
+        else if (e.m >= 0) t = e.prev && e.prev.e < 0 ? 'Devant, mais il revient. Garde ton rythme !' : 'Tu tiens le fantome. Garde ce rythme !'
+        else t = e.m > -30 ? 'Il est tout pres. Accroche-toi !' : 'Respire, relance doucement. Chaque metre compte.'
+      }
+      ecrire(w.encour, t)
+      ecrire(w.resume, e ? (e.m >= 0 ? '+' : '-') + Math.abs(e.m) + ' m . ' + kmTxt(e.d || mD || 0) : kmTxt(mD || 0))
     },
     envoyer() {
       if (envoiEnCours || !file.length) return

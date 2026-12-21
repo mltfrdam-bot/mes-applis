@@ -151,7 +151,7 @@ public class ServiceTelecommande extends Service implements LienManettes.Ecoute 
     private void ouvrirNote(String cat, String lettre) { ouvrirNote(this, cat, lettre, ""); }
 
     /** Ouvre l'écran de dictée depuis un service (télécommande ou séance) : notification « plein écran » + ouverture directe si permise. */
-    static void ouvrirNote(Service sv, String cat, String lettre, String ctx) {
+    static void ouvrirNote(android.content.Context sv, String cat, String lettre, String ctx) {   // Context : aussi depuis la montre (extension 2.0.0)
         NotificationManager nm = (NotificationManager) sv.getSystemService(NOTIFICATION_SERVICE);
         if (nm == null) return;
         NotificationChannel c = new NotificationChannel(CANAL_NOTE, "Télécommande : note vocale", NotificationManager.IMPORTANCE_HIGH);
