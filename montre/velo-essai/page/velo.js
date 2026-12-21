@@ -15,6 +15,7 @@
 // 1.4.0 (21/12/2026) : PLUSIEURS ECRANS (fleche > en bas, retour seul a l'ecran 1 apres 15 s) — marche/footing : fantome, details,
 // boire, musique ; velo : cockpit, Journal, musique. Ecran MUSIQUE : pilote le lecteur du telephone (GET /musique). La sortie part
 // au Journal des que la seance est en pause (et sa version complete a la fin).
+// 1.4.1 : l'ecran Musique reste affiche (pas de retour seul) ; une seule sortie par seance meme si la page est rouverte.
 // Textes sans accents, comme « Noter » (police de la montre).
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop, align, text_style, event, edit_widget_group_type, sport_data } from '@zos/ui'
@@ -26,8 +27,8 @@ import { getDistanceUnit, DISTANCE_UNIT_IMPERIAL } from '@zos/settings'
 import * as FM from '../utils/fantome'
 import * as SO from '../utils/sortie'
 
-const SONDES = ['distance', 'duration', 'speed', 'pace', 'cadence', 'heart_rate', 'power']   // les 2 dernières ne sont pas dans la doc
-const NOMS = { distance: 'dist', duration: 'temps', speed: 'vit', pace: 'allure', cadence: 'cad', heart_rate: 'fc', power: 'W' }
+const SONDES = ['distance', 'duration', 'speed', 'pace', 'cadence', 'heart_rate', 'power', 'hr', 'heartRate', 'heart']   // 1.4.1 : autres noms essayes pour la FC   // les 2 dernières ne sont pas dans la doc
+const NOMS = { distance: 'dist', duration: 'temps', speed: 'vit', pace: 'allure', cadence: 'cad', heart_rate: 'fc', power: 'W', hr: 'hr', heartRate: 'heartRate', heart: 'heart' }
 const GORGEE = 50
 const NOM_GOURDE = { erable: 'Erable', sucre: 'Sucre-sel', eau: 'Gourde' }
 
@@ -51,7 +52,12 @@ let affin = {}, mKmh = 0, enr = null, actTel = '', htVu = false, nEnr = 0, fcCap
 function memo() { if (!memoire) { try { memoire = new LocalStorage() } catch (e) { memoire = null } } return memoire }
 function imperial() { try { return getDistanceUnit() === DISTANCE_UNIT_IMPERIAL } catch (e) { return false } }
 function chargerMemo() { try { const m = memo(); const t = m && m.getItem('fantome', ''); const F = t ? JSON.parse(t) : null; if (FM.valide(F)) fantM = F } catch (e) {} }
-function fcMontre() { try { if (!fcCapteur && capteurs.HeartRate) fcCapteur = new capteurs.HeartRate(); const v = fcCapteur ? fcCapteur.getCurrent() : 0; return v > 30 && v < 230 ? v : 0 } catch (e) { return 0 } }
+let fcSource = ''
+function fcMontre() {
+  try { if (!fcCapteur && capteurs.HeartRate) fcCapteur = new capteurs.HeartRate(); const v = fcCapteur ? fcCapteur.getCurrent() : 0; if (v > 30 && v < 230) { fcSource = 'capteur'; return v } } catch (e) {}
+  for (const k of ['heart_rate', 'hr', 'heartRate', 'heart']) { const v = parseFloat(sonde[k]); if (v > 30 && v < 230) { fcSource = k; return v } }   // 1.4.1 : sinon la FC lue par getSportData
+  fcSource = 'aucune'; return 0
+}
 function garderEnr() { try { const m = memo(); if (m) m.setItem('enr', enr ? JSON.stringify(enr) : '') } catch (e) {} }
 function lireEnr() { try { const m = memo(); const t = m && m.getItem('enr', ''); return t ? JSON.parse(t) : null } catch (e) { return null } }
 function enAttente() { try { const m = memo(); const t = m && m.getItem('sorties', ''); return t ? JSON.parse(t) : [] } catch (e) { return [] } }
@@ -105,7 +111,9 @@ DataWidget(
     },
     onResume() { this.lancer(); this.demander() },
     onPause() { this.arreter() },
-    onDestroy() { this.arreter(); this.finirSortie() },
+    // 1.4.1 : la page est detruite aussi quand on change de page sur la montre : on garde la sortie EN COURS (meme debut),
+    // on envoie juste ce qu'on a ; elle continue a la reouverture (avant : nouvelle sortie a chaque fois = doublons)
+    onDestroy() { this.arreter(); if (enr) { garderEnr(); this.envoyerSortie() } },
     // fin de la seance de la montre : la sortie part au Journal (et reste gardee jusqu'a ce qu'il confirme)
     finirSortie() {
       if (!enr) return
@@ -128,7 +136,7 @@ DataWidget(
         if (file.length) this.envoyer()
         if (nTour % 4 === 0) sonder()                // toutes les 12 s
         this.lireMontre()                            // 👻 distance et temps de la montre (fantôme montre)
-        if (ecran && Date.now() - ecranMs > 15000) { ecran = 0; this.dessiner(mode) }   // retour seul a l'ecran 1
+        if (ecran && !w.musEtat && Date.now() - ecranMs > 15000) { ecran = 0; this.dessiner(mode) }   // retour seul a l'ecran 1 (pas depuis Musique : 1.4.1)
         // seance en pause (temps fige 9 s) : la sortie part tout de suite (la fin la completera)
         if (mSec > 0 && mSec === secPrec) arretTours++; else { arretTours = 0; secPrec = mSec }
         if (arretTours === 3 && enr && enr.d.length > envoyePause) { envoyePause = enr.d.length; this.envoyerSortie() }
@@ -322,7 +330,7 @@ DataWidget(
       }
       const devant = haut.m >= 0
       if (!haut.fini) { const sg = devant ? 1 : -1; const change = fantSigne && sg !== fantSigne; if (change) vibrer(sg > 0 ? 200 : 600); fantSigne = sg
-        if (change && (ecran !== 0 || mode !== 'fantome')) { ecran = 0; this.dessiner('fantome'); return } }
+        if (change && !w.musEtat && (ecran !== 0 || mode !== 'fantome')) { ecran = 0; this.dessiner('fantome'); return } }
       ecrire(w.ecart, (devant ? '+' : '-') + Math.abs(haut.m) + ' m'); couleur(w.ecart, devant ? 0x66bb6a : 0xef5350)
       ecrire(w.sous, (devant ? 'devant' : 'derriere') + ', soit ' + ecartTxt(haut.s).replace('+', '').replace('-', ''))
       let limite = ''
@@ -384,7 +392,8 @@ DataWidget(
     // la sortie de la montre : une lecture de plus (trous combles en ligne droite)
     enregistrer() {
       if (!(mSec > 0) || mD === null || htVu) return
-      if (!enr) enr = SO.nouvelle(Date.now() - mSec * 1000)
+      if (enr && enr.dern && mSec + 5 < enr.dern.s) { this.envoyerSortie(); enr = null }   // nouvelle seance sur la montre : l'ancienne sortie part, on repart a zero
+      if (!enr) enr = SO.nouvelle(Math.round((Date.now() - mSec * 1000) / 1000) * 1000)
       SO.ajouter(enr, mSec, mD, fcMontre())
       if (++nEnr % 10 === 0) garderEnr()                                    // gardee toutes les 30 s environ
     },
@@ -428,7 +437,7 @@ DataWidget(
     },
     envoyerSonde() {
       const fant = mode === 'fantome' ? ' . FANTOME montre ' + (mEtat ? mEtat.m + ' m / ' + mEtat.s + ' s, ' + Math.round(mD || 0) + ' m en ' + mSec + ' s' + (imperial() ? ' (miles)' : ' (km)') : fantM ? 'en memoire (' + fantM.dist + ' m) sans calcul' : 'aucun') + ' . tel ' + (telF ? telF.m + ' m, ' + (telF.d || 0) + ' m en ' + (telF.sec || 0) + ' s' : 'absent') : ''
-      const sortieTxt = enr ? ' . sortie montre ' + enr.d.length + ' pts, ' + (enr.d[enr.d.length - 1] || 0) + ' m' : ''
+      const sortieTxt = enr ? ' . sortie montre ' + enr.d.length + ' pts, ' + (enr.d[enr.d.length - 1] || 0) + ' m, FC ' + (enr.fc[enr.fc.length - 1] || 0) + ' (' + fcSource + ')' : ''
       const texte = 'ecran ' + mode + fant + sortieTxt + ' . lien ' + lienOk + ' ok / ' + lienKo + ' rates (' + dernierDelai + ' ms) . montre : ' + sondeTxt() + ' . Journal : ' + (journalVu || '-') + (dernierPn ? ' . panneau ' + dernierPn : '') + (bu ? ' . bu ' + bu / 10 + ' cl' : '')
       const t = Date.now()
       file.push({ id: 'sonde-' + t, t, type: 'sonde', texte })      // dans la file : renvoyé quand le lien revient
