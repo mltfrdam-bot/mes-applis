@@ -40,6 +40,7 @@ let koSuite = 0, telF = null, telVuMs = 0
 let fantM = null, chargeEnCours = false, chargeMsg = ''     // 👻 fantôme gardé dans la montre
 let mSec = null, mD = null, mHist = [], mArrivee = 0, mEtat = null, mLuMs = 0
 let memoire = null
+let confirmeRef = null
 let affin = {}, mKmh = 0, enr = null, actTel = '', htVu = false, nEnr = 0, fcCapteur = null
 function memo() { if (!memoire) { try { memoire = new LocalStorage() } catch (e) { memoire = null } } return memoire }
 function imperial() { try { return getDistanceUnit() === DISTANCE_UNIT_IMPERIAL } catch (e) { return false } }
@@ -209,6 +210,7 @@ DataWidget(
     },
     afficher(r) {
       if (r.fref && (!fantM || fantM.ref !== r.fref)) this.chargerFantome(r.fref)
+      else if (r.fref && fantM && fantM.ref === r.fref && confirmeRef !== r.fref) this.confirmer()   // deja en memoire : le dire au Journal
       if (!r.seance && fantM && mSec > 0) { telF = null; this.dessiner('fantome'); this.afficherFantome(null); this.majPied(); return }
       if (!r.seance) {
         this.dessiner('attente')
@@ -289,10 +291,16 @@ DataWidget(
             fantM = { ref: F.ref, nom: F.nom, pas: F.pas, temps: F.temps, dist: F.dist, prof: F.prof }
             mHist = []; mArrivee = 0; mEtat = null; chargeMsg = ''
             try { const mm = memo(); if (mm) mm.setItem('fantome', JSON.stringify(fantM)) } catch (e) { chargeMsg = 'pas garde en memoire' }
-            vibrer(120)
+            vibrer(120); this.confirmer()
           })
           .catch(() => { fini = true; chargeEnCours = false; chargeMsg = 'telechargement rate' })
       } catch (e) { fini = true; chargeEnCours = false; chargeMsg = 'telechargement rate' }
+    },
+    // 1.3.1 : dit au Journal que le fantome est garde dans la montre (bouton « ⌚ Recu ✅ »)
+    confirmer() {
+      if (!fantM) return
+      confirmeRef = fantM.ref
+      const t = Date.now(); file.push({ id: 'fantrecu-' + fantM.ref + '-' + t, t, type: 'fantRecu', ref: fantM.ref }); this.envoyer()
     },
     lireMontre() {
       const fn = acces && acces.getSportData
