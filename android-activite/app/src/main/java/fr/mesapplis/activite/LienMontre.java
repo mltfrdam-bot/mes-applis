@@ -55,7 +55,7 @@ public class LienMontre {
         String ligne1 = lignes.length > 0 ? lignes[0] : "";
         int longueur = 0;
         for (String l : lignes) if (l.toLowerCase().startsWith("content-length:")) { try { longueur = Integer.parseInt(l.substring(15).trim()); } catch (Exception ignored) {} }
-        longueur = Math.max(0, Math.min(longueur, 20000));
+        longueur = Math.max(0, Math.min(longueur, 400000));   // ⌚ 1.3.0 : une sortie de la montre (2 h ≈ 15 ko)
         byte[] buf = new byte[longueur]; int lu = 0;
         while (lu < longueur) { int n = in.read(buf, lu, longueur - lu); if (n < 0) break; lu += n; }
         String corps = new String(buf, 0, lu, StandardCharsets.UTF_8).trim();
@@ -68,9 +68,9 @@ public class LienMontre {
         } else if (ligne1.startsWith("GET /favoris")) {
             rep = favoris(app);
         } else if (ligne1.startsWith("GET /fantome")) {
-            rep = ServiceSeance.fantomeMontre();
+            rep = ServiceSeance.fantomeMontre(app);
         } else if (ligne1.startsWith("GET /etat")) {
-            rep = ServiceSeance.etatMontre();
+            rep = avecFantomeEnvoye(app, ServiceSeance.etatMontre());
         } else {
             rep = "{\"ok\":true,\"message\":\"Journal ESSAI à l'écoute\"}";
         }
@@ -111,6 +111,10 @@ public class LienMontre {
                     }
                     recus.put(id); deja.add(id); vus.put(id); continue;
                 }
+                if (type.equals("sortie")) {   // ⌚ 1.3.0 : sortie enregistrée par la montre → enregistrement « rec-<début>.json » (rangé dans l'Historique par la page)
+                    if (rangerSortie(app, n)) { recus.put(id); deja.add(id); vus.put(id); }
+                    continue;
+                }
                 if (type.equals("clavier") || type.equals("sonde")) { recus.put(id); deja.add(id); vus.put(id); continue; }   // 🚲 essai 106 : « sonde » = relevé de l'extension vélo, gardé seulement dans montre-recu.txt
                 if (type.equals("ravito")) {   // ⌚ essai 100 : raisins, cacahuètes (seulement pendant une séance)
                     String k = n.optString("k"); if (!k.equals("raisins") && !k.equals("cacahuetes")) continue;
@@ -139,6 +143,45 @@ public class LienMontre {
         } catch (Exception e) {
             return "{\"ok\":false,\"err\":" + Json.texte(String.valueOf(e.getMessage())) + ",\"recus\":" + recus + "}";
         }
+    }
+
+    // ---------- ⌚ 1.3.0 : fantôme envoyé à la montre sans séance ----------
+    static final String FANT_MONTRE = "fantome-montre.json";   // écrit par la page (bouton « ⌚ Montre »)
+    private static long fantVuModif = -1; private static Fantome fantVu = null;
+
+    static synchronized Fantome fantomeEnvoye(Context app) {
+        try {
+            File f = new File(ServiceSeance.dossierDonnees(app), FANT_MONTRE);
+            if (!f.exists() || f.length() < 20) { fantVu = null; fantVuModif = -1; return null; }
+            if (f.lastModified() != fantVuModif) { fantVuModif = f.lastModified(); fantVu = Fantome.lire(new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8)); }
+            return fantVu;
+        } catch (Exception e) { return null; }
+    }
+
+    /** Ajoute « fref » (fantôme envoyé) à l'état quand la séance n'a pas déjà son propre fantôme : la montre le télécharge. */
+    static String avecFantomeEnvoye(Context app, String etat) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(etat);
+            if (!o.has("fref")) { Fantome f = fantomeEnvoye(app); if (f != null) o.put("fref", f.ref); }
+            return o.toString();
+        } catch (Exception e) { return etat; }
+    }
+
+    /**
+     * Sortie enregistrée par la montre : {debut, act, pas, d:[m…], fc:[bpm…], unite}. Devient un enregistrement comme ceux du service
+     * (une ligne par seconde [s, FC, 0, 0, 0], résumé GPS avec le profil de distance) : l'Historique la range et elle peut servir de fantôme.
+     */
+    static boolean rangerSortie(Context app, org.json.JSONObject n) {
+        try {
+            org.json.JSONArray d = n.optJSONArray("d"), fc = n.optJSONArray("fc");
+            double[] dd = new double[d == null ? 0 : d.length()]; for (int i = 0; i < dd.length; i++) dd[i] = d.optDouble(i, 0);
+            int[] ff = new int[fc == null ? 0 : fc.length()]; for (int i = 0; i < ff.length; i++) ff[i] = fc.optInt(i, 0);
+            long debut = n.optLong("debut", 0);
+            String json = SortieMontre.json(debut, n.optString("act", "marche"), n.optInt("pas", 5), dd, ff);
+            if (json == null) return true;   // rien d'utilisable : confirmé quand même (pas de renvoi sans fin)
+            new org.json.JSONObject(json);   // jamais de texte abîmé
+            return !ServiceSeance.ecrireEnregistrement(ServiceSeance.dossierDonnees(app), debut, json).isEmpty();
+        } catch (Exception e) { return false; }
     }
 
     /** Favoris du carnet pour la montre (les 24 premiers, dans l'ordre de l'accueil). */

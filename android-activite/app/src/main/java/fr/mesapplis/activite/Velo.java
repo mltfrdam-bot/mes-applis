@@ -90,6 +90,9 @@ final class Velo {
 
     private int wattsA(int s) { for (int k = l.size() - 1; k >= 0; k--) { int[] c = l.get(k); if (c[0] == s) return c[1]; if (c[0] < s) break; } return -1; }
 
+    /** ⌚ Dernière vitesse notée (km/h), pour la page Journal de la montre (extension 1.3.0). */
+    synchronized double vitesse() { return l.isEmpty() ? 0 : l.get(l.size() - 1)[3] / 10.0; }
+
     /** Distance roulée (vitesse du home-trainer × temps), en mètres. */
     synchronized double distance() {
         double d = 0;

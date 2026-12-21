@@ -19,7 +19,14 @@ public class EssaiFantome {
             premier = false;
             if (x[0].equals("P")) sb.append(Json.texte(Fantome.phrase(Double.parseDouble(x[1]), Double.parseDouble(x[2]))));
             else if (x[0].equals("Q")) sb.append(Json.texte(Fantome.phrasePrev(Double.parseDouble(x[1]), Double.parseDouble(x[2]))));
-            else if (x[0].equals("M") && f != null) sb.append(f.profilMontre());   // ⌚ « M x x » : profil envoyé à la montre (extension 1.2.0)
+            else if (x[0].equals("M") && f != null) sb.append(f.profilMontre());
+            else if (x[0].equals("S")) {   // ⌚ 1.3.0 « S debut act pas d1,d2… fc1,fc2… » : enregistrement fabriqué + fantôme qu'on en tire
+                String[] ds = x[4].split(","), fs = x[5].split(","); double[] dd = new double[ds.length]; int[] ff = new int[fs.length];
+                for (int i = 0; i < ds.length; i++) dd[i] = Double.parseDouble(ds[i]); for (int i = 0; i < fs.length; i++) ff[i] = Integer.parseInt(fs[i]);
+                String rec = SortieMontre.json(Long.parseLong(x[1]), x[2], Integer.parseInt(x[3]), dd, ff);
+                Fantome g = rec == null ? null : Fantome.lire(rec.substring(rec.indexOf("\"gps\":") + 6, rec.length() - 1));
+                sb.append("{\"ok\":").append(rec != null).append(",\"rec\":").append(rec).append(",\"fant\":").append(g == null ? "null" : g.profilMontre()).append('}');
+            }   // ⌚ « M x x » : profil envoyé à la montre (extension 1.2.0)
             else if (x[0].equals("V") && f != null) {   // « V sec maDist sec0 dist0 » : la prévision
                 double[] v = f.prevision(Double.parseDouble(x[1]), Double.parseDouble(x[2]), Double.parseDouble(x[3]), Double.parseDouble(x[4]));
                 sb.append(v == null ? "null" : "[" + Math.round(v[0]) + "," + Math.round(v[1]) + "," + Math.round(v[2]) + "," + Math.round(v[3]) + "]");

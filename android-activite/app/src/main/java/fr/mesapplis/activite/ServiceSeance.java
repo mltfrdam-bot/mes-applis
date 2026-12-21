@@ -686,6 +686,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                     if (s.panneauMontre != null) ht.put("pn", s.panneauMontre).put("pnT", s.panneauMontreMs);
                     if (s.kickr != null && s.kickr.frais()) { Ftms.Mesure m = s.kickr.mesure(); synchronized (m) { ht.put("w", m.puissance).put("cad", Math.round(m.cadence)); } }
                     Braquets b = s.vtt; if (b != null) ht.put("v", b.vitesseNo());
+                    Velo vl = s.velo; if (vl != null) ht.put("dv", Math.round(vl.distance())).put("kmh", vl.vitesse());   // ⌚ 1.3.0 : la montre affiche les chiffres du Journal
                     o.put("ht", ht);
                 }
             } catch (Exception ignored) {}
@@ -698,8 +699,9 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     }
 
     /* ⌚ Extension 1.2.0 : la course du fantôme de la séance en cours, pour le fantôme 100 % montre */
-    static String fantomeMontre() {
+    static String fantomeMontre(android.content.Context app) {
         ServiceSeance s = actif; Fantome f = s == null ? null : s.fantome;
+        if (f == null) f = LienMontre.fantomeEnvoye(app);   // ⌚ 1.3.0 : fantôme envoyé par le bouton « ⌚ Montre », sans séance
         try { return f == null ? "{\"ok\":false,\"err\":\"pas de fantome\"}" : f.profilMontre(); } catch (Exception x) { return "{\"ok\":false,\"err\":\"erreur\"}"; }
     }
 
