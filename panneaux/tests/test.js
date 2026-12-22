@@ -1,6 +1,8 @@
-/* Tests d'Atelier Panneaux, étape 1. Lancer : node panneaux/tests/test.js [dossier des captures] */
+/* Tests d'Atelier Panneaux, étape 1. Lancer : node panneaux/tests/test.js [dossier des captures]
+   Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
-const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2];
+const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
+const PARTIES=['lames','hexagones','vagues','interface','ecrans'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -28,7 +30,13 @@ function ecartMini(ps){let m=1/0;const B=ps.map(boite);
     for(const p of ps[i])for(let k=0;k<ps[j].length;k++)m=Math.min(m,segd(p,ps[j][k],ps[j][(k+1)%ps[j].length]));}
   return m;}
 
-(async()=>{
+if(!PARTIE){
+  const {spawn}=require('child_process'),file=PARTIES.slice();let mauvais=0;
+  const suivant=()=>new Promise(fin=>{const n=file.shift();if(!n)return fin();
+    const c=spawn(process.execPath,[__filename,CAP,n],{stdio:'inherit'});c.on('close',k=>{if(k)mauvais++;suivant().then(fin);});});
+  const places=Math.max(1,Math.min(PARTIES.length,require('os').cpus().length));
+  Promise.all(Array.from({length:places},suivant)).then(()=>{console.log(mauvais?`${mauvais} partie(s) en échec`:'TOUT EST BON');process.exit(mauvais?1:0);});
+}else (async()=>{
   const nav=await chromium.launch(),erreurs=[];
   const ouvrir=async o=>{const c=await nav.newContext({acceptDownloads:true,locale:'fr-FR',...o}),p=await c.newPage();
     p.on('pageerror',e=>erreurs.push(e.message));p.on('console',m=>m.type()==='error'&&erreurs.push(m.text()));
@@ -37,7 +45,7 @@ function ecartMini(ps){let m=1/0;const B=ps.map(boite);
 
   // 1. Tous les motifs, plusieurs réglages
   const cas=[];
-  for(const type of ['lames','hexagones','vagues'])for(const entiers of [true,false])for(const [rotation,dx,echelle] of [[0,0,100],[33,7,70]])
+  for(const type of ['lames','hexagones','vagues'].filter(t=>t===PARTIE))for(const entiers of [true,false])for(const [rotation,dx,echelle] of [[0,0,100],[33,7,70]])
     for(const [origine,kerf] of [['coin',0.2],['centre',0.5],['coin',0]])cas.push({type,entiers,rotation,dx,echelle,origine,kerf,passes:kerf===0.5?2:1,miroir:rotation>0});
   for(const c of cas){
     const n=JSON.stringify(c);
@@ -69,6 +77,7 @@ function ecartMini(ps){let m=1/0;const B=ps.map(boite);
     test('DXF '+n,(r.dxf.match(/^POLYLINE/gm)||[]).length===tr.filter(t=>t.type==='motif').length+1&&(r.dxf.match(/^CIRCLE/gm)||[]).length===4);
     test('rapide '+n,r.ms<1500,r.ms);
   }
+  if(PARTIE==='interface'){
   // 2. Cas limites
   const lim=await p.evaluate(()=>{const f=(g)=>{const e=etatDepart();g(e);const r=calculer(e);return {b:r.bloque,h:!!r.horsZone,n:r.trous.length,a:r.alertes.map(x=>x.texte)};};
     return {grand:f(e=>{e.panneau.h=2440;e.panneau.l=400;}),fin:f(e=>{e.hexagones.taille=2;e.hexagones.matiere=.5;e.motif.echelle=10;}),bord:f(e=>{e.panneau.retrait=2;}),
@@ -114,7 +123,9 @@ function ecartMini(ps){let m=1/0;const B=ps.map(boite);
   await p.getByLabel('Augmenter Puissance',{exact:true}).click();await p.getByRole('button',{name:'Enregistrer dans cette matière'}).click();test('matière enregistrée',await p.evaluate(()=>etat.matieres.find(m=>m.nom==='Peuplier').puissance)===95);
   await p.getByLabel('Format').selectOption('400 x 2440');await p.getByRole('button',{name:'G-code découpe'}).click();test('export refusé',await p.getByRole('heading',{name:'Export refusé'}).isVisible());await p.getByRole('button',{name:'✓ Valider'}).click();
   await p.getByLabel('Format').selectOption('390 x 390');
+  }
   // 5. Tailles d'écran et gestes
+  if(PARTIE==='ecrans')
   for(const [nom,w,h] of [['tablette',1280,800],['telephone',393,786]]){
     const q=await ouvrir({viewport:{width:w,height:h},hasTouch:true,isMobile:true,deviceScaleFactor:1});
     test('pas de débordement '+nom,await q.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&$('regl').scrollWidth<=$('regl').clientWidth));
@@ -125,11 +136,11 @@ function ecartMini(ps){let m=1/0;const B=ps.map(boite);
     const k1=await q.evaluate(()=>[vue.k,vue.x]);test('déplacer au doigt '+nom,k1[0]===k0[0]&&Math.abs(k1[1]-k0[1]-40)<17,k1[1]-k0[1]);
     await t('touchStart',[[cx-30,cy],[cx+30,cy]]);await t('touchMove',[[cx-45,cy],[cx+45,cy]]);await t('touchMove',[[cx-60,cy],[cx+60,cy]]);await t('touchEnd',[]);
     const k2=await q.evaluate(()=>vue.k);test('zoomer à deux doigts '+nom,k2/k1[0]>1.8&&k2/k1[0]<2.2,k2/k1[0]);
-    await q.tap('#recentrer');await q.waitForTimeout(200);test('recentrer '+nom,Math.abs(await q.evaluate(()=>vue.k)-k0[0])<1e-6,[await q.evaluate(()=>vue.k),k0]);
+    await q.tap('#recentrer');test('recentrer '+nom,await q.waitForFunction(k=>Math.abs(vue.k-k)<1e-6,k0[0],{timeout:5000}).then(()=>true,()=>false));
     for(const m of ['hexagones','lames','vagues']){await q.getByLabel('Motif',{exact:true}).selectOption(m);await q.waitForTimeout(250);if(CAP)await q.screenshot({path:`${CAP}/${nom}_${m}.png`});}
     await q.tap('[data-vue=usinage]');await q.waitForTimeout(250);if(CAP)await q.screenshot({path:`${CAP}/${nom}_usinage.png`});
     const petits=await q.evaluate(()=>[...document.querySelectorAll('button,summary,select')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<43).map(b=>b.textContent));test('gros boutons '+nom,!petits.length,petits);
   }
   test('aucune erreur ni appel internet',!erreurs.length,erreurs.join(' | '));
-  await nav.close();console.log(`${ok} contrôles réussis, ${ko} échec(s)`);process.exit(ko?1:0);
+  await nav.close();console.log(`${PARTIE} : ${ok} contrôles réussis, ${ko} échec(s)`);process.exit(ko?1:0);
 })();

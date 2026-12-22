@@ -7801,7 +7801,8 @@ and disclaimer.
    ===================================================================== */
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
-const VERSION = 2;
+const VERSION = 2;                // format des sauvegardes
+const EDITION = '1.2';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -8346,7 +8347,7 @@ function construire(){
     tableau(ligneCoche('machine.dxfKerf')),
     note('DXF : 1 unité = 1 mm, cotes finies du panneau. Coche la case seulement si ton logiciel de découpe ne compense pas le trait.'),
     el('div',{className:'boutons'},bouton('Sauvegarder (JSON)',()=>{telecharger(nomFichier()+'.json',JSON.stringify(etat,null,1),'application/json');}),
-      bouton('Ouvrir (JSON)',()=>$('fichier').click()),bouton('Nouveau projet',nouveau)));
+      bouton('Ouvrir (JSON)',()=>$('fichier').click()),bouton('Nouveau projet',nouveau)),note('Atelier Panneaux, version '+EDITION+'.'));
   const imp=el('input',{type:'file',id:'fichier',accept:'.json,application/json',hidden:true});
   imp.addEventListener('change',()=>{const f=imp.files[0];imp.value='';if(f)importer(f);});
 
@@ -8555,6 +8556,8 @@ $('nom').onclick=()=>{
 };
 new ResizeObserver(()=>{vue.libre?dessiner():recentrer();}).observe($('toile'));
 calculMaintenant();
+// Ouverture sans internet, seulement quand l'appli vient du site
+if(/^http/.test(location.protocol)&&'serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 </script>
 </body>
 </html>
