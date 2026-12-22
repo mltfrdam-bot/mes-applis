@@ -233,6 +233,10 @@ const Pont = {
   gpsEtat() { try { return JSON.parse(A.gpsEtat()); } catch (e) { return { droit: !A, toujours: !A, allume: !A }; } },
   gpsDemander() { try { if (A) A.gpsDemander(); } catch (e) {} },
   gpsToujours() { try { if (A) A.gpsToujours(); } catch (e) {} },
+  coupsOuvrir(neuf) { try { return !!A.coupsOuvrir(!!neuf); } catch (e) { return false; } },
+  coupsFermer() { try { if (A) A.coupsFermer(); } catch (e) {} },
+  coupsEtat() { try { return JSON.parse(A.coupsEtat()) || {}; } catch (e) { return { ouvert: false, series: [] }; } },
+  coupsTout() { try { return JSON.parse(A.coupsTout()) || {}; } catch (e) { return {}; } },
   podEtat() { try { if (A) return JSON.parse(A.podEtat()); } catch (e) {} return { on: true, nom: "" }; },
   podRegler(oui, oublier) { try { if (A) A.podRegler(oui, !!oublier); } catch (e) {} },
   gpsRegler(o) { try { if (A) A.gpsRegler(o.source, o.km); } catch (e) {} },
@@ -298,9 +302,9 @@ function aller(nom, param) { if (ECRAN.nom === "essai" && nom !== "essai") { Pon
 function retourEcran() { const p = PRECEDENT || { nom: "activites" }; PRECEDENT = null; ECRAN = p; dessiner(); }
 function dessiner() { const e = ECRAN, o = ONGLETS.includes(e.nom) ? e.nom : (e.nom === "fiche" ? "aide" : (PRECEDENT ? PRECEDENT.nom : ""));
   document.querySelectorAll("#onglets button").forEach(b => { if (b.dataset.o === o) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current"); });
-  $("#onglets").classList.toggle("cache", e.nom === "reps"); if (e.nom !== "reps" && e.nom !== "vfctest") Pont.ecranAllume(false);
+  $("#onglets").classList.toggle("cache", e.nom === "reps"); if (e.nom !== "reps" && e.nom !== "vfctest" && e.nom !== "coups") Pont.ecranAllume(false); if (e.nom !== "coups" && COUPS) { COUPS = null; Pont.coupsFermer(); }
   $("#pied").classList.toggle("cache", e.nom !== "activites" && e.nom !== "seance"); $("#bDemarrer").classList.toggle("cache", e.nom !== "activites"); $("#bArreter").classList.toggle("cache", e.nom !== "seance");
-  ({ activites: vueActivites, historique: vueHistorique, bilans: vueBilans, aide: vueAide, fiche: vueFiche, reglages: vueReglages, descriptif: vueDescriptif, seance: vueSeance, bilan: vueBilan, essai: vueEssai, sas: vueSas, vfctest: vueVfcTest, materiel: vueMateriel, notes: vueNotes, sante: vueSante, amazfit: vueAmazfit, rapport: vueRapport, depart: vueDepart, reps: vueReps, bilanReps: vueBilanReps })[e.nom]();
+  ({ activites: vueActivites, historique: vueHistorique, bilans: vueBilans, aide: vueAide, fiche: vueFiche, reglages: vueReglages, descriptif: vueDescriptif, seance: vueSeance, bilan: vueBilan, essai: vueEssai, sas: vueSas, vfctest: vueVfcTest, materiel: vueMateriel, notes: vueNotes, sante: vueSante, amazfit: vueAmazfit, coups: vueCoups, rapport: vueRapport, depart: vueDepart, reps: vueReps, bilanReps: vueBilanReps })[e.nom]();
   majAlerte(); }
 function titre(t, sous) { $("#hTitre").textContent = t; $("#hSous").textContent = sous || ""; }
 /* bouton Retour du téléphone : appelé par la partie Android. Renvoie false quand il n'y a plus rien à fermer. */
@@ -648,6 +652,23 @@ function scAuto() { try { if (S.enr || REPS || VFCT) return; const E = Pont.scEt
 const j2 = (d) => d.slice(8) + "/" + d.slice(5, 7);
 function cellEcart(e, sous) { if (!e) return '<td class="n gris">–</td>'; const c = e.feu === "🔴" ? "#b00020" : e.feu === "🟠" ? "#b45f00" : e.feu === "🟢" ? "#1b7a33" : "#555";
   return '<td class="n"><b>' + Math.round(e.v) + '</b>' + (e.pc != null ? '<div style="font-size:12px;color:' + c + ';font-weight:700">' + (e.pc > 0 ? "+" : "") + e.pc + ' % ' + e.feu + '</div>' : '<div class="gris" style="font-size:12px">moy. ' + e.n + '/3 j</div>') + (sous ? '<div class="gris" style="font-size:12px">' + sous + '</div>' : "") + '</td>'; }
+/* 🎾 Enregistreur de coups (22/12/2026) : la montre guide et enregistre les gestes à vide, le Pod les déplacements */
+let COUPS = null;
+function vueCoups() { titre("🎾 Enregistreur de coups", "gestes à vide — rien dans l'Historique"); Pont.ecranAllume(true); const E = Pont.coupsEtat();
+  if (!COUPS) { COUPS = { vu: "", B: null }; if (!Pont.natif) COUPS.non = "Seulement dans l'APK."; else if (!Pont.coupsOuvrir(!E.debut || Date.now() - E.debut > 3 * 3600e3)) COUPS.non = "Une séance est en cours : termine-la d'abord."; }
+  $("#vue").innerHTML = '<div id="coupsZ"></div>'; COUPS.html = ""; coupsMaj(); }
+function coupsMaj() { const z = $("#coupsZ"); if (!z || !COUPS || ECRAN.nom !== "coups") return; if (COUPS.non) { z.innerHTML = '<div class="boiteInfo">' + esc(COUPS.non) + '</div>'; return; }
+  const E = Pont.coupsEtat(), der = {}; (E.series || []).forEach(s => { if (!der[s.serie] || der[s.serie].t < s.t) der[s.serie] = s; }); const cle = JSON.stringify(E.series || []), fini = (E.series || []).every(s => s.recus >= s.nk);
+  if (cle !== COUPS.vu && fini) { COUPS.vu = cle; COUPS.B = (E.series || []).length ? N.coupsBilan(Pont.coupsTout()) : null; }
+  const B = COUPS.B, pod = E.cad != null && E.pod === "relié" ? '<span class="ok">✅ relié</span> · ' + (E.cad ? E.cad + " pas/min" : "arrêt") : '<span class="att">' + esc(E.pod || "–") + '</span>';
+  let h = '<table class="milieu"><tbody><tr><td>👟 Pod 2 (au pied)</td><td class="n" style="white-space:normal">' + pod + '</td></tr></tbody></table><table><thead><tr><th>Série sur la montre</th><th class="n">Reçu</th></tr></thead><tbody>' +
+    N.COUP_SERIES.map(([id, nom]) => { const s = der[id]; return '<tr><td><b>' + esc(nom) + '</b></td><td class="n">' + (!s ? "⬜" : s.recus >= s.nk ? "✅" : Math.round(100 * s.recus / Math.max(1, s.nk)) + " %") + '</td></tr>'; }).join("") + '</tbody></table>';
+  if (B) { h += '<div class="boiteInfo"><b>' + esc(N.coupsVerdict(B)) + '</b></div>'; const C = Object.keys(B.coups); if (C.length) h += '<table><thead><tr><th>Coup</th><th class="n">Gestes</th><th class="n">Vitesse du poignet</th><th class="n">Reconnus</th></tr></thead><tbody>' + C.map(c => { const k = B.coups[c], q = k.gestes.filter(x => x.trouve); return '<tr><td><b>' + N.COUP_NOMS[c] + '</b></td><td class="n">' + k.n + '</td><td class="n">' + k.picMed + ' °/s</td><td class="n">' + (q.length ? q.filter(x => x.trouve.code === c).length + "/" + q.length : "–") + '</td></tr>'; }).join("") + '</tbody></table>';
+    if (B.pieds) h += '<table><thead><tr><th>👟 Déplacements</th><th class="n">Pas</th><th class="n">Distance</th></tr></thead><tbody>' + B.pieds.etapes.map(e => '<tr><td>' + esc(e.nom) + '</td><td class="n">' + (e.n ? e.pas : "–") + '</td><td class="n">' + (e.n ? e.dist.toFixed(1).replace(".", ",") + " m" : "Pod absent") + '</td></tr>').join("") + '</tbody></table>'; }
+  h += '<div class="ligne"><button class="main" data-do="coupsCopier">📋 Copier pour Claude</button></div><div class="ligne"><button class="sec" data-do="coupsFichier">📤 Fichier complet</button><button class="sec" data-do="coupsNeuf">🔄 Tout recommencer</button></div>' +
+    '<p class="aide"><b>1.</b> Pod sur la chaussure, montre au poignet droit. <b>2.</b> Laisse cet écran ouvert, téléphone posé près de toi. <b>3.</b> Sur la montre, ouvre <b>Coups</b> et touche Partir : tu as 5 s pour te placer, puis <b>une vibration = un geste</b>. Fais de la place autour de toi. Chaque série part toute seule vers le téléphone.</p>';
+  if (h !== COUPS.html) { COUPS.html = h; z.innerHTML = h; } }
+setInterval(() => { if (ECRAN.nom === "coups") coupsMaj(); }, 1000);
 /* 🧪 Test montre (22/12/2026) : essayer les boutons de l'extension assis, rien n'est gardé */
 let TESTM = "";
 function htmlTestMontre() { const T = Pont.testMontreEtat(), B = N.testMontreBilan(T), reste = T.actif ? Math.max(0, Math.round((T.fin - Date.now()) / 1000)) : 0;
@@ -658,7 +679,7 @@ function testMontreMaj() { const z = $("#testMontre"); if (!z || ECRAN.nom !== "
 setInterval(() => { if (ECRAN.nom === "amazfit") testMontreMaj(); }, 1000);
 function testMontreDebut() { if (!Pont.natif) { toast("Seulement dans l'APK."); return; } if (!Pont.testMontreDemarrer()) { info("🧪 Test montre", "<p>Une séance est en cours : termine-la d'abord.</p>"); return; } TESTM = ""; testMontreMaj(); }
 function vueAmazfit() { titre("⌚ Amazfit", "lu dans Santé Connect — gardé à part, sans Internet"); const E = Pont.scEtat(), L = N.amazfitJours(BASE).slice(0, 14), M = N.matinCompare(BASE, 14), last = Number(localStorage["sc-lu"] || 0);
-  let h = '<div id="testMontre">' + htmlTestMontre() + '</div><table class="milieu"><tbody><tr><td>Santé Connect</td><td>' + (!E.dispo ? '❌ Pas disponible (Android 14 ou plus)' : E.droits >= E.total ? '<span class="ok">✅ Autorisé</span>' : E.droits ? '🟠 ' + E.droits + '/' + E.total + ' autorisations' : 'Pas encore autorisé') +
+  let h = '<div class="ligne"><button class="main" data-do="coupsOuvrir">🎾 Enregistreur de coups</button></div><div id="testMontre">' + htmlTestMontre() + '</div><table class="milieu"><tbody><tr><td>Santé Connect</td><td>' + (!E.dispo ? '❌ Pas disponible (Android 14 ou plus)' : E.droits >= E.total ? '<span class="ok">✅ Autorisé</span>' : E.droits ? '🟠 ' + E.droits + '/' + E.total + ' autorisations' : 'Pas encore autorisé') +
     (last ? '<div class="gris" style="font-size:13px">dernière lecture ' + esc(N.dateHeure(last)) + '</div>' : "") + '</td></tr></tbody></table>';
   h += E.dispo && E.droits ? '<div class="ligne"><button class="main" data-do="scLire14">🔄 Lire (14 jours)</button><button class="sec" data-do="scLire30">📅 30 jours</button></div>' : '<div class="ligne"><button class="main" data-do="scAutoriser">🔓 Autoriser Santé Connect</button></div>';
   h += '<div class="ligne"><button class="sec" data-do="scOuvrir">⚙️ Ouvrir Santé Connect</button><button class="sec" data-do="amazfitCopier">📋 Copier pour Claude</button></div>';
@@ -2294,6 +2315,7 @@ const ACTIONS = {
   prevBascule: () => { const v = Pont.prevBasculer(); if (S.gps) S.gps.prevOn = v; majSeance(); },
   teCoros: (b) => teCorosOuvrir(b.dataset.id), teCorosOk: (b) => teCorosOk(b.dataset.id),
   copierRR: (b) => { const x = N.lignesHistorique(BASE).find(l => l.id === b.dataset.id), R = x && x.ref && x.ref.n && x.ref.n.h10rec; const t = R ? N.rrTexte(R) : ""; if (t) copie(t, "RR bruts (VFC)"); },
+  coupsOuvrir: () => aller("coups"), coupsCopier: () => copie(N.coupsTxt(Pont.coupsTout(), Pont.version()), "Rapport des coups"), coupsFichier: () => { if (!Pont.partager("coups-" + N.isoJour(Date.now()) + ".json", JSON.stringify(Pont.coupsTout()), "application/json")) toast("⚠️ Envoi impossible."); }, coupsNeuf: () => { if (Pont.coupsOuvrir(true)) { COUPS = { vu: "", B: null, html: "" }; coupsMaj(); toast("Nouvel enregistrement. L'ancien reste gardé dans le téléphone.", 3000); } },
   testMontreDebut, testMontreFin: () => { Pont.testMontreArreter(); testMontreMaj(); }, testMontreCopier: () => copie(N.testMontreTxt(Pont.testMontreEtat(), Pont.version()), "Rapport du test"),
   toutClaude: (b) => toutClaude(b.dataset.id),
   copierDetail: (b) => { const t = N.detailLigne(BASE, b.dataset.id, Pont.version()); if (t) copie(t, "Détail de la séance"); },

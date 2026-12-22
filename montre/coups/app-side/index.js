@@ -1,0 +1,34 @@
+// 🎾 Coups : tourne dans l'appli Zepp du téléphone. Passe le mouvement du poignet au Journal ESSAI,
+// à l'intérieur du téléphone (127.0.0.1:47130). Rien ne part sur Internet.
+import { BaseSideService } from '@zeppos/zml/base-side'
+
+const ADRESSES = ['http://127.0.0.1:47130', 'http://localhost:47130']
+
+function corps(r) {
+  let b = r && r.body
+  if (typeof b === 'string') { try { b = JSON.parse(b) } catch (e) { b = {} } }
+  return b || {}
+}
+
+AppSideService(
+  BaseSideService({
+    onInit() {},
+    onRun() {},
+    onDestroy() {},
+    onRequest(req, res) {
+      if (req.method === 'notes') this.appel('post', '/montre', { notes: req.params.notes }, 0, [], res)
+      else if (req.method === 'coups') this.appel('get', '/coups', null, 0, [], res)
+    },
+    appel(methode, chemin, donnees, i, erreurs, res) {
+      if (i >= ADRESSES.length) { res(null, { ok: false, err: erreurs.join(' | '), recus: [], favs: [] }); return }
+      const o = { method: methode, url: ADRESSES[i] + chemin, headers: { 'Content-Type': 'application/json' } }
+      if (donnees) o.body = JSON.stringify(donnees)
+      this.fetch(o)
+        .then((r) => {
+          if (r && r.status >= 200 && r.status < 300) res(null, corps(r))
+          else { erreurs.push('HTTP ' + (r && r.status)); this.appel(methode, chemin, donnees, i + 1, erreurs, res) }
+        })
+        .catch((e) => { erreurs.push(String((e && e.message) || e)); this.appel(methode, chemin, donnees, i + 1, erreurs, res) })
+    },
+  }),
+)

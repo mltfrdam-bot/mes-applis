@@ -1,0 +1,12 @@
+{
+  "name": "coups",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Montre Amazfit : enregistreur de coups vers le Journal ESSAI",
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  },
+  "dependencies": {
+    "@zeppos/zml": "0.0.27"
+  }
+}

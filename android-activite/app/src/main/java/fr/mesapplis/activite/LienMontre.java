@@ -61,7 +61,9 @@ public class LienMontre {
         while (lu < longueur) { int n = in.read(buf, lu, longueur - lu); if (n < 0) break; lu += n; }
         String corps = new String(buf, 0, lu, StandardCharsets.UTF_8).trim();
         String rep;
-        if (ligne1.startsWith("POST /montre")) {
+        if (ligne1.startsWith("POST /montre") && corps.contains("\"type\":\"coup\"")) {   // 🎾 enregistreur de coups : gros paquets, gardés à part
+            rep = EnregCoups.recevoir(app, corps);
+        } else if (ligne1.startsWith("POST /montre")) {
             org.json.JSONArray recusTest = new org.json.JSONArray();   // 🧪 notes du Test montre : confirmées à la montre, jamais rangées
             String vrai = sansTest(corps, recusTest);
             if (vrai == null) rep = "{\"ok\":true,\"recus\":" + recusTest + ",\"message\":\"Test\"}";
@@ -74,6 +76,8 @@ public class LienMontre {
                 if (recusTest.length() > 0) try { org.json.JSONObject o = new org.json.JSONObject(rep); org.json.JSONArray t = o.optJSONArray("recus"); if (t == null) t = new org.json.JSONArray(); for (int i = 0; i < recusTest.length(); i++) t.put(recusTest.get(i)); rep = o.put("recus", t).toString(); } catch (Exception ignored) {}
                 Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
             }
+        } else if (ligne1.startsWith("GET /coups")) {
+            rep = EnregCoups.etatMontre();
         } else if (ligne1.startsWith("GET /favoris")) {
             rep = favoris(app);
         } else if (ligne1.startsWith("GET /action")) {   // ⌚ 2.0.0 : « dire » (annonce, musique en pause) ou « note » (dictée de séance sur le téléphone)

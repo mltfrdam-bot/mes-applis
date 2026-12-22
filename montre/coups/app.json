@@ -1,0 +1,56 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1094754,
+    "appName": "Coups",
+    "appType": "app",
+    "version": {
+      "code": 1,
+      "name": "1.0.0"
+    },
+    "icon": "icon.png",
+    "vender": "frederic",
+    "description": "Enregistreur de coups de tennis (mouvement du poignet), envoyé au Journal ESSAI"
+  },
+  "permissions": [
+    "device:os.accelerometer",
+    "device:os.gyroscope"
+  ],
+  "runtime": {
+    "apiVersion": {
+      "compatible": "1.0",
+      "target": "1.0",
+      "minVersion": "3.0"
+    }
+  },
+  "debug": false,
+  "targets": {
+    "common": {
+      "module": {
+        "page": {
+          "pages": [
+            "page/home/index.page"
+          ]
+        },
+        "app-side": {
+          "path": "app-side/index"
+        }
+      },
+      "platforms": [
+        {
+          "st": "r"
+        }
+      ],
+      "designWidth": 480
+    }
+  },
+  "i18n": {
+    "fr-FR": {
+      "appName": "Coups"
+    },
+    "en-US": {
+      "appName": "Coups"
+    }
+  },
+  "defaultLanguage": "fr-FR"
+}

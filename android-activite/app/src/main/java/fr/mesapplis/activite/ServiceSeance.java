@@ -496,6 +496,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     // ---------- 👟 COROS Pod 2 ----------
 
     private void demarrerPod(Enregistreur e) {
+        EnregCoups.fermer();                              // 🎾 le Pod ne tient qu'une liaison
         if (lienPod == null || !avecPhases()) return;    // marche, footing et activités à pied avec GPS
         SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
         if (!p.getBoolean("podOn", true)) return;

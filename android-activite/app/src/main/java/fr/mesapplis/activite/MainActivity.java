@@ -783,6 +783,12 @@ public class MainActivity extends Activity {
             if (s != null) s.reglerGps(km);
         }
 
+        /** 🎾 Enregistreur de coups (montre + Pod). */
+        @JavascriptInterface public boolean coupsOuvrir(boolean neuf) { if (ServiceSeance.seanceEnCours()) return false; runOnUiThread(() -> EnregCoups.ouvrir(MainActivity.this, neuf)); return true; }
+        @JavascriptInterface public void coupsFermer() { runOnUiThread(EnregCoups::fermer); }
+        @JavascriptInterface public String coupsEtat() { return EnregCoups.etat(MainActivity.this); }
+        @JavascriptInterface public String coupsTout() { return EnregCoups.tout(MainActivity.this); }
+
         /** 👟 COROS Pod 2 : {on, nom}. oublier = chercher un autre Pod la prochaine fois. */
         @JavascriptInterface public String podEtat() {
             SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
