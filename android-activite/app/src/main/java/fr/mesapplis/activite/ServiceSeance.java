@@ -46,7 +46,7 @@ import java.util.Locale;
  * - Fantôme de course (version 1.10) : la page écrit la course de référence dans « fantome-en-cours.json » ; le service compare
  *   chaque seconde et annonce l'écart à la voix, écran éteint. Le calcul est dans Fantome.
  */
-public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.Ecoute, LienManettes.Ecoute {
+public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.Ecoute, LienManettes.Ecoute, LienPod.Ecoute {
     static final String ACTION_CONNECTER = "fr.mesapplis.activite.CONNECTER";
     static final String ACTION_DEMARRER = "fr.mesapplis.activite.DEMARRER";
     static final String ACTION_REPRENDRE = "fr.mesapplis.activite.REPRENDRE";
@@ -89,6 +89,9 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     // 1.14 : home-trainer (activité « ht »)
     static final String ACT_HT = "ht";
     private LienKickr kickr;
+    // 👟 COROS Pod 2 (22/12/2026) : source à part, à côté du GPS (marche et footing)
+    private LienPod lienPod;
+    private volatile Pod pod;
     private volatile Velo velo;
     private static final Ftms.Mesure SANS_MESURE = new Ftms.Mesure();   // 1.13 : voix et prévision, coupables pendant la course
     // essai 37 : 🚲 « Mon VTT », les vitesses du vrai vélo imitées (watts recalculés chaque seconde, envoyés en ERG)
@@ -193,7 +196,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             } catch (Exception ignored) {}
             Velo v = null;
             try { v = Velo.reprendre(Velo.fichierDe(dossierEnregistrements(dossier), e.debut), e.debut); } catch (Exception ignored) {}
-            String nom = ecrireEnregistrement(dossier, e.debut, avecVelo(e.terminer(fin, "APK (séance clôturée après coup)", parcours), v));
+            Pod pd = Pod.relire(Pod.fichierDe(dossierEnregistrements(dossier), e.debut));
+            String nom = ecrireEnregistrement(dossier, e.debut, avecPod(avecVelo(e.terminer(fin, "APK (séance clôturée après coup)", parcours), v), pd == null ? null : pd.resumeJson(fin, "")));
             if (!nom.isEmpty()) { journal.delete(); new File(dossier, FANTOME).delete(); new File(dossier, ROUTE).delete(); new File(dossier, ROUTE_ETAT).delete(); }
         } catch (Exception ignored) {}
     }
@@ -229,6 +233,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         if (e != null) { phaseReprendre(e.debut); zoneLire(); }
         kickr = new LienKickr(this, this);
         manettes = new LienManettes(this, this);
+        lienPod = new LienPod(this, this);
+        if (e != null) demarrerPod(e);
         if (e != null) demarrerManettes();
         if (e != null && ACT_HT.equals(e.activite())) {
             try { velo = Velo.reprendre(Velo.fichierDe(dossierEnregistrements(dossier), e.debut), e.debut); } catch (Exception x) { velo = null; }
@@ -263,6 +269,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 }
                 phase = "marche".equals(act) ? "marche" : "footing"; phaseT = debut; zone.repartir(); zoneLire();
                 demarrerManettes();
+                demarrerPod(enr);
                 if (ACT_HT.equals(act)) {
                     SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
                     velo = Velo.nouveau(Velo.fichierDe(dossierEnregistrements(dossier), debut), debut);
@@ -302,6 +309,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         try { lien.arreter(); } catch (Exception ignored) {}
         try { if (kickr != null) kickr.arreter(); } catch (Exception ignored) {}
         try { if (manettes != null) manettes.arreter(); } catch (Exception ignored) {}
+        try { if (lienPod != null) lienPod.arreter(); } catch (Exception ignored) {}
+        { Pod p = pod; pod = null; if (p != null) p.fermer(); }
         Enregistreur e = enr;
         if (e != null) e.fermerJournal(false);          // le journal reste sur le téléphone : la séance pourra reprendre
         enr = null;
@@ -482,6 +491,41 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         String j = v.resumeJson();
         try { new org.json.JSONObject(j); } catch (Exception e) { return enregistrement; }
         return enregistrement.substring(0, enregistrement.length() - 1) + ",\"velo\":" + j + "}";
+    }
+
+    // ---------- 👟 COROS Pod 2 ----------
+
+    private void demarrerPod(Enregistreur e) {
+        if (lienPod == null || !avecPhases()) return;    // marche, footing et activités à pied avec GPS
+        SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
+        if (!p.getBoolean("podOn", true)) return;
+        try { pod = Pod.ouvrir(Pod.fichierDe(dossierEnregistrements(dossier), e.debut), e.debut, System.currentTimeMillis()); } catch (Exception x) { pod = null; return; }
+        lienPod.demarrer(p.getString("podAdresse", ""));
+    }
+    private void arreterPod() {
+        Pod p = pod;
+        pod = null;
+        if (p != null) p.fermer();
+        h.post(() -> { try { if (pod == null) lienPod.arreter(); } catch (Exception ignored) {} });
+    }
+    /** Le résumé pour l'enregistrement. Pod jamais vu et jamais connu : rien (pas de ligne inutile). */
+    private String podResume(long fin) {
+        Pod p = pod;
+        if (p == null || (p.vide() && getSharedPreferences("reglages", MODE_PRIVATE).getString("podAdresse", "").isEmpty())) return null;
+        return p.resumeJson(fin, lienPod.texte());
+    }
+    static String avecPod(String enregistrement, String j) {
+        if (j == null || enregistrement == null || !enregistrement.endsWith("}")) return enregistrement;
+        try { new org.json.JSONObject(j); } catch (Exception e) { return enregistrement; }
+        return enregistrement.substring(0, enregistrement.length() - 1) + ",\"pod\":" + j + "}";
+    }
+    @Override public boolean podMessage(byte[] b) { Pod p = pod; return p != null && p.message(b, System.currentTimeMillis()); }
+    @Override public void podLien(boolean relie) { Pod p = pod; if (p != null) p.lien(relie, System.currentTimeMillis()); }
+    @Override public void podBatterie(int pc) { Pod p = pod; if (p != null) p.batterie(pc, System.currentTimeMillis()); }
+    @Override public void podTrouve(String adresse, String nom) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("podAdresse", adresse).putString("podNom", nom).apply(); }
+    /** ⚙️ 👟 Pod oui / non, aussi pendant une séance. */
+    void reglerPod(boolean oui) {
+        h.post(() -> { Enregistreur e = enr; if (e == null) return; if (oui) { if (pod == null) demarrerPod(e); else { lienPod.arreter(); lienPod.demarrer(getSharedPreferences("reglages", MODE_PRIVATE).getString("podAdresse", "")); } } else lienPod.arreter(); });
     }
 
     /** Range le fantôme dans le résumé du parcours, pour que le bilan puisse être refait plus tard. */
@@ -978,6 +1022,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 if (!gpsEcoute && maintenant - gpsEssai > 10000) ecouterGps(true);   // autorisation donnée ou GPS rallumé entre-temps
                 suivreFantome(maintenant);
             }
+            { Pod pd = pod; if (pd != null) pd.tic(maintenant); }
             zoneSeconde(maintenant);
             Velo v = velo;
             if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
@@ -1091,6 +1136,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             else { double sec = (maintenant - g.debut) / 1000.0 - g.premier(), d = g.distance(), td = g.tourDist();
                 sb.append(",\"f\":").append(f.etatJson(sec, d, f.prevision(sec, d), td > 0 ? 0 : -1, td)).append('}'); }
         }
+        { Pod pd = pod; if (pd != null) sb.append(",\"pod\":{\"texte\":").append(Json.texte(lienPod.texte())).append(',').append(pd.etatJson(maintenant)).append('}'); }
         Velo v = velo;
         if (v != null) {
             Ftms.Mesure m = kickr.mesure();
@@ -1517,9 +1563,10 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         long fin = System.currentTimeMillis();
         Parcours g = gps;
         Velo v = velo;
-        String nom = ecrireEnregistrement(dossier, e.debut, avecVelo(e.terminer(fin, "APK " + version, g == null ? null : avecFantome(g.resumeJson(fin), fantome)), v));
+        String nom = ecrireEnregistrement(dossier, e.debut, avecPod(avecVelo(e.terminer(fin, "APK " + version, g == null ? null : avecFantome(g.resumeJson(fin), fantome)), v), podResume(fin)));
         if (nom.isEmpty()) return "";
         velo = null;
+        arreterPod();
         if (v != null) { try { kickr.arreter(); } catch (Exception ignored) {} }
         fantome = null;
         try { manettes.arreter(); } catch (Exception ignored) {}

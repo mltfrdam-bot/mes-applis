@@ -783,6 +783,19 @@ public class MainActivity extends Activity {
             if (s != null) s.reglerGps(km);
         }
 
+        /** 👟 COROS Pod 2 : {on, nom}. oublier = chercher un autre Pod la prochaine fois. */
+        @JavascriptInterface public String podEtat() {
+            SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
+            return "{\"on\":" + p.getBoolean("podOn", true) + ",\"nom\":" + Json.texte(p.getString("podNom", "")) + "}";
+        }
+        @JavascriptInterface public void podRegler(boolean oui, boolean oublier) {
+            SharedPreferences.Editor d = getSharedPreferences("reglages", MODE_PRIVATE).edit().putBoolean("podOn", oui);
+            if (oublier) d.remove("podAdresse").remove("podNom");
+            d.apply();
+            ServiceSeance s = ServiceSeance.actif;
+            if (s != null) s.reglerPod(oui);
+        }
+
         /** Refait le calcul d'un tracé gardé (« gps-….txt ») avec le calcul d'aujourd'hui et renvoie son résumé. Vide si le fichier manque. Sert au fantôme. */
         @JavascriptInterface public String traceResume(String nom) {
             try {

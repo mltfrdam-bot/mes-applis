@@ -354,7 +354,7 @@ function bilanEnregistrement(R) { const L = R.l || [], r = R.res || {}, ecoule =
     reprises: R.coupures || 0, mouvements: (R.pics || []).length, mouvementsComptes: (R.pics || []).filter(x => x[2]).length, sansMouvement: L.length > 0 && L.every(x => !x[2] && !x[3]), sansCeinture: L.length === 0, gps: gpsBilan(R), fantome: fantBilan(R), charge: chargeR(R), profil: Object.assign({}, FC_PROFIL) }; }
 function rapportEnregistrement(R, imp, version) { const b = bilanEnregistrement(R), T = [], g = b.gps;
   T.push((R.importe ? "SORTIE IMPORTÉE (" + R.importe.montre + (R.importe.fichier ? ", " + R.importe.fichier : "") + ")" : "ENREGISTREMENT " + (g ? (b.sansCeinture ? "GPS" : "GPS + H10") : "H10")) + " — " + actInfo(R.act).nom + " — " + dateHeure(R.debut) + (version ? " (APK " + version + ")" : ""));
-  if (g) lignesGps(T, g); if (R.velo) lignesVelo(R).forEach(x => T.push(x));
+  if (g) lignesGps(T, g); lignesPod(R).forEach(x => T.push(x)); if (R.velo) lignesVelo(R).forEach(x => T.push(x));
   if (b.charge != null) T.push("Charge d'entraînement (méthode COROS) : " + b.charge + " (FC repos " + b.profil.repos + ", FC max " + b.profil.max + ")");
   T.push(b.sansCeinture && g ? "Durée : " + chrono(b.ecoule) + " · sans ceinture (pas de cardio ni de mouvement)" : "Durée : " + hm(b.ecoule) + " · enregistré " + hm(b.enregistre) + " · perdu " + dureeCourte(b.perdu));
   T.push("FC : moy " + (b.fcMoy || "–") + " / max " + (b.fcMax || "–"));
@@ -413,6 +413,26 @@ function gpsBilan(R) { const G = R && R.gps; if (!G || typeof G !== "object") re
     for (let i = 1; i < bornes.length; i++) { const a = bornes[i - 1], z = bornes[i], d = Math.max(0, z[1] - a[1]), t = Math.max(0, z[0] - a[0]), fin = i === bornes.length - 1;
       b.tours.push(Object.assign({ n: i, debut: a[0], d, t, allure: allureTxt(d, t), fin, fcAppui: fin ? null : (G.tours[i - 1][2] || null) }, h10Entre(R, a[0], z[0] + (fin ? 1 : 0)))); } }
   return b; }
+/* ===== 👟 COROS Pod 2 (22/12/2026) : R.pod = {n, dist, premier, dernier, duree, prof (m, toutes les 5 s), cad, cadMoy, pasN, coupures, perdu, bat, rapide}.
+   Source à part : comparée au GPS sur le même morceau de temps, jamais mélangée (distance, allure, charge et fantôme restent ceux du GPS). */
+function podDistA(P, s) { const p = P.prof || [], pas = P.pas || 5, n = p.length; if (!n || s <= 0) return 0; if (s >= P.duree) return P.dist; const i = Math.floor(s / pas); if (i >= n - 1) { const t0 = (n - 1) * pas; return P.duree > t0 ? p[n - 1] + (P.dist - p[n - 1]) * (s - t0) / (P.duree - t0) : p[n - 1]; } return p[i] + (p[i + 1] - p[i]) * (s / pas - i); }
+function ecartPc(a, b) { return b > 0 ? Math.round((a - b) / b * 1000) / 10 : null; }
+function pcTxt(e) { return e == null ? "–" : (e > 0 ? "+" : e < 0 ? "−" : "") + String(Math.abs(e)).replace(".", ",") + " %"; }
+function podBilan(R) { const P = R && R.pod; if (!P || typeof P !== "object") return null; if (!(P.n > 0) || !(P.dernier > P.premier)) return { ok: false, etat: P.etat || "aucune mesure" };
+  const b = { ok: true, etat: P.etat || "", dist: P.dist || 0, temps: P.dernier - P.premier, cad: P.cadMoy || 0, foulee: P.pasN > 0 ? P.dist / P.pasN : null, bat: P.bat, coupures: P.coupures || 0, perdu: P.perdu || 0, lignes: [], cmp: null, rapide: null };
+  b.allure = allureTxt(b.dist, b.temps); const G = R.gps;
+  if (gpsUtile(R)) { const a = Math.max(P.premier, G.premier), z = Math.min(P.dernier, G.dernier > 0 ? G.dernier : G.duree), entre = (x, y) => ({ gps: Math.round(gpsDistA(G, y) - gpsDistA(G, x)), pod: Math.round(podDistA(P, y) - podDistA(P, x)), t: y - x });
+    if (z - a >= 30) { b.cmp = Object.assign({ a, z }, entre(a, z)); b.cmp.ecart = ecartPc(b.cmp.pod, b.cmp.gps); b.cmp.tout = a - G.premier <= 15 && G.duree - z <= 15;
+      let prec = G.premier; (G.km || []).forEach((s, i) => { if (prec >= a - 10 && s <= z + 1) { const e = entre(Math.max(prec, a), s); b.lignes.push(Object.assign({ nom: "Km " + (i + 1), ecart: ecartPc(e.pod, e.gps) }, e)); } prec = s; });
+      const T = (G.tours || []); prec = G.premier; if (T.length) T.map(x => x[0]).concat([G.duree]).forEach((s, i) => { const x = Math.max(prec, a), y = Math.min(s, z); if (y - x >= 20 && prec >= a - 10) { const e = entre(x, y); if (e.gps >= 20) b.lignes.push(Object.assign({ nom: "Tour " + (i + 1), ecart: ecartPc(e.pod, e.gps) }, e)); } prec = s; }); } }
+  const q = P.rapide; if (q && q.compteur >= 50) b.rapide = { compteur: q.compteur, vitesse: q.vitesse, ecart: ecartPc(q.vitesse, q.compteur), ok: Math.abs(ecartPc(q.vitesse, q.compteur)) <= 10, ex: q.ex || [] };
+  return b; }
+function podQualiteTxt(b) { return (b.coupures ? pl(b.coupures, "coupure") + " (" + dureeCourte(b.perdu) + ")" : "aucune coupure") + (b.bat != null ? " · batterie " + b.bat + " %" : "") + (b.cmp && !b.cmp.tout ? " · comparé seulement quand les deux mesuraient (" + chrono(b.cmp.t) + ")" : ""); }
+function fouleeTxt(m) { return m == null ? "–" : m.toFixed(2).replace(".", ",") + " m"; }
+function lignesPod(R) { const b = podBilan(R); if (!b) return []; if (!b.ok) return ["", "👟 COROS POD 2 : aucune mesure (" + b.etat + ")"];
+  const T = ["", "👟 COROS POD 2 (à part, ne change pas le GPS) : " + kmTxt(b.dist) + " en " + chrono(b.temps) + " · " + b.allure + " · cadence " + b.cad + " pas/min · foulée " + fouleeTxt(b.foulee), "Qualité : " + podQualiteTxt(b)];
+  if (b.cmp) { T.push("Mesure | Pod | GPS | Écart", "Distance | " + b.cmp.pod + " m | " + b.cmp.gps + " m | " + pcTxt(b.cmp.ecart), "Allure | " + allureTxt(b.cmp.pod, b.cmp.t) + " | " + allureTxt(b.cmp.gps, b.cmp.t) + " | "); b.lignes.forEach(l => T.push(l.nom + " | " + l.pod + " m | " + l.gps + " m | " + pcTxt(l.ecart))); }
+  T.push(b.rapide ? "Vitesse au-dessus de 9 km/h : par le compteur " + b.rapide.compteur + " m, par la vitesse " + b.rapide.vitesse + " m (" + pcTxt(b.rapide.ecart) + ") → " + (b.rapide.ok ? "déchiffrage confirmé" : "déchiffrage à revoir") + (b.rapide.ex.length ? " · " + b.rapide.ex.join(" ") : "") : "Vitesse au-dessus de 9 km/h : pas assez couru pour vérifier."); return T; }
 function lignesGps(T, g) { if (!g.ok) { T.push("GPS : aucune position reçue pendant la séance (" + g.points + " points, tous écartés ou absents)."); return; }
   T.push("GPS : " + kmTxt(g.dist) + " en " + chrono(g.temps) + " · allure moyenne " + g.allure + (g.attente > 2 ? " · attente du GPS au départ " + dureeCourte(g.attente) : ""));
   T.push("Qualité du GPS : précision moyenne " + (g.precMoy == null ? "–" : v1(g.precMoy) + " m") + " · " + nb(g.points) + " points, " + g.rejetes + " écartés, " + pl(g.sauts, "saut") + " · " + g.source + " · distance calculée par " + (g.montre ? "la montre " + g.montre : g.methode === "positions" ? "les positions" : "la vitesse du GPS (calcul de la version 1.7)") + " · " + g.autre.nom + " : " + kmTxt(g.autre.d) + (g.reprises ? " · " + pl(g.reprises, "reprise") : "")); }
@@ -878,6 +898,7 @@ function detailH10(T, R, imp, base, actL) { if (R.echaufInclus) T.push(echaufInc
     if (m.petits) T.push("Petits manques (1 à 5 s) : " + m.petits + " s en tout");
     if ((R.deconnexions || []).length) { T.push("Coupures de la ceinture : " + R.deconnexions.length); R.deconnexions.forEach(x => T.push("- " + h(x[0]) + " pendant " + dureeCourte(x[1]))); }
     if (R.coupures) T.push("Reprises après fermeture de l'appli : " + R.coupures); }
+  lignesPod(R).forEach(x => T.push(x));
   if (G) tablesGps(T, R, g);
   const fb = fantBilan(R); if (fb) lignesFantome(T, fb);
   vfcTxt(R).forEach(x => T.push(x)); vfcCalmeTxt(R, base, R.act || actL).forEach(x => T.push(x)); respTxt(R, R.act || actL).forEach(x => T.push(x)); recupTxt(R, FC_PROFIL).forEach(x => T.push(x)); zonesTxt(R, FC_PROFIL).forEach(x => T.push(x)); teTxt(R, base).forEach(x => T.push(x));
@@ -1922,7 +1943,7 @@ const N = { TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsM
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
   gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursDplus, vttCodeTxt,
-  gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
+  gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, podBilan, podQualiteTxt, pcTxt, fouleeTxt, lignesPod, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
