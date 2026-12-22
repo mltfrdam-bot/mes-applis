@@ -1,0 +1,29 @@
+plugins { id "com.android.application" }
+
+// 👟 Essai Pod 2 (22/12/2026) : petite appli à part qui ÉCOUTE le COROS Pod 2 en Bluetooth.
+// Aucune commande envoyée au Pod (seulement lecture et abonnement). Ne touche pas au Journal d'activité.
+def numVersion = (project.findProperty("numVersion") ?: "1") as int
+
+android {
+    namespace "fr.mesapplis.pod2"
+    compileSdk 34
+    defaultConfig {
+        applicationId "fr.mesapplis.pod2"
+        minSdk 31
+        targetSdk 34
+        versionCode numVersion
+        versionName "1." + numVersion
+    }
+    signingConfigs {
+        release {
+            storeFile file(System.getenv("CLE_FICHIER") ?: "../../signature/mes-applis.keystore")
+            storePassword System.getenv("CLE_MOT_DE_PASSE")
+            keyAlias "mesapplis"
+            keyPassword System.getenv("CLE_MOT_DE_PASSE")
+            storeType "pkcs12"
+        }
+    }
+    buildTypes { release { minifyEnabled false; signingConfig signingConfigs.release } }
+    lint { checkReleaseBuilds false; abortOnError false }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+}

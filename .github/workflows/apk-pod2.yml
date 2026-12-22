@@ -1,0 +1,45 @@
+# 👟 Essai Pod 2 (22/12/2026) : petite APK à part qui écoute le COROS Pod 2 en Bluetooth.
+# Ne touche ni au Journal d'activité ni aux squats.
+name: Fabrication APK Essai Pod 2
+
+on:
+  push:
+    branches: [apk-activite-test]
+    paths: ["android-pod2/**", ".github/workflows/apk-pod2.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  pod2:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - name: Tests
+        working-directory: android-pod2
+        run: |
+          javac -encoding UTF-8 -d /tmp/t app/src/main/java/fr/mesapplis/pod2/Mesures.java tests/TestMesures.java
+          java -cp /tmp/t fr.mesapplis.pod2.TestMesures
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.9" }
+      - name: Fabriquer et signer
+        working-directory: android-pod2
+        env:
+          CLE_FICHIER: ${{ github.workspace }}/signature/mes-applis.keystore
+          CLE_MOT_DE_PASSE: ${{ secrets.CLE_MOT_DE_PASSE }}
+        run: |
+          gradle --no-daemon assembleRelease -PnumVersion=${{ github.run_number }}
+          cp app/build/outputs/apk/release/app-release.apk ../EssaiPod2.apk
+      - name: Mettre en téléchargement
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: pod2-essai-${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: "Essai Pod 2 — n° ${{ github.run_number }}"
+          body: "APK d'essai : **EssaiPod2.apk** écoute seulement le COROS Pod 2 en Bluetooth. Ne touche pas au Journal."
+          prerelease: true
+          files: EssaiPod2.apk
+          make_latest: false
