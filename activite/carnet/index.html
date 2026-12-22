@@ -8226,7 +8226,18 @@ table.pa td.ac { color: var(--accent); }
         return; }
       if (x.type === "poids") { var kg = Number(x.kg); if (!(kg > 20 && kg < 300)) return;   /* ⚖️ essai 34 : poids dicté, comme la pesée du matin */
         var sx = (state.sante || []).find(function (e) { return e && e.date === d; }), rp = db.collection("sante").doc(sx ? sx.id : dayId(d)), sp = await rp.get(), cp = sp.exists ? Object.assign({}, sp.data()) : { date: d };
+        /* ⌚ une pesée faite plus tôt sans le téléphone ne remplace pas une pesée plus récente du même jour */
+        if (/⌚/.test(x.note || "") && Number(cp.poids_kg) > 0 && cp.poids_heure && String(cp.poids_heure) > h) { cp.poids_avant = { kg: kg, heure: h }; await rp.set(cp); return; }
+        if (Number(cp.poids_kg) > 0) cp.poids_avant = { kg: Number(cp.poids_kg), heure: cp.poids_heure || null };   /* pour ↩ Annuler */
         cp.poids_kg = kg; cp.poids_heure = h; await rp.set(cp); try { if (d === todayStr()) asSet("as-pesee-" + d, "1"); } catch (e3) {} return; }
+      if (x.type === "poidsSuppr") {   /* ⌚ pesée annulée sur la montre : la valeur d'avant revient */
+        var sq = (state.sante || []).find(function (e) { return e && e.date === x.ancDate; }), rq = db.collection("sante").doc(sq ? sq.id : dayId(x.ancDate)), nq = await rq.get(); if (!nq.exists) return;
+        var cq = Object.assign({}, nq.data()), av = cq.poids_avant;
+        if (Number(cq.poids_kg) === Number(x.kg) && (cq.poids_heure || "") === (x.ancHeure || "")) {
+          if (av && Number(av.kg) > 0) { cq.poids_kg = av.kg; if (av.heure) cq.poids_heure = av.heure; else delete cq.poids_heure; }
+          else { delete cq.poids_kg; delete cq.poids_heure; try { if (x.ancDate === todayStr()) asSet("as-pesee-" + x.ancDate, ""); } catch (e4) {} } }
+        else if (!(av && Number(av.kg) === Number(x.kg))) return;
+        delete cq.poids_avant; await rq.set(cq); return; }
       if (x.type === "sieste") {   /* 😴 essai 90 : sieste chronométrée par le Journal, rangée au jour et à l'heure du début */
         var dz = Number(x.duree); if (!(dz > 0)) return;
         var sz1 = (state.sante || []).find(function (e) { return e && e.date === d; }), rz = db.collection("sante").doc(sz1 ? sz1.id : dayId(d)), sz2 = await rz.get(), cz = sz2.exists ? Object.assign({}, sz2.data()) : { date: d };
@@ -8261,7 +8272,7 @@ table.pa td.ac { color: var(--accent); }
             if (ty === "suppr") {   /* ↩ essai 104 : prise annulée sur la montre après avoir été rangée */
               var asup = (state.alimentation || []).filter(function (e) { return e && e.apk === x.ref; });
               for (var s2 = 0; s2 < asup.length; s2++) { try { await db.collection("alimentation").doc(asup[s2].id).delete(); n++; } catch (e) {} } continue; }
-            if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids" || ty === "sommeil" || ty === "sieste") { try { await rangerSante(x); } catch (e) {} continue; }
+            if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids" || ty === "poidsSuppr" || ty === "sommeil" || ty === "sieste") { try { await rangerSante(x); } catch (e) {} continue; }
             if (ty === "fav") { var fv = (favs || []).find(function (z) { return z.id === x.fid; }) || (favs || []).find(function (z) { return normTxt(z.nom) === normTxt(x.nom || ""); }), qv = Number(x.q) || 0;
               if (!(qv > 0)) continue;
               if (!fv) { faits.pop(); gardes.push(x); if (!favInconnuVu[x.ts]) { favInconnuVu[x.ts] = 1; toast("⚠️ Favori de la montre pas trouvé dans le carnet : « " + (x.nom || "?") + " ». Gardé en attente.", null, true); } continue; }

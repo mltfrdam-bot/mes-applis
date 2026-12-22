@@ -75,6 +75,8 @@ jobs:
         run: node activite/tests/test-tout-claude.js
       - name: Tester le 🧪 Test montre (rapport et extension 2.1.0 avec une fausse montre)
         run: node activite/tests/test-test-montre.js
+      - name: Tester 🩺 la page Santé de Noter (poids, tension)
+        run: node activite/tests/test-noter-sante.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK

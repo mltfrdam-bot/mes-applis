@@ -1,5 +1,6 @@
 // ⌚ Noter (essais 98-99) : eau 10/15/20 cl et favoris du carnet, envoyés au Journal ESSAI par l'appli Zepp du téléphone.
 // Écran sport : si une séance tourne dans le Journal, il s'ouvre tout seul (2 gros boutons : eau, gourde) ; les gorgées vont dans la séance.
+// Page Santé (1.6.0) : dernière page des favoris (bouton « < » depuis la 1re) → poids et tension, rangés dans le carnet.
 // Sans téléphone à portée, les notes restent sur la montre (file d'attente) et partent au prochain contact.
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop, align, text_style, event } from '@zos/ui'
@@ -15,6 +16,7 @@ const vive = {}
 function lire(k, d) { if (k in vive) return vive[k]; try { const v = ls ? ls.getItem(k) : undefined; const r = v === undefined || v === null || v === '' ? d : JSON.parse(v); vive[k] = r; return r } catch (e) { return d } }
 function ecrire(k, v) { vive[k] = v; try { if (ls) ls.setItem(k, JSON.stringify(v)) } catch (e) {} }
 function jourDe(ms) { const d = new Date(ms); return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate() }
+function nb1(v, court) { const t = (Math.round(Number(v) * 10) / 10).toFixed(1); return (court ? t.replace('.0', '') : t).replace('.', ',') }
 function deux(n) { return (n < 10 ? '0' : '') + n }
 function chrono(ms) { const s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60); return h ? h + ':' + deux(m) : m + ' min' }
 const NOMS = { tennis: 'Tennis', footing: 'Footing', marche: 'Marche', velo: 'Velo', ht: 'Home-trainer', vtt: 'VTT', muscu: 'Muscu', pompes: 'Pompes', vrd: 'Chantier' }
@@ -80,7 +82,7 @@ Page(
     },
     onDestroy() { if (horloge) { clearInterval(horloge); horloge = null } if (minuteur) { clearTimeout(minuteur); minuteur = null } },
     w(type, o) { const x = createWidget(type, o); vue.push(x); return x },
-    vider() { if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null } vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (this.clavier) { this.clavier.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) }); this.clavier = null }; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
+    vider() { this.fermerMesure(); if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null } vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (this.clavier) { this.clavier.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) }); this.clavier = null }; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
     dessiner(m) {
       this.vider(); mode = m
       if (m === 'sport') this.dessinerSport(); else if (m === 'clavier') this.dessinerClavier(); else this.dessinerNormal()
@@ -156,10 +158,11 @@ Page(
     },
     favs() { return lire('favs', []) },
     afficherFavs() {
-      const F = this.favs(), nbPages = Math.max(1, Math.ceil(F.length / 4))
+      const F = this.favs(), nbPages = this.nbPages()
       if (page >= nbPages) page = 0
       favBtn.forEach((b) => { try { deleteWidget(b) } catch (e) {} vue = vue.filter((x) => x !== b) })
       favBtn.length = 0
+      if (page === nbPages - 1) { this.pageSante(); this.afficherAttente(); return }
       for (let i = 0; i < 4; i++) {
         const f = F[page * 4 + i]
         const b = this.w(widget.BUTTON, {
@@ -171,7 +174,63 @@ Page(
       }
       this.afficherAttente()
     },
-    tourner(sens) { const n = Math.max(1, Math.ceil(this.favs().length / 4)); page = (page + sens + n) % n; this.afficherFavs() },
+    nbPages() { return Math.max(1, Math.ceil(this.favs().length / 4)) + 1 },   // la dernière = Santé
+
+    /* ---------- 🩺 1.6.0 : page Santé (poids, tension) ---------- */
+    pageSante() {
+      const M = lire('mes', {}), p = M.poids, t = M.tension
+      favBtn.push(this.w(widget.BUTTON, { x: px(48), y: px(194), w: px(186), h: px(174), radius: px(26), normal_color: 0x00695c, press_color: 0x004d40, text: 'Poids\n' + (p ? nb1(p.kg) + ' kg' : '--'), text_size: px(36), click_func: () => this.mesurer('poids', 1) }))
+      favBtn.push(this.w(widget.BUTTON, { x: px(246), y: px(194), w: px(186), h: px(174), radius: px(26), normal_color: 0x6a1b9a, press_color: 0x4a148c, text: 'Tension\n' + (t ? t.sys + '/' + t.dia : '--'), text_size: px(36), click_func: () => this.mesurer('tension', 1) }))
+    },
+    fermerMesure() {
+      const E = this.ed; if (!E) return; this.ed = null
+      E.W.concat(E.V).forEach((x) => { try { deleteWidget(x) } catch (e) {} })
+      try { if (affichage.resetPageBrightTime) affichage.resetPageBrightTime() } catch (e) {}
+    },
+    /* une valeur se choisit en la touchant ; les 4 boutons la changent. Tension : 3 mesures au plus, « Suivant » pour s'arrêter avant */
+    mesurer(quoi, n, info) {
+      this.fermerMesure()
+      const M = lire('mes', {}), tens = quoi === 'tension', d = M[quoi] || (tens ? { sys: 120, dia: 80, pouls: 0 } : { kg: 60 })
+      const E = this.ed = { quoi, n, W: [], V: [], i: 0, v: tens ? [d.sys, d.dia, d.pouls || 0] : [d.kg] }
+      try { if (affichage.setPageBrightTime) affichage.setPageBrightTime({ brightTime: 120000 }) } catch (e) {}   // l'écran reste allumé pendant la mesure (2 min)
+      const mettre = (type, o) => { const x = createWidget(type, o); E.W.push(x); return x }
+      const texte = (x, y, w, h, t, s, c) => mettre(widget.TEXT, { x: px(x), y: px(y), w: px(w), h: px(h), text: t, text_size: px(s), color: c, align_h: align.CENTER_H, align_v: align.CENTER_V })
+      mettre(widget.FILL_RECT, { x: 0, y: 0, w: px(480), h: px(480), color: 0x000000 })
+      texte(108, 38, 264, 46, tens ? 'Tension ' + n + '/3' : 'Poids', 32, 0xffd54f)
+      E.info = texte(100, 392, 280, 44, info || '', 24, 0xcccccc)
+      ;(tens ? [-10, -1, 1, 10] : [-1, -0.1, 0.1, 1]).forEach((k, j) => mettre(widget.BUTTON, { x: px(24 + j * 110), y: px(212), w: px(102), h: px(92), radius: px(24), normal_color: 0x424242, press_color: 0x616161, text: (k > 0 ? '+' : '-') + nb1(Math.abs(k), true), text_size: px(36), click_func: () => this.changer(k) }))
+      mettre(widget.BUTTON, { x: px(58), y: px(316), w: px(174), h: px(70), radius: px(35), normal_color: 0x37474f, press_color: 0x263238, text: n > 1 ? 'Suivant' : 'Retour', text_size: px(30), click_func: () => { this.fermerMesure(); if (mode === 'normal') this.afficherFavs() } })
+      mettre(widget.BUTTON, { x: px(248), y: px(316), w: px(174), h: px(70), radius: px(35), normal_color: 0x2e7d32, press_color: 0x1b5e20, text: 'OK', text_size: px(36), click_func: () => this.validerMesure() })
+      this.valeurs()
+    },
+    valeurs() {
+      const E = this.ed; if (!E) return
+      E.V.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); E.V = []
+      const bt = (x, w, t, s, i) => E.V.push(createWidget(widget.BUTTON, { x: px(x), y: px(92), w: px(w), h: px(110), radius: px(22), normal_color: E.i === i ? 0x1565c0 : 0x263238, press_color: 0x0d47a1, text: t, text_size: px(s), click_func: () => { E.i = i; this.valeurs() } }))
+      if (E.quoi === 'poids') bt(90, 300, nb1(E.v[0]) + ' kg', 60, 0)
+      else ['Haut', 'Bas', 'Pouls'].forEach((l, i) => bt(50 + i * 129, 122, l + '\n' + (E.v[i] || '--'), 36, i))
+    },
+    changer(k) {
+      const E = this.ed; if (!E) return
+      const B = E.quoi === 'poids' ? [[25, 250]] : [[60, 260], [30, 160], [30, 220]], b = B[E.i]
+      const v = E.quoi === 'tension' && E.i === 2 && !E.v[2] ? 60 : Math.round((E.v[E.i] + k) * 10) / 10   // pouls vide : le 1er appui met 60
+      E.v[E.i] = Math.min(b[1], Math.max(b[0], v)); this.valeurs()
+    },
+    validerMesure() {
+      const E = this.ed; if (!E) return
+      const tens = E.quoi === 'tension', v = E.v
+      if (tens && v[1] >= v[0]) { E.info.setProperty(prop.TEXT, 'Bas plus petit que haut'); return }
+      const M = Object.assign({}, lire('mes', {})), val = tens ? { sys: v[0], dia: v[1], pouls: v[2] } : { kg: v[0] }
+      this.mesAvant = { quoi: E.quoi, n: E.n, val: M[E.quoi] || null }
+      M[E.quoi] = val; ecrire('mes', M)
+      const lib = tens ? v[0] + '/' + v[1] : nb1(v[0]) + ' kg'
+      vibrer(100)
+      const haute = tens && (v[0] >= 180 || v[1] >= 110)
+      if (tens && E.n < 3) this.mesurer('tension', E.n + 1, haute ? 'Tres haute : refais' : 'Note : ' + lib)
+      else { this.fermerMesure(); if (mode === 'normal') this.afficherFavs() }
+      this.noter(Object.assign({ type: tens ? 'tension' : 'poids' }, val), lib)   // après l'écran suivant : « Annuler » reste visible par-dessus
+    },
+    tourner(sens) { const n = this.nbPages(); page = (page + sens + n) % n; this.afficherFavs() },
     favori(i) { const f = this.favs()[page * 4 + i]; if (!f) { this.chargerFavoris(); return } this.quantite(f) },
     /* ⌚ essai 103 : après un favori, 3 s pour ajuster la quantité avec − / + (sans rien toucher : quantité habituelle) */
     quantite(f) {
@@ -315,7 +374,7 @@ Page(
     afficherAttente() {
       if (!statut) return
       const n = lire('file', []).length, F = this.favs()
-      statut.setProperty(prop.TEXT, n ? n + ' en attente' : mode === 'normal' ? (F.length ? (page + 1) + '/' + Math.max(1, Math.ceil(F.length / 4)) : 'Favoris : ouvre le Journal') : '')
+      statut.setProperty(prop.TEXT, n ? n + ' en attente' : mode === 'normal' ? (page === this.nbPages() - 1 ? 'Sante' : F.length ? (page + 1) + '/' + this.nbPages() : 'Favoris : ouvre le Journal') : '')
     },
     /* ⌚ essai 104 : « Annuler » pendant 6 s après une prise (eau, favori, gorgée, raisins) */
     proposerAnnuler(note, lib) {
@@ -330,16 +389,23 @@ Page(
       // compteurs de la montre remis comme avant
       if (note.type === 'eau') { const j = lire('eauJour', {}); if (j.jour === jourDe(note.t)) ecrire('eauJour', { jour: j.jour, ml: Math.max(0, j.ml - note.ml) }); this.majEau() }
       if (note.type === 'boisson') { const bu = lire('sportBu', {}); ecrire('sportBu', { debut: bu.debut, ml: Math.max(0, (bu.ml || 0) - note.ml) }); this.majSport() }
+      let suite = {}
+      if (note.type === 'poids' || note.type === 'tension') {   // valeur d'avant remise ; tension : on refait la même mesure
+        suite = note.type === 'poids' ? { kg: note.kg } : { sys: note.sys, dia: note.dia }
+        const A = this.mesAvant, M = Object.assign({}, lire('mes', {}))
+        if (A && A.quoi === note.type) { if (A.val) M[A.quoi] = A.val; else delete M[A.quoi]; ecrire('mes', M) }
+        if (this.ed && this.ed.quoi === 'tension' && note.type === 'tension') this.mesurer('tension', A ? A.n : 1, 'Annule : ' + lib); else if (!this.ed && mode === 'normal') this.afficherFavs()
+      }
       const file = lire('file', [])
       if (file.some((x) => x.id === note.id)) { ecrire('file', file.filter((x) => x.id !== note.id)); this.dire('Annule : ' + lib, 2500); return }   // pas encore parti : rien à envoyer
-      this.noter({ type: 'annuler', ref: note.t, k: note.type }, 'Annule : ' + lib, true)
+      this.noter(Object.assign({ type: 'annuler', ref: note.t, k: note.type }, suite), 'Annule : ' + lib, true)
     },
     noter(n, lib, sansAnnuler) {
       const t = n.tp || Date.now(), note = Object.assign({ id: 'm' + Date.now() + '-' + Math.floor(Math.random() * 1000), t }, n)
       const file = lire('file', []).slice(); file.push(note); ecrire('file', file.slice(-300))
       if (n.type === 'eau') { const j = lire('eauJour', {}), auj = jourDe(t); ecrire('eauJour', { jour: auj, ml: (j.jour === auj ? j.ml : 0) + n.ml }); this.majEau() }
       this.dire('OK ' + lib, 2500)
-      if (!sansAnnuler && ['eau', 'fav', 'boisson', 'ravito'].indexOf(n.type) >= 0) this.proposerAnnuler(note, lib)
+      if (!sansAnnuler && ['eau', 'fav', 'boisson', 'ravito', 'poids', 'tension'].indexOf(n.type) >= 0) this.proposerAnnuler(note, lib)
       this.envoyer()
     },
     envoyer() {
@@ -372,18 +438,24 @@ Page(
             // score : celui du Journal fait foi, sauf si des points de la montre sont encore en route
             const enRoute = lire('file', []).some((x) => x.type === 'pt' || x.type === 'ptx' || x.type === 'match')
             if (!enRoute) { const s2 = r.score && r.score.match ? { sets: r.score.sets || [], cur: r.score.cur || [0, 0], pts: r.score.pts || [0, 0], stb: r.score.stb || 0 } : null; if (JSON.stringify(s2) !== JSON.stringify(score)) { score = s2; ecrire('score', { debut: r.debut, sc: score }); ecrire('scoreHist', []); if (mode === 'sport' && pageSport === 2) this.dessiner('sport') } }
-            if (nouveau) { pageSport = 0; this.dessiner('sport') }
+            if (nouveau) { pageSport = 0; if (!this.ed) this.dessiner('sport') }
           } else if (r && r.seance === false) {
             const avait = !!seance
             seance = null; ecrire('seance', null); score = null; retourAuPoignet(false)
-            if (avait) this.dessiner('normal')
+            if (avait && !this.ed) this.dessiner('normal')
           }
         })
         .catch(() => {})
     },
     chargerFavoris() {
       this.request({ method: 'favoris' })
-        .then((r) => { if (r && r.favs && r.favs.length) { ecrire('favs', r.favs); if (mode === 'normal') this.afficherFavs() } })
+        .then((r) => {
+          if (!r) return
+          // dernières mesures du carnet, sauf si une mesure de la montre est encore en route
+          if (r.mes && !lire('file', []).some((x) => x.type === 'poids' || x.type === 'tension' || x.type === 'annuler')) ecrire('mes', r.mes)
+          if (r.favs && r.favs.length) ecrire('favs', r.favs)
+          if (mode === 'normal' && !this.ed) this.afficherFavs()
+        })
         .catch(() => {})
     },
   }),

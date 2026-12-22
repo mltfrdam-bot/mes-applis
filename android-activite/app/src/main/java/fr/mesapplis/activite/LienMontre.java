@@ -119,12 +119,26 @@ public class LienMontre {
                 org.json.JSONObject x = new org.json.JSONObject().put("ts", ts).put("note", "⌚ Montre");
                 String type = n.optString("type", n.optString("quoi", "eau"));
                 if (type.equals("annuler")) {   // ↩ essai 104 : annule une prise de la montre (encore en attente → retirée ; déjà rangée → le carnet la supprime)
-                    long ref = n.optLong("ref", 0);
-                    if (ref > 0) {
+                    long ref = n.optLong("ref", 0); String quoi = n.optString("k");
+                    if (ref > 0 && (quoi.equals("poids") || quoi.equals("tension"))) {   // 🩺 Noter 1.6.0 : mesure annulée ; déjà rangée → le carnet retire celle-là seulement
+                        if (!RappelEau.annulerNote(app, ref)) {
+                            java.util.Date d = new java.util.Date(ref);
+                            org.json.JSONObject s = new org.json.JSONObject().put("ts", System.currentTimeMillis()).put("ancDate", new java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ROOT).format(d)).put("ancHeure", new java.text.SimpleDateFormat("HH:mm", java.util.Locale.ROOT).format(d));
+                            if (quoi.equals("poids")) s.put("type", "poidsSuppr").put("kg", n.optDouble("kg", 0)); else s.put("type", "tensionSuppr").put("ancSys", n.optInt("sys", 0)).put("ancDia", n.optInt("dia", 0));
+                            if (!RappelEau.noter(app, s.toString())) continue;
+                        }
+                    } else if (ref > 0) {
                         if (!RappelEau.annulerNote(app, ref)) RappelEau.noter(app, new org.json.JSONObject().put("ts", System.currentTimeMillis()).put("type", "suppr").put("ref", ref).toString());
                         ServiceSeance.evtMontre(new org.json.JSONObject().put("ts", System.currentTimeMillis()).put("k", "annul").put("ref", ref));
                     }
                     recus.put(id); deja.add(id); vus.put(id); continue;
+                }
+                if (type.equals("poids") || type.equals("tension")) {   // 🩺 Noter 1.6.0 : même rangement que la saisie sur le téléphone
+                    x.put("type", type); boolean bon;
+                    if (type.equals("poids")) { double kg = Math.round(n.optDouble("kg", 0) * 10) / 10.0; bon = kg >= 25 && kg <= 250; x.put("kg", kg); }
+                    else { int sys = n.optInt("sys", 0), dia = n.optInt("dia", 0), pouls = n.optInt("pouls", 0); bon = sys >= 60 && sys <= 260 && dia >= 30 && dia < sys; x.put("sys", sys).put("dia", dia); if (pouls > 0) x.put("pouls", pouls); }
+                    if (!bon || RappelEau.noter(app, x.toString())) { recus.put(id); deja.add(id); vus.put(id); }   // valeur impossible : confirmée (pas de renvoi sans fin), jamais rangée
+                    continue;
                 }
                 if (type.equals("sensation")) {   // ⌚ 2.0.0 : ressenti touché sur la montre → note de la séance en cours (comme une note dictée)
                     try { ServiceSeance.evtMontre(new org.json.JSONObject().put("ts", ts).put("k", "vnote").put("t", "Sensation : " + n.optString("lib", "?")).put("ctx", "⌚ montre")); } catch (Exception ignored) {}
@@ -244,6 +258,30 @@ public class LienMontre {
         } catch (Exception e) { return false; }
     }
 
+    /** 🩺 Dernier poids et dernière tension (carnet + ce qui attend d'être rangé), pour préremplir la page Santé de la montre. */
+    static org.json.JSONObject mesures(Context app, org.json.JSONObject s) {
+        org.json.JSONObject r = new org.json.JSONObject();
+        try {
+            String dp = "", dt = ""; org.json.JSONArray l = s.optJSONArray("sante");
+            if (l != null) for (int i = 0; i < l.length(); i++) {
+                org.json.JSONObject e = l.optJSONObject(i); if (e == null) continue; String d = e.optString("date");
+                if (e.optDouble("poids", 0) > 0 && d.compareTo(dp) > 0) { dp = d; r.put("poids", new org.json.JSONObject().put("kg", e.optDouble("poids"))); }
+                org.json.JSONArray m = e.optJSONArray("mesures");
+                if (m != null && m.length() > 0 && d.compareTo(dt) > 0) {
+                    org.json.JSONObject der = null; for (int k = 0; k < m.length(); k++) { org.json.JSONObject y = m.optJSONObject(k); if (y != null && y.optInt("sys", 0) > 0 && (der == null || y.optString("heure").compareTo(der.optString("heure")) >= 0)) der = y; }
+                    if (der != null) { dt = d; r.put("tension", new org.json.JSONObject().put("sys", der.optInt("sys")).put("dia", der.optInt("dia")).put("pouls", der.optInt("pouls", 0))); }
+                }
+            }
+            org.json.JSONArray a = new org.json.JSONArray(RappelEau.prefs(app).getString("attente", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                org.json.JSONObject x = a.optJSONObject(i); if (x == null) continue;
+                if (x.optString("type").equals("poids") && x.optString("date").compareTo(dp) >= 0) r.put("poids", new org.json.JSONObject().put("kg", x.optDouble("kg")));
+                if (x.optString("type").equals("tension") && x.optString("date").compareTo(dt) >= 0) r.put("tension", new org.json.JSONObject().put("sys", x.optInt("sys")).put("dia", x.optInt("dia")).put("pouls", x.optInt("pouls", 0)));
+            }
+        } catch (Exception ignored) {}
+        return r;
+    }
+
     /** Favoris du carnet pour la montre (les 24 premiers, dans l'ordre de l'accueil). */
     static String favoris(Context app) {
         try {
@@ -253,7 +291,7 @@ public class LienMontre {
                 org.json.JSONObject x = f.optJSONObject(i); if (x == null || x.optString("id").isEmpty()) continue;
                 out.put(new org.json.JSONObject().put("id", x.optString("id")).put("nom", x.optString("nom")).put("lib", x.optString("lib", x.optString("nom"))).put("q", x.optDouble("q", 1)).put("u", x.optString("u")));
             }
-            return new org.json.JSONObject().put("ok", true).put("favs", out).toString();
+            return new org.json.JSONObject().put("ok", true).put("favs", out).put("mes", mesures(app, s)).toString();
         } catch (Exception e) { return "{\"ok\":false,\"favs\":[]}"; }
     }
 }

@@ -1,0 +1,42 @@
+/* 22/12/2026 : 🩺 page Santé de « Noter » 1.6.0 (poids, tension) avec une fausse montre, puis rangement et annulation dans le carnet. node activite/tests/test-noter-sante.js */
+"use strict";
+const path = require("path"), fs = require("fs"), os = require("os"), assert = require("assert"), { pathToFileURL } = require("url");
+const racine = path.join(__dirname, "..", ".."); let n = 0; const ok = (t) => { n++; console.log("✅ " + t); };
+(async () => {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "noter-")), M = { widgets: [], memo: {}, notes: [], lien: true, etat: { seance: false }, page: null, recu: { ok: true, favs: [1, 2, 3, 4, 5].map(i => ({ id: "f" + i, nom: "Fav" + i, lib: "Fav" + i, q: 1, u: "portion" })), mes: { poids: { kg: 61.1 }, tension: { sys: 128, dia: 85, pouls: 55 } } } };
+  const minuteries = []; global.setTimeout = (f, ms) => { minuteries.push(f); return minuteries.length; }; global.clearTimeout = () => {}; global.setInterval = () => 1; global.clearInterval = () => {}; global.Page = (p) => { M.page = p; };
+  global.NOTER = M; M.zos = { BasePage: (o) => o, px: (x) => x, widget: { TEXT: "T", BUTTON: "B", FILL_RECT: "R" }, prop: { TEXT: "text", COLOR: "color" }, align: {}, text_style: {}, event: {}, affichage: {}, capteurs: {},
+    createWidget: (type, o) => { const w = Object.assign({ type, mort: false }, o); w.setProperty = (p, v) => { w[p] = v; }; w.addEventListener = () => {}; M.widgets.push(w); return w; }, deleteWidget: (w) => { w.mort = true; },
+    LocalStorage: class { getItem(k) { return M.memo[k]; } setItem(k, v) { M.memo[k] = v; } } };
+  let s = fs.readFileSync(path.join(racine, "montre/noter/page/home/index.page.js"), "utf8");
+  s = s.replace(/import \{([^}]+)\} from '@z[^']+'/g, "const {$1} = NOTER.zos").replace(/import \* as (\w+) from '[^']+'/g, "const $1 = NOTER.zos.$1");
+  fs.writeFileSync(path.join(tmp, "p.mjs"), s); await import(pathToFileURL(path.join(tmp, "p.mjs")).href);
+  const P = M.page; P.request = (r) => r.method === "etat" ? Promise.resolve(M.etat) : r.method === "favoris" ? (M.lien ? Promise.resolve(M.recu) : Promise.reject(new Error("x"))) : M.lien ? (M.notes.push(...r.params.notes), Promise.resolve({ ok: true, recus: r.params.notes.map(x => x.id) })) : Promise.reject(new Error("x"));
+  const souffle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve(); }, vifs = () => M.widgets.filter(w => !w.mort), voir = (re) => vifs().some(w => re.test(w.text || ""));
+  const toucher = async (re) => { const b = vifs().filter(w => w.type === "B" && re.test(w.text)).pop(); assert.ok(b, "bouton " + re + " absent : " + vifs().map(w => w.text).join(" | ")); b.click_func(); await souffle(); };
+  const image = (nom) => { if (!process.env.IMAGES) return; const c = (x) => "#" + Number(x || 0).toString(16).padStart(6, "0"); fs.writeFileSync(path.join(process.env.IMAGES, nom + ".svg"), '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="480"><defs><clipPath id="r"><circle cx="240" cy="240" r="240"/></clipPath></defs><rect width="480" height="480" fill="#777"/><g clip-path="url(#r)"><rect width="480" height="480"/>' + vifs().map(w => { const l = String(w.text || "").split("\n"), t = w.text_size || 20; return (w.type === "T" ? "" : '<rect x="' + w.x + '" y="' + w.y + '" width="' + w.w + '" height="' + w.h + '" rx="' + (w.radius || 0) + '" fill="' + c(w.type === "B" ? w.normal_color : w.color) + '"/>') + l.map((z, i) => '<text x="' + (w.x + w.w / 2) + '" y="' + (w.y + w.h / 2 + t * .35 + (i - (l.length - 1) / 2) * t * 1.2) + '" font-size="' + t + '" font-family="sans-serif" text-anchor="middle" fill="' + (w.type === "T" ? c(w.color) : "#fff") + '">' + z.replace(/</g, "&lt;") + "</text>").join(""); }).join("") + "</g></svg>"); };
+
+  P.build(); await souffle(); await toucher(/^<$/); assert.ok(voir(/Poids\n61,1 kg/)); assert.ok(voir(/Tension\n128\/85/)); image("1-sante"); ok("« < » ouvre la page Santé avec les dernières mesures du carnet");
+  await toucher(/^Poids/); await toucher(/^\+1$/); await toucher(/^-0,1$/); image("2-poids"); await toucher(/^OK$/);
+  let d = M.notes.pop(); assert.strictEqual(d.type, "poids"); assert.strictEqual(d.kg, 62); assert.ok(voir(/Poids\n62,0 kg/)); image("3-annuler"); ok("poids réglé à 62,0 kg et envoyé");
+  await toucher(/^Annuler/); d = Object.assign({ poids: d }, { a: M.notes.pop() }); assert.deepStrictEqual([d.a.type, d.a.k, d.a.ref, d.a.kg], ["annuler", "poids", d.poids.t, 62]); assert.ok(voir(/Poids\n61,1 kg/)); ok("↩ Annuler : le poids d'avant revient");
+  await toucher(/^Tension/); await toucher(/^\+1$/); await toucher(/^Bas/); await toucher(/^-10$/); await toucher(/^Pouls/); await toucher(/^-1$/); image("4-tension"); await toucher(/^OK$/);
+  d = M.notes.pop(); assert.deepStrictEqual([d.type, d.sys, d.dia, d.pouls], ["tension", 129, 75, 54]); assert.ok(voir(/Tension 2\/3/)); image("5-tension2");
+  await toucher(/^Annuler/); assert.ok(voir(/Tension 1\/3/)); assert.strictEqual(M.notes.pop().sys, 129); await toucher(/^OK$/); await toucher(/^OK$/); assert.ok(voir(/Tension 3\/3/)); await toucher(/^OK$/); assert.ok(!voir(/Tension \d\/3/)); assert.strictEqual(M.notes.splice(0).length, 3); ok("3 tensions au plus, une annulation refait la même mesure");
+  await toucher(/^Tension/); await toucher(/^OK$/); await toucher(/^Suivant$/); assert.ok(!voir(/Tension \d\/3/)); assert.strictEqual(M.notes.splice(0).length, 1); ok("« Suivant » s'arrête après la 1re mesure");
+  await toucher(/^Tension/); await toucher(/^Bas/); for (let i = 0; i < 6; i++) await toucher(/^\+10$/); await toucher(/^OK$/); assert.ok(voir(/Bas plus petit/)); assert.strictEqual(M.notes.length, 0); await toucher(/^Retour$/); ok("bas ≥ haut refusé");
+  M.lien = false; await toucher(/^Poids/); await toucher(/^\+0,1$/); await toucher(/^OK$/); assert.strictEqual(JSON.parse(M.memo.file).length, 1); await toucher(/^Annuler/); assert.strictEqual(JSON.parse(M.memo.file).length, 0); await toucher(/^Poids/); await toucher(/^\+0,1$/); await toucher(/^OK$/); assert.strictEqual(JSON.parse(M.memo.file).length, 1);
+  M.lien = true; P.onDestroy(); P.build(); await souffle(); assert.strictEqual(M.notes.length, 1); assert.strictEqual(M.notes[0].kg, 61.2); ok("sans téléphone : gardé, puis envoyé une seule fois");
+  await toucher(/^>$/); await toucher(/^>$/); await toucher(/^>$/); assert.ok(voir(/^Fav1$/) || voir(/Poids/)); ok("les pages de favoris tournent toujours");
+
+  /* ---------- carnet : vraies lignes de rangerSante ---------- */
+  const c = fs.readFileSync(path.join(racine, "activite/carnet/index.html"), "utf8"), a = c.indexOf("async function rangerSante(x)"), b = c.indexOf("var enCours = false;", a), B = {};
+  const db = { collection: () => ({ doc: (id) => ({ get: async () => ({ exists: !!B[id], data: () => B[id] }), set: async (v) => { B[id] = JSON.parse(JSON.stringify(v)); } }) }) };
+  const ranger = new Function("db", "state", "dayId", "asSet", "todayStr", "pains", "normTxt", "episodesOf", c.slice(a, b) + "; return rangerSante;")(db, { sante: [] }, (x) => x, () => {}, () => "2026-12-22", [], String, () => []);
+  const J = "2026-12-22", poids = (kg, t, note) => ranger({ type: "poids", date: J, t, kg, note }), suppr = (kg, t) => ranger({ type: "poidsSuppr", ancDate: J, ancHeure: t, kg });
+  await poids(62, "09:30", "⌚ Montre"); await suppr(62, "09:30"); assert.ok(!("poids_kg" in B[J]));
+  await poids(61.1, "06:00"); await poids(62, "09:30", "⌚ Montre"); assert.strictEqual(B[J].poids_kg, 62); await suppr(62, "09:30"); assert.strictEqual(B[J].poids_kg, 61.1); assert.strictEqual(B[J].poids_heure, "06:00"); ok("carnet : poids annulé, celui du matin revient");
+  await poids(60, "05:00", "⌚ Montre"); assert.strictEqual(B[J].poids_kg, 61.1); await suppr(60, "05:00"); assert.strictEqual(B[J].poids_kg, 61.1); ok("carnet : une pesée plus ancienne arrivée en retard ne remplace pas la plus récente");
+  await ranger({ type: "tension", date: J, t: "09:31", sys: 128, dia: 85 }); await ranger({ type: "tension", date: J, t: "09:33", sys: 124, dia: 82, pouls: 55 }); await ranger({ type: "tensionSuppr", ancDate: J, ancHeure: "09:33", ancSys: 124, ancDia: 82 }); assert.strictEqual(B[J].mesures_tension.length, 1); assert.strictEqual(B[J].tension_sys, 128); assert.strictEqual(B[J].poids_kg, 61.1); ok("carnet : une seule tension annulée, le reste est gardé");
+  assert.ok(/ty === "poidsSuppr"/.test(c)); console.log(n + " tests OK");
+})().catch(e => { console.error(e); process.exit(1); });

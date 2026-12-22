@@ -5,12 +5,12 @@
     "appName": "Noter",
     "appType": "app",
     "version": {
-      "code": 6,
-      "name": "1.5.0"
+      "code": 7,
+      "name": "1.6.0"
     },
     "icon": "icon.png",
     "vender": "frederic",
-    "description": "Noter l'eau et les favoris, envoyés au Journal ESSAI"
+    "description": "Noter l'eau, les favoris, le poids et la tension, envoyés au Journal ESSAI"
   },
   "permissions": [
     "device:os.local_storage"
