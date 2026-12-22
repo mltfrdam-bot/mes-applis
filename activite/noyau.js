@@ -232,7 +232,7 @@ function matCompteLigne(e, x, usages, fin) { if (!x.t || x.t < e.debut || (fin &
   return u && u.t >= matCree(e) ? (u.ids || []).includes(e.id) : true; }
 function matCree(e) { if (e.cree) return e.cree; const t = parseInt(String(e.id || "").substr(1, 8), 36); return t > 1.6e12 && t < 4e12 ? t : 0; }
 function matCompteur(base, e, lignes, fin) { const L = lignes || lignesHistorique(base), U = lireListe(base.reglages["materiel-usage"]), c = { sec: 0, imp: 0, m: 0, n: 0 };
-  L.forEach(x => { if (!matCompteLigne(e, x, U, fin)) return; c.n++; c.sec += x.duree || 0; c.m += x.dist || 0; c.imp += x.ref && x.ref.n && x.ref.n.h10rec ? ((x.ref.n.h10rec.res || {}).pics || 0) : 0; }); c.sec = Math.round(c.sec); c.m = Math.round(c.m); return c; }
+  L.forEach(x => { if (x.doublon || !matCompteLigne(e, x, U, fin)) return; c.n++; c.sec += x.duree || 0; c.m += x.dist || 0; c.imp += x.ref && x.ref.n && x.ref.n.h10rec ? ((x.ref.n.h10rec.res || {}).pics || 0) : 0; }); c.sec = Math.round(c.sec); c.m = Math.round(c.m); return c; }
 const matDepasse = (e, c) => (e.seuilH > 0 && c.sec >= e.seuilH * 3600) || (e.seuilKm > 0 && c.m >= e.seuilKm * 1000);
 function matUsageTxt(e, c) { return [hm(c.sec) + (e.seuilH ? " / " + String(e.seuilH).replace(".", ",") + " h" : ""), c.imp ? nb(c.imp) + " impacts" : "", c.m || e.seuilKm ? kmTxt(c.m) + (e.seuilKm ? " / " + e.seuilKm + " km" : "") : "", pl(c.n, "séance")].filter(Boolean).join(" · "); }
 function matNeuf(base, id, maintenant) { const l = matLire(base), e = l.find(x => x.id === id); if (!e) return null; const c = matCompteur(base, e, null, maintenant);
@@ -265,6 +265,21 @@ function ligneSeance(c, notes) { const act = c.act || "footing", t = c.debut || 
   else if (G.length) { duree = G.reduce((a, n) => a + (n.ghost.temps || 0), 0); res = "👻 " + G[0].ghost.res; }
   else res = pl(notes.length, "note") + " · " + libelle(notes[0]);
   return avecRessenti({ id: "s" + idSeance(c), t, act, duree, pompes, resultat: res, alerte: "", source: c.importe ? "montre " + c.importe.montre : "", detail: notes.map(detailNote), ref: { c, notes } }, notes.find(n => n.ressenti)); }
+/* ===== ⌚ Doublons montre / téléphone (validé le 22/12/2026) =====
+   La même sortie enregistrée par la montre ET par le téléphone fait 2 lignes (voulu, pour comparer), mais ne doit compter qu'une fois
+   dans la charge, les réserves de sucre, les zones et l'usure du matériel. On garde la séance du téléphone si elle couvre au moins la moitié
+   de la sortie de la montre, sinon celle de la montre. Deux séances du téléphone ne sont jamais des doublons. Rien n'est effacé :
+   la ligne en trop porte x.doublon = identifiant de la ligne comptée. */
+function ligneMontre(x) { const r = (x && x.ref) || {}, R = r.n && r.n.h10rec; return !!((R && (R.importe || /^⌚/.test(R.source || "") || (R.gps && R.gps.methode === "montre"))) || (r.c && r.c.importe)); }
+function doublonsMarquer(l) { const W = l.filter(x => x.t > 0 && x.duree > 0 && ligneMontre(x)); if (!W.length) return l;
+  const fin = (x) => x.t + x.duree * 1000, commun = (a, b) => Math.max(0, Math.min(fin(a), fin(b)) - Math.max(a.t, b.t)) / 1000, rec = (x) => !!(x.ref && x.ref.n && x.ref.n.h10rec), T = l.filter(x => x.t > 0 && x.duree > 0 && !x.journee && x.ref && x.ref.c && !ligneMontre(x));
+  const gardees = []; W.sort((a, b) => b.duree - a.duree || a.t - b.t).forEach(w => { const V = T.filter(x => !x.doublon && commun(w, x) > 0).sort((a, b) => commun(w, b) - commun(w, a));
+    if (V.length && V.reduce((a, x) => a + commun(w, x), 0) >= w.duree / 2) { w.doublon = V[0].id; return; }
+    const g = gardees.find(x => commun(w, x) >= w.duree / 2); if (g) { w.doublon = g.id; return; }
+    gardees.push(w); if (rec(w)) V.filter(x => rec(x) && commun(w, x) >= x.duree / 2).forEach(x => { x.doublon = w.id; }); });
+  l.forEach(x => { if (!x.doublon) return; const t = ligneMontre(x) ? "⌚ doublon du téléphone, pas compté" : "doublon de la montre, pas compté", p = l.find(y => y.id === x.doublon), m = ligneMontre(x) && p && ligneMontre(p) ? "⌚ doublon, pas compté" : t;
+    x.resultat += " · " + m; (x.detail = x.detail || []).push("♊ Même sortie que la ligne de " + (p ? heure(p.t) + " (" + dureeCourte(p.duree) + ")" : "?") + " : gardée ici pour comparer, mais pas comptée 2 fois dans la charge et les réserves."); });
+  return l; }
 function lignesHistorique(base) { fcProfil(base); const l = [];
   const ech = lireListe(base.reglages["echauffements"]);
   base.courses.forEach(c => { const reste = []; (c.notes || []).forEach(n => { if (n.h10rec) { const R = n.h10rec, fin = R.debut + ((R.l || []).length ? R.l[R.l.length - 1][0] * 1000 : 0); l.push(avecRavito(avecEchauffement(ligneH10(c, n), echauffementPour(ech, R)), evtsSeance(base, R.debut, fin))); } else reste.push(n); }); if (reste.length) l.push(ligneSeance(c, reste)); });
@@ -274,7 +289,7 @@ function lignesHistorique(base) { fcProfil(base); const l = [];
   const J = Integre.JOUR_3008; l.push({ id: "j3008", t: reunion(2025, 8, 30, 6, 20), act: "pompes", duree: J.tl[J.tl.length - 1], pompes: J.tl.length, journee: true,
     resultat: nb(J.tl.length) + " · " + pl(J.offs.length, "séance"), alerte: "", source: "montre COROS",
     detail: ["Journée relevée sur la montre COROS — séances de " + J.cut.map((v, i) => v - (J.cut[i - 1] || 0)).join(" + ") + " pompes"], ref: { tl: J.tl } });
-  return l; }
+  return doublonsMarquer(l); }
 function totaux(base, lignes) { const l = lignes || lignesHistorique(base); return { lignes: l.length, pompes: l.reduce((a, x) => a + (x.pompes || 0), 0), dist: l.reduce((a, x) => a + (x.dist || 0), 0) }; }
 function derniereParAct(lignes) { const d = {}; lignes.forEach(x => { if (!d[x.act] || x.t > d[x.act]) d[x.act] = x.t; }); return d; }
 
@@ -884,6 +899,30 @@ function detailLigne(base, idLigne, version) { const x = lignesHistorique(base).
     if (autres.length) { T.push("", "Notes :"); autres.forEach(a => T.push("- " + a)); } }
   return T.join("\n"); }
 
+/* ===== 📋 Tout pour Claude (validé le 22/12/2026) : une séance et tout ce qui l'entoure en un seul texte =====
+   o = {version, now, montre: [lignes du relevé de la montre]} ; ce qui manque est dit au début. */
+const TOUT_VFC_MAX = 60 * 60000;
+function toutLigneFin(x) { return x.t + (x.duree || 0) * 1000; }
+/* la séance comptée finie juste avant (60 min au plus) : pour le bouton du test VFC après séance */
+function toutSeanceAvant(base, t) { return lignesHistorique(base).filter(x => !x.doublon && x.ref && x.ref.c && toutLigneFin(x) <= t + 60000 && t - toutLigneFin(x) <= TOUT_VFC_MAX).sort((a, b) => toutLigneFin(b) - toutLigneFin(a))[0] || null; }
+function toutMontreTxt(p, w) { const rp = p.ref.n && p.ref.n.h10rec, rw = w.ref.n && w.ref.n.h10rec, T = ["Mesure | Séance comptée | Autre appareil", "Départ | " + heureS(p.t) + " | " + heureS(w.t), "Durée | " + dureeCourte(p.duree) + " | " + dureeCourte(w.duree)];
+  if (p.dist && w.dist) T.push("Distance | " + kmTxt(p.dist) + " | " + kmTxt(w.dist)); const f = (R) => R && R.res && R.res.fcMoy ? R.res.fcMoy + " / " + R.res.fcMax : "–"; T.push("FC moy / max | " + f(rp) + " | " + f(rw));
+  if (rp && rw && gpsUtile(rp) && gpsUtile(rw)) { const a = Math.max(p.t, w.t), z = Math.min(toutLigneFin(p), toutLigneFin(w)), d = (x, R) => gpsDistA(R.gps, (z - x.t) / 1000) - gpsDistA(R.gps, (a - x.t) / 1000); if (z - a > 60000) { const dp = d(p, rp), dw = d(w, rw); T.push("Sur les " + dureeCourte((z - a) / 1000) + " en commun | " + kmTxt(dp) + " | " + kmTxt(dw) + (dp > 0 ? " (" + (dw >= dp ? "+" : "−") + v1(Math.abs(dw - dp) / dp * 100) + " %)" : "")); } }
+  if (w.duree < p.duree * 0.85) T.push("⚠️ L'autre enregistrement est incomplet : il s'arrête à " + heure(toutLigneFin(w)) + ", la séance finit à " + heure(toutLigneFin(p)) + "."); return T; }
+function toutTxt(base, sante, id, o) { o = o || {}; const now = o.now || Date.now(), L = lignesHistorique(base), x = L.find(l => l.id === id); if (!x) return "";
+  const S = sante || {}, p = (x.doublon && L.find(l => l.id === x.doublon)) || x, W = L.filter(l => l.doublon === p.id), fin = Math.max(toutLigneFin(p), ...W.map(toutLigneFin)), jour = isoJour(p.t), V = vfcTests(base), manque = [], bloc = [], ajout = (t, l) => bloc.push("", "━━━ " + t + " ━━━", ...[].concat(l));
+  const matin = V.filter(e => e.type === "reveil" && isoJour(e.t) === jour), apres = V.filter(e => e.type === "apres" && e.t >= toutLigneFin(p) - 60000 && e.t - toutLigneFin(p) <= TOUT_VFC_MAX + 6 * 60000);
+  if (matin.length || apres.length) ajout("🧘 TESTS VFC", matin.concat(apres).map(e => vfcTestTxt(e, V))); if (!matin.length) manque.push("test VFC du matin"); if (!apres.length) manque.push("test VFC après séance");
+  if (!p.ressenti) manque.push("ressenti");
+  if (W.length) W.forEach(w => ajout("⌚ MONTRE ET TÉLÉPHONE", toutMontreTxt(p, w)));
+  const r24 = repasDeSante(S).filter(r => r.ts > fin - 864e5 && r.ts <= Math.max(fin, Math.min(now, fin + 2 * 3600e3))), J = (S.jours || []).find(j => j.date === jour), man = [];
+  if (r24.length) { man.push("Repas notés de 24 h avant à 2 h après la séance : " + Math.round(r24.reduce((a, r) => a + r.g, 0)) + " g de glucides · " + Math.round(r24.reduce((a, r) => a + r.p, 0)) + " g de protéines", "Quand | Glucides | Protéines");
+    const par = []; r24.sort((a, b) => a.ts - b.ts).forEach(r => { const d = par[par.length - 1]; if (d && d.ts === r.ts) { d.g += r.g; d.p += r.p; } else par.push({ ts: r.ts, g: r.g, p: r.p }); }); par.forEach(r => man.push(reservesQuand(r.ts) + " | " + Math.round(r.g) + " g | " + Math.round(r.p) + " g")); } else manque.push("repas");
+  if (J && J.eau != null) man.push("Eau du jour : " + (J.eau / 1000).toFixed(2).replace(".", ",") + " L" + (J.objectif ? " / " + (J.objectif / 1000).toFixed(1).replace(".", ",") + " L" : "")); if (man.length) ajout("🍽️ MANGÉ ET BU", man);
+  if (now - fin < 864e5 && S.nut) ajout("⛽ RÉSERVES", reservesDetailTxt(reservesDetail(base, S, now, p.act)));
+  if (amazfitJours(base).length) ajout("⌚ AMAZFIT, 3 DERNIERS JOURS", amazfitTxt(base, 3)); if (o.montre && o.montre.length) ajout("⌚ RELEVÉ DE LA MONTRE PENDANT LA SÉANCE", o.montre);
+  return ["📋 TOUT POUR CLAUDE — " + actInfo(p.act).nom + " — " + dateHeure(p.t) + (o.version ? " (APK " + o.version + ")" : ""), manque.length ? "Pas trouvé : " + manque.join(", ") + "." : "Rien ne manque.", "", "━━━ SÉANCE ━━━", detailLigne(base, p.id)].concat(bloc).join("\n"); }
+
 /* ===== 🗑 Supprimer une séance (validé le 13/11/2026) =====
    Rien n'est effacé pour de bon : la séance supprimée part dans la corbeille (gardée dans la base et dans les sauvegardes),
    d'où on peut la remettre. Une fusion ou un nouvel import ne la fait pas revenir. Les lignes intégrées (Carnet, 30/08/2025) ne se suppriment pas. */
@@ -1196,7 +1235,7 @@ function moyHeure(l) { const v = l.map(hMin).filter(x => x != null).map(x => x <
    Sans ressenti : effort moyen. Répétitions : une pause compte au plus 3 min. */
 const CHARGE_SRPE = 0.25;
 function minutesReps(tls) { let s = 0; tls.forEach(tl => { const l = tl.map(Number).sort((a, b) => a - b); for (let i = 1; i < l.length; i++) s += Math.min(180, l[i] - l[i - 1]); }); return s / 60; }
-function chargeDetail(x) { const r = (x && x.ref) || {}, R = r.n && r.n.h10rec; if (R && (R.l || []).some(y => y[1] > 0)) return { c: Math.round(chargeR(R) || 0), estime: false };
+function chargeDetail(x) { if (x && x.doublon) return { c: 0, estime: false }; const r = (x && x.ref) || {}, R = r.n && r.n.h10rec; if (R && (R.l || []).some(y => y[1] > 0)) return { c: Math.round(chargeR(R) || 0), estime: false };
   const tls = r.tl ? [r.tl] : (r.notes || []).map(n => (n.reps || n.pompes || n.pjour || {}).tl).filter(t => t && t.length), e = x && x.ressenti && x.ressenti.effort, note = e != null && EFFORT_CR10[e];
   if (!tls.length && !note && !(R && ACT_INT[x.act])) return { c: 0, estime: false };
   const min = tls.length ? minutesReps(tls) : Math.min(240, ((x && x.duree) || 0) / 60); return { c: Math.round((note || 5) * min * CHARGE_SRPE), estime: true }; }
@@ -1205,8 +1244,8 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
   const S = sante || {}, toutes = lignesHistorique(base), L = toutes.filter(x => jours.includes(isoJour(x.t))), T = [];
   T.push("📋 RAPPORT — " + (nb === 1 ? "aujourd'hui, " + jourTxt(jours[0]) : nb + " derniers jours (" + jourTxt(jours[nb - 1]) + " → " + jourTxt(jours[0]) + ")") + " — Journal d'activité");
   /* Synthèse */
-  const ch = L.reduce((a, x) => a + chargeLigne(x), 0), dur = L.reduce((a, x) => a + (x.duree || 0), 0);
-  T.push("", "SYNTHÈSE", "Séances : " + L.length + " · durée " + dureeCourte(dur) + " · charge totale " + ch);
+  const ch = L.reduce((a, x) => a + chargeLigne(x), 0), dur = L.reduce((a, x) => a + (x.doublon ? 0 : x.duree || 0), 0);
+  T.push("", "SYNTHÈSE", "Séances : " + L.filter(x => !x.doublon).length + " · durée " + dureeCourte(dur) + " · charge totale " + ch);
   { const s7 = toutes.filter(x => now - x.t < 7 * 864e5).reduce((a, x) => a + chargeLigne(x), 0), s28 = toutes.filter(x => now - x.t < 28 * 864e5).reduce((a, x) => a + chargeLigne(x), 0);
     if (s28 > 0) T.push("Charge 7 jours : " + s7 + " · moyenne d'une semaine sur 4 semaines : " + Math.round(s28 / 4) + " · rapport " + (s7 / (s28 / 4)).toFixed(2).replace(".", ",") + " (≈ 0,8 à 1,3 = normal, > 1,5 = forte hausse)"); }
   const J = (S.jours || []).filter(j => jours.includes(j.date));
@@ -1297,7 +1336,7 @@ function tableauBord(base, sante, maintenant) { const now = maintenant || Date.n
   const fatigue = somme(0, 7), fond = Math.round(somme(0, 28) / 4), fondAvant = Math.round(somme(7, 35) / 4), rapport = fond > 0 ? fatigue / fond : null;
   const jour = Math.max(1, fond / 7), reste = toutes.filter(x => now - x.t < 72 * 3600e3 && x.t <= now).reduce((a, x) => a + chargeLigne(x) * Math.exp(-(now - x.t) / 3600e3 / 24), 0), cap = Math.max(100, 3 * jour);
   const recup = Math.max(0, Math.min(100, Math.round(100 * (1 - reste / (cap * 1.5)))));
-  const j7 = new Set([0, 1, 2, 3, 4, 5, 6].map(k => isoJour(now - k * 864e5))), L7 = toutes.filter(x => j7.has(isoJour(x.t))), sports = {};   // essai 92 : mêmes 7 jours que la fatigue
+  const j7 = new Set([0, 1, 2, 3, 4, 5, 6].map(k => isoJour(now - k * 864e5))), L7 = toutes.filter(x => !x.doublon && j7.has(isoJour(x.t))), sports = {};   // essai 92 : mêmes 7 jours que la fatigue
   L7.forEach(x => { const s = sports[x.act] = sports[x.act] || { act: x.act, n: 0, duree: 0, charge: 0 }; s.n++; s.duree += x.duree || 0; const q = chargeDetail(x); s.charge += q.c; if (q.estime && q.c) s.estime = true; });
   const jours = []; for (let k = 6; k >= 0; k--) { const d = isoJour(now - k * 864e5); jours.push({ date: d, charge: parJour[d] || 0 }); }
   const zones = ZONES.map((z, i) => ({ n: i + 1, nom: z[1], bas: Math.round(P.max * z[0]), haut: i < 4 ? Math.round(P.max * ZONES[i + 1][0]) - 1 : null, sec: 0 }));
@@ -1305,7 +1344,7 @@ function tableauBord(base, sante, maintenant) { const now = maintenant || Date.n
   const totZ = zones.reduce((a, z) => a + z.sec, 0); zones.forEach(z => z.part = totZ ? Math.round(100 * z.sec / totZ) : 0);
   /* sommeil, café, eau face aux séances (7 jours) */
   const NU = nuits(S), J = S.jours || [], PREVU = ["plus", "comme prévu", "moins"], lignes = [];
-  for (let k = 6; k >= 0; k--) { const d = isoJour(now - k * 864e5), n = NU.find(v => v.date === d), e = J.find(v => v.date === d), se = toutes.filter(x => isoJour(x.t) === d).sort((a, b) => a.t - b.t);
+  for (let k = 6; k >= 0; k--) { const d = isoJour(now - k * 864e5), n = NU.find(v => v.date === d), e = J.find(v => v.date === d), se = toutes.filter(x => !x.doublon && isoJour(x.t) === d).sort((a, b) => a.t - b.t);
     if (!n && !se.length && !(e && e.eau)) continue;
     lignes.push({ date: d, qualite: n ? n.qualite : null, cafes: n ? n.cafes : null, eau: e ? e.eau : null, seances: se.map(x => { const rs = x.ressenti || {}; return actNom(x.act).replace(/^\S+\s/, "") + (rs.prevu != null ? " · " + PREVU[rs.prevu] + (Array.isArray(rs.pourquoi) && rs.pourquoi.length ? " (" + rs.pourquoi.join(", ").toLowerCase() + ")" : "") : ""); }).join(" + ") }); }
   /* lien nuit ↔ ressenti, sur 60 jours */
@@ -1351,7 +1390,7 @@ const ACT_INT = { footing: 0.78, tennis: 0.75, pompes: 0.6, muscu: 0.62, velo: 0
 function sucreSeance(sec, fcMoy, P, poids, act) { const max = (P && P.max) || 185, fc = fcMoy || Math.round((ACT_INT[act] || 0.65) * max); return ravitoConseil({ sec, fcMoy: fc, fcMax: max, poids }).sucreBrule; }
 /* Séances des 48 dernières heures (et la sortie prévue éventuelle) pour le calcul */
 function seancesPourReserves(base, now, poids) { const P = fcProfil(base), lim = now - 50 * 3600e3;
-  return lignesHistorique(base).filter(x => x.t > lim && x.t <= now && x.duree > 0).map(x => { const R = x.ref && x.ref.n && x.ref.n.h10rec, fc = R && R.res && R.res.fcMoy;
+  return lignesHistorique(base).filter(x => !x.doublon && x.t > lim && x.t <= now && x.duree > 0).map(x => { const R = x.ref && x.ref.n && x.ref.n.h10rec, fc = R && R.res && R.res.fcMoy;
     return { debut: x.t, fin: x.t + x.duree * 1000, sucre: sucreSeance(x.duree, fc, P, poids, x.act), act: x.act }; }); }
 /* o = {now, poids, repas: [{ts, g}], seances: [{debut, fin, sucre}], jusqua} → état à o.now (et à o.jusqua si donné, sans nouveau repas) */
 function reservesCalc(o) { const now = o.now || Date.now(), poids = o.poids > 30 ? o.poids : 72, pas = 15 * 60000, t0 = now - 48 * 3600e3, fin = Math.max(now, o.jusqua || 0), RA = 3 * 3600e3;
@@ -1495,7 +1534,7 @@ function efficaciteFooting(x) { const R = x.ref && x.ref.n && x.ref.n.h10rec, g 
   return { ef: Math.round(g.dist / (g.temps / 60) / fc * 100) / 100, dist: g.dist, temps: g.temps, fc, allure: g.allure }; }
 function enduranceBilan(base, nb) { const n = nb || 8;
   const velo = seancesVelo(base).sort((a, b) => b.ligne.t - a.ligne.t).slice(0, n).map(o => Object.assign({ t: o.ligne.t, duree: o.ligne.duree }, deriveVelo(o.R)));
-  const foot = lignesHistorique(base).filter(x => x.act === "footing").sort((a, b) => b.t - a.t).map(x => Object.assign({ t: x.t }, efficaciteFooting(x) || {})).filter(x => x.ef).slice(0, n);
+  const foot = lignesHistorique(base).filter(x => x.act === "footing" && !x.doublon).sort((a, b) => b.t - a.t).map(x => Object.assign({ t: x.t }, efficaciteFooting(x) || {})).filter(x => x.ef).slice(0, n);
   return { courbe: puissanceCourbe(base), courbe6: puissanceCourbe(base, Date.now() - 42 * 864e5), velo, foot }; }
 function enduranceTxt(E) { const T = ["📈 PUISSANCE ET ENDURANCE — Journal d'activité", "", "Meilleure puissance (home-trainer) | Toujours | 6 dernières semaines"];
   E.courbe.durees.forEach((x, i) => { const y = E.courbe6.durees[i]; T.push(x.nom + " | " + (x.w != null ? x.w + " W (" + jourTxt(isoJour(x.t)) + ")" : "–") + " | " + (y.w != null ? y.w + " W" : "–")); });
@@ -1861,7 +1900,7 @@ function amazfitTxt(base, nbj) { const L = amazfitJours(base).slice(0, nbj || 14
   L.forEach(j => t.push(j2(j.date) + " | " + (j.vfc != null ? j.vfc + " ms (" + j.vfcMin + "-" + j.vfcMax + ", " + j.vfcN + ")" : "–") + " | " + (j.fcMin != null ? j.fcMin + " / " + j.fcMoy : "–") + " | " + (j.fcRepos != null ? j.fcRepos : "–") + " | " + (j.spo2 != null ? String(j.spo2).replace(".", ",") + " % (" + String(j.spo2Min).replace(".", ",") + ")" : "–") + " | " + (j.resp != null ? String(j.resp).replace(".", ",") + " /min" : "–") + " | " + (j.pas != null ? nb(j.pas) : "–")));
   return t.join("\n"); }
 
-const N = { ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,

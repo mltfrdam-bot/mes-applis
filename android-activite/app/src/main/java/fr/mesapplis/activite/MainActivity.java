@@ -475,6 +475,14 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        /** 📋 Tout pour Claude : remet l'appli Claude devant (le texte est déjà copié). Faux si elle n'est pas installée. */
+        @JavascriptInterface public boolean claudeOuvrir() {
+            final Intent i = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
+            if (i == null) return false;
+            runOnUiThread(() -> { try { startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (Exception e) { Toast.makeText(MainActivity.this, "Ouvre Claude et colle.", Toast.LENGTH_LONG).show(); } });
+            return true;
+        }
+
         /** 1.20 : un fichier quelconque (PDF du carnet…) donné en base64, rangé dans « Téléchargements » avec un petit message. */
         @JavascriptInterface public String enregistrerB64(String nom, String b64, String type) {
             String r;
