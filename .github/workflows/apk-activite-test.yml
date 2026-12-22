@@ -83,6 +83,8 @@ jobs:
         run: node activite/tests/test-coups.js
       - name: Tester 🎾 le tennis réel (coups de la montre, ceinture, déplacements du Pod)
         run: node activite/tests/test-tennis.js
+      - name: Tester 🎾 l'extension en mode Tennis (fausse montre)
+        run: node activite/tests/test-tennis-ext.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK

@@ -5,8 +5,8 @@
     "appName": "Journal sport",
     "appType": "app",
     "version": {
-      "code": 9,
-      "name": "2.1.0"
+      "code": 10,
+      "name": "2.2.0"
     },
     "icon": "icon.png",
     "vender": "frederic",
@@ -15,7 +15,9 @@
   "permissions": [
     "data:user.hd.workout",
     "device:os.local_storage",
-    "data:user.hd.heart_rate"
+    "data:user.hd.heart_rate",
+    "device:os.accelerometer",
+    "device:os.gyroscope"
   ],
   "runtime": {
     "apiVersion": {
@@ -60,11 +62,23 @@
   "i18n": {
     "fr-FR": {
       "appName": "Journal sport",
-      "data-widget": { "widgets": [{ "name": "Journal" }] }
+      "data-widget": {
+        "widgets": [
+          {
+            "name": "Journal"
+          }
+        ]
+      }
     },
     "en-US": {
       "appName": "Journal sport",
-      "data-widget": { "widgets": [{ "name": "Journal" }] }
+      "data-widget": {
+        "widgets": [
+          {
+            "name": "Journal"
+          }
+        ]
+      }
     }
   },
   "defaultLanguage": "fr-FR"

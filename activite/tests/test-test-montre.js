@@ -12,7 +12,7 @@ const txt = N.testMontreTxt(T, "1.x"); ["TEST MONTRE", "applis NON", "volume 5/1
 /* ---------- fausse montre ---------- */
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tmontre-")); fs.mkdirSync(path.join(tmp, "page")); fs.mkdirSync(path.join(tmp, "utils")); fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  ["fantome", "sortie"].forEach(f => fs.copyFileSync(path.join(racine, "montre/velo-essai/utils", f + ".js"), path.join(tmp, "utils", f + ".js")));
+  ["fantome", "sortie", "coups", "reconnaitre"].forEach(f => fs.writeFileSync(path.join(tmp, "utils", f + ".js"), fs.readFileSync(path.join(racine, "montre/velo-essai/utils", f + ".js"), "utf8").replace("'./reconnaitre'", "'./reconnaitre.js'")));
   const M = globalThis.MONTRE = { now: t0, dist: 0, sec: 0, etat: { ok: true, seance: false }, notes: [], memo: {}, widgets: [], tics: [], action: { ok: true }, recevoir: (o) => { MONTRE.page = o; } };
   Date.now = () => M.now;
   globalThis.setInterval = (f) => { M.tics.push(f); return M.tics.length; }; globalThis.clearInterval = (i) => { M.tics[i - 1] = null; }; globalThis.setTimeout = () => 0;
@@ -21,7 +21,7 @@ const txt = N.testMontreTxt(T, "1.x"); ["TEST MONTRE", "applis NON", "volume 5/1
     capteurs: { HeartRate: class { getCurrent() { return 120; } } }, acces: { getSportData: (o, cb) => { const v = { distance: (M.dist / 1000).toFixed(2), duration: String(M.sec), speed: "9" }[o.type]; cb(v === undefined ? { code: 2 } : { code: 0, data: JSON.stringify([{ [o.type]: v }]) }); return true; } },
     LocalStorage: class { getItem(k, d) { return k in M.memo ? M.memo[k] : d; } setItem(k, v) { M.memo[k] = v; } }, getDistanceUnit: () => 0, DISTANCE_UNIT_IMPERIAL: 1 };
   let s = fs.readFileSync(path.join(racine, "montre/velo-essai/page/velo.js"), "utf8");
-  s = s.replace(/import \{([^}]+)\} from '@z[^']+'/g, "const {$1} = MONTRE.zos").replace(/import \* as capteurs from '[^']+'/, "const capteurs = MONTRE.zos.capteurs").replace(/import \* as acces from '[^']+'/, "const acces = MONTRE.zos.acces").replace(/'\.\.\/utils\/(\w+)'/g, "'../utils/$1.js'").replace("DataWidget(", "MONTRE.recevoir(");
+  s = s.replace(/import \{([^}]+)\} from '@z[^']+'/g, "const {$1} = MONTRE.zos").replace(/import \* as capteurs from '[^']+'/, "const capteurs = MONTRE.zos.capteurs").replace(/import \* as acces from '[^']+'/, "const acces = MONTRE.zos.acces").replace(/import \* as affichage from '[^']+'/, "const affichage = {}").replace(/'\.\.\/utils\/(\w+)'/g, "'../utils/$1.js'").replace("DataWidget(", "MONTRE.recevoir(");
   fs.writeFileSync(path.join(tmp, "page/velo.js"), s); await import(pathToFileURL(path.join(tmp, "page/velo.js")).href);
   const P = M.page; P.request = (r) => { if (r.method === "etat") return Promise.resolve(JSON.parse(JSON.stringify(M.etat))); if (r.method === "notes") { M.notes.push(...r.params.notes); return Promise.resolve({ ok: true, recus: r.params.notes.map(x => x.id) }); } if (r.method === "action") return Promise.resolve(M.action); return Promise.resolve({ ok: true, joue: true, vol: 1, max: 2 }); };
   const souffle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); }, avancer = async (k, court) => { for (let i = 0; i < k; i++) { M.now += 3000; if (court !== false) { M.sec += 3; M.dist += 8; } M.tics.forEach(f => f && f()); await souffle(); } };
