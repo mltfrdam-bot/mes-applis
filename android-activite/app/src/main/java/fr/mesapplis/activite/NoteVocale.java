@@ -38,15 +38,15 @@ public class NoteVocale extends Activity {
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
-        setShowWhenLocked(true);
-        if (getIntent() != null) { String c = getIntent().getStringExtra("cat"); cat = "btp".equals(c) || "seance".equals(c) ? c : "claude"; String l = getIntent().getStringExtra("lettre"); lettre = l == null || l.isEmpty() ? "Y" : l; String x = getIntent().getStringExtra("ctx"); ctx = x == null ? "" : x; }
+        setShowWhenLocked(true); ouvertA = System.currentTimeMillis();
+        if (getIntent() != null) { String c = getIntent().getStringExtra("cat"); cat = "btp".equals(c) || "seance".equals(c) || "test".equals(c) ? c : "claude"; String l = getIntent().getStringExtra("lettre"); lettre = l == null || l.isEmpty() ? "Y" : l; String x = getIntent().getStringExtra("ctx"); ctx = x == null ? "" : x; }
         setTurnScreenOn(true);
         try { ((NotificationManager) getSystemService(NOTIFICATION_SERVICE)).cancel(ServiceTelecommande.ID_NOTE); } catch (Exception ignored) {}
         float d = getResources().getDisplayMetrics().density;
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL); l.setGravity(Gravity.CENTER); l.setBackgroundColor(Color.WHITE);
         l.setPadding((int) (20 * d), (int) (24 * d), (int) (20 * d), (int) (24 * d));
-        TextView t = new TextView(this); t.setText("btp".equals(cat) ? "🏗️ Note pour 4B BTP" : "seance".equals(cat) ? "🏃 Note de séance" : "🤖 Note pour Claude"); t.setTextSize(24); t.setTypeface(Typeface.DEFAULT_BOLD); t.setTextColor(0xFF1F6FB2); t.setGravity(Gravity.CENTER);
+        TextView t = new TextView(this); t.setText("btp".equals(cat) ? "🏗️ Note pour 4B BTP" : "test".equals(cat) ? "🧪 Note d'essai (pas gardée)" : "seance".equals(cat) ? "🏃 Note de séance" : "🤖 Note pour Claude"); t.setTextSize(24); t.setTypeface(Typeface.DEFAULT_BOLD); t.setTextColor(0xFF1F6FB2); t.setGravity(Gravity.CENTER);
         etat = new TextView(this); etat.setTextSize(20); etat.setTextColor(0xFF1b1f23); etat.setGravity(Gravity.CENTER); etat.setPadding(0, (int) (16 * d), 0, (int) (16 * d));
         Button fermer = new Button(this); fermer.setText("✅ Terminer"); fermer.setAllCaps(false); fermer.setTextSize(20); fermer.setOnClickListener(v -> { if (actif == this) terminer(); else finish(); });
         Button annul = new Button(this); annul.setText("❌ Annuler la note"); annul.setAllCaps(false); annul.setTextSize(20); annul.setOnClickListener(v -> { if (actif == this) annuler(); else finish(); });   // essai 36
@@ -73,6 +73,7 @@ public class NoteVocale extends Activity {
     // ---------- Dictée continue (essai 24) : on écoute par morceaux et on relance tout seul après chaque pause ;
     // c'est TOI qui termines : 🔵 Y à nouveau, ou le bouton « ✅ Terminer ». Arrêt automatique après 5 minutes. ----------
     static volatile NoteVocale actif;
+    static volatile long ouvertA = 0, pretA = 0;   // 22/12/2026 : écran ouvert / micro à l'écoute, pour répondre la vérité à la montre
     String cat = "claude", lettre = "Y", ctx = "";
     private final StringBuilder texte = new StringBuilder();
     private String partiel = "";
@@ -118,7 +119,7 @@ public class NoteVocale extends Activity {
                 if (e == 8) { try { reco.cancel(); } catch (Exception ignored) {} }
                 h.postDelayed(NoteVocale.this::demarrer, 600);
             }
-            @Override public void onReadyForSpeech(Bundle p) { }
+            @Override public void onReadyForSpeech(Bundle p) { if (pretA < ouvertA) { pretA = System.currentTimeMillis(); Bug.note(NoteVocale.this, "Note vocale", "le micro écoute"); } }
             @Override public void onBeginningOfSpeech() { if (enFenetre) { parleFenetre = true; etat.setText("🎙️ Je t'écoute…"); } }
             @Override public void onRmsChanged(float v) { }
             @Override public void onBufferReceived(byte[] b) { }
@@ -196,8 +197,8 @@ public class NoteVocale extends Activity {
             return;
         }
         garder(t);
-        etat.setText((copiee ? "✅ Noté et 📋 copié :\n« " : "✅ Noté :\n« ") + t + " »");
-        dire(copiee ? "Noté et copié." : "Noté.");
+        etat.setText(("test".equals(cat) ? "🧪 Entendu (pas gardé) :\n« " : copiee ? "✅ Noté et 📋 copié :\n« " : "✅ Noté :\n« ") + t + " »");
+        dire("test".equals(cat) ? "Essai réussi." : copiee ? "Noté et copié." : "Noté.");
         h.postDelayed(this::finish, 3000);
     }
 
@@ -380,6 +381,7 @@ public class NoteVocale extends Activity {
 
     private long garder(String txt) {
         long ts = System.currentTimeMillis();
+        if ("test".equals(cat)) { TestMontre.evt("micro", 1, "texte entendu : « " + txt + " » (pas gardé)"); return ts; }
         try {
             android.content.SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
             JSONArray l = new JSONArray(p.getString("notesVocales", "[]"));

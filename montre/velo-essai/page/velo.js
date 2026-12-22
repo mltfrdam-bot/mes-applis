@@ -20,6 +20,8 @@
 //   centre = avance/retard (vert/rouge), arrivee prevue, allure limite — toucher le milieu = annonce vocale (musique en pause)
 //   haut = encouragement + annonce ; gauche = sensation (5 boutons) + micro (dictee sur le telephone) ;
 //   droite = alimentation (eau, erable, raisin +1) ; bas = musique. En velo : centre = cockpit, haut = Journal (km/h, km).
+// 2.1.0 (22/12/2026) : TEST MONTRE. Quand le Journal est en test (r.test dans /etat), l'ecran affiche une fausse course et RIEN n'est
+//   enregistre ; chaque bouton envoie aussi ce que la montre a affiche. Annonce et micro : la montre dit la vraie cause si ca rate.
 // Textes sans accents, comme « Noter » (police de la montre).
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop, align, text_style, event, edit_widget_group_type, sport_data } from '@zos/ui'
@@ -64,6 +66,12 @@ function fcMontre() {
   for (const k of ['heart_rate', 'hr', 'heartRate', 'heart']) { const v = parseFloat(sonde[k]); if (v > 30 && v < 230) { fcSource = k; return v } }   // 1.4.1 : sinon la FC lue par getSportData
   fcSource = 'aucune'; return 0
 }
+// 🧪 test : { debut, fin } donne par le Journal ; une seance de montre commencee pendant le test n'est jamais enregistree, meme test fini
+let test = null, sessTest = false, actionMs = 0
+function enTest() { return !!test && Date.now() < test.fin }
+function garderTest() { try { const m = memo(); if (m) m.setItem('test', test ? JSON.stringify(test) : '') } catch (e) {} }
+function lireTest() { try { const m = memo(); const t = m && m.getItem('test', ''); return t ? JSON.parse(t) : null } catch (e) { return null } }
+function seanceDeTest(sec) { return sessTest || (!!test && SO.pendantTest(test, Date.now() - sec * 1000)) }
 function garderEnr() { try { const m = memo(); if (m) m.setItem('enr', enr ? JSON.stringify(enr) : '') } catch (e) {} }
 function lireEnr() { try { const m = memo(); const t = m && m.getItem('enr', ''); return t ? JSON.parse(t) : null } catch (e) { return null } }
 function enAttente() { try { const m = memo(); const t = m && m.getItem('sorties', ''); return t ? JSON.parse(t) : [] } catch (e) { return [] } }
@@ -106,7 +114,7 @@ function T(x, y, wd, h, taille, c, texte, wrap) {
 DataWidget(
   BasePage({
     build() {
-      chargerMemo()
+      chargerMemo(); test = lireTest(); sessTest = enTest()
       enr = lireEnr()                                                     // sortie en cours (page refermee puis rouverte)
       enAttente().forEach((n) => { if (!file.some((x) => x.id === n.id)) file.push(n) })   // sorties pas encore recues par le Journal
       this.dessiner('attente')
@@ -146,7 +154,7 @@ DataWidget(
         // seance en pause (temps fige 9 s) : la sortie part tout de suite (la fin la completera)
         if (mSec > 0 && mSec === secPrec) arretTours++; else { arretTours = 0; secPrec = mSec }
         if (arretTours === 3 && enr && enr.d.length > envoyePause) { envoyePause = enr.d.length; this.envoyerSortie() }
-        if (nTour % (mode === 'fantome' ? 10 : 40) === 0) this.envoyerSonde()    // 30 s pendant un fantôme, sinon 2 min
+        if (nTour % (mode === 'fantome' ? 10 : 40) === 0 && !(sessTest && !enTest())) this.envoyerSonde()    // 30 s pendant un fantôme, sinon 2 min
         this.majPied()
       }, 3000)
     },
@@ -222,7 +230,7 @@ DataWidget(
       try {
         this.request({ method: 'musique', params: { c } })
           .then((r) => { musEtat = r || { ok: false }; this.afficherMusique() })
-          .catch(() => { musEtat = { ok: false, err: 'pas de reponse' }; this.afficherMusique() })
+          .catch(() => { musEtat = { ok: false, err: 'pas de reponse' }; this.afficherMusique(); if (c !== 'etat') this.essai('musique', false, c + ' : pas de reponse', ecranMs) })
       } catch (e) { musEtat = { ok: false, err: 'request' }; this.afficherMusique() }
     },
     ecranVelo() {
@@ -312,10 +320,15 @@ DataWidget(
     // 👻 téléphone injoignable 2 fois de suite : si la montre a un fantôme et une séance qui tourne, elle continue seule
     sansTel() {
       koSuite++
-      if (koSuite >= 2) { telF = null; if (fantM && mSec > 0) { this.dessiner('fantome'); this.afficherFantome(null) } }
+      if (koSuite >= 2) { telF = null; if (fantM && mSec > 0 && !enTest() && !sessTest) { this.dessiner('fantome'); this.afficherFantome(null) } }
       this.majPied()
     },
     afficher(r) {
+      this.suivreTest(r.test || null)
+      if (sessTest && !r.test && !r.seance) {
+        telF = null; attTitre = 'Test fini'; attSous = 'Rien n\'est garde.\nRapport : Journal, ecran Amazfit'
+        this.dessiner('attente'); ecrire(w.titre, attTitre); ecrire(w.sous, attSous); this.majPied(); return
+      }
       if (r.fref && (!fantM || fantM.ref !== r.fref)) this.chargerFantome(r.fref)
       else if (r.fref && fantM && fantM.ref === r.fref && confirmeRef !== r.fref) this.confirmer()   // deja en memoire : le dire au Journal
       if (!r.seance && fantM && mSec > 0) { telF = null; this.dessiner('fantome'); this.afficherFantome(null); this.majPied(); return }
@@ -334,6 +347,22 @@ DataWidget(
       ecrire(w.bu, 'Bu : ' + bu / 10 + ' cl')
       this.majPied()
     },
+    // 🧪 debut ou fin du test (dit par le Journal)
+    suivreTest(t) {
+      if (t && (!test || test.debut !== t.debut)) {
+        test = { debut: t.debut, fin: t.fin }; garderTest(); bu = 0; raisins = 0; vibrer(300)
+        if (enr && SO.pendantTest(test, enr.debut)) { enr = null; garderEnr() }            // les 1res secondes, avant de savoir que c'est un test
+        else if (enr) { this.envoyerSortie(); enr = null; garderEnr() }                    // une vraie sortie tournait : elle part au Journal
+        mEtat = null; sessTest = true; this.majTest()
+      } else if (!t && test && test.fin > Date.now()) { test.fin = Date.now(); garderTest() }
+    },
+    majTest() { if (enTest()) { ecrire(w.tel, 'TEST . rien n\'est garde'); couleur(w.tel, 0xffb300) } },
+    // ce que la montre a affiche apres un appui (pour le rapport du test)
+    essai(q, ok, r, t0) {
+      if (!enTest()) return
+      const t = Date.now(); file.push({ id: 'ext-e-' + t + '-' + q, t, type: 'essai', test: true, q, ok: ok ? 1 : 0, r, ms: t - t0 }); this.envoyer()
+    },
+    noter(n) { if (enTest()) n.test = true; file.push(n) },
     afficherVelo(ht) {
       if (ht.pn) {
         if (ht.pn !== dernierPn || ht.pnT !== dernierPnT) {
@@ -382,6 +411,7 @@ DataWidget(
       // ligne de comparaison : l'autre source
       if (m) ecrire(w.tel, f ? 'Tel ' + (f.m >= 0 ? '+' : '-') + Math.abs(f.m) + ' m' : 'Tel absent')
       else ecrire(w.tel, fantM ? (mSec > 0 ? 'Montre : distance illisible' : 'Montre : seance pas lancee') : 'Montre : ' + (chargeMsg || 'fantome pas recu'))
+      this.majTest()
       const reste = Math.max(0, (haut.total || 0) - (haut.d || 0))
       ecrire(w.reste, 'Reste ' + kmTxt(reste)); ecrire(w.limite, limite)
       ecrire(w.allure, mKmh > 0.5 ? 'Allure ' + allureTxt(3600 / mKmh) : '')
@@ -420,7 +450,7 @@ DataWidget(
       const lire = (k, quoi) => {
         try { fn({ type: k }, (r) => { try { if (r && r.code === 0) { const o = (JSON.parse(r.data) || [])[0] || {}; quoi(o[k]) } } catch (e) {} }) } catch (e) {}
       }
-      lire('duration', (v) => { const s = FM.lireDuree(v); if (s !== null) { if (mSec !== null && s + 5 < mSec) { mHist = []; mArrivee = 0; fantSigne = 0; affin = {}; this.finirSortie() } mSec = s } })
+      lire('duration', (v) => { const s = FM.lireDuree(v); if (s !== null) { if (mSec !== null && s + 5 < mSec) { mHist = []; mArrivee = 0; fantSigne = 0; affin = {}; sessTest = false; this.finirSortie() } mSec = s } })
       lire('speed', (v) => { const k = parseFloat(String(v === undefined ? '' : v).replace(',', '.')); if (k >= 0) mKmh = imperial() ? k * 1.609344 : k })
       lire('distance', (v) => {
         const d = FM.lireDistance(v, imperial()); if (d === null) return
@@ -430,14 +460,14 @@ DataWidget(
     },
     // la sortie de la montre : une lecture de plus (trous combles en ligne droite)
     enregistrer() {
-      if (!(mSec > 0) || mD === null || htVu) return
+      if (!(mSec > 0) || mD === null || htVu || enTest() || seanceDeTest(mSec)) return
       if (enr && enr.dern && mSec + 5 < enr.dern.s) { this.envoyerSortie(); enr = null }   // nouvelle seance sur la montre : l'ancienne sortie part, on repart a zero
       if (!enr) enr = SO.nouvelle(Math.round((Date.now() - mSec * 1000) / 1000) * 1000)
       SO.ajouter(enr, mSec, mD, fcMontre())
       if (++nEnr % 10 === 0) garderEnr()                                    // gardee toutes les 30 s environ
     },
     calculMontre() {
-      if (!fantM || !(mSec > 0) || mD === null) { mEtat = null; return }
+      if (!fantM || !(mSec > 0) || mD === null || enTest() || seanceDeTest(mSec)) { mEtat = null; return }
       const last = mHist[mHist.length - 1]
       if (!last || mSec > last.s) { mHist.push({ s: mSec, d: mD }); if (mHist.length > 40) mHist.shift() }
       if (!mArrivee && mD >= fantM.dist) mArrivee = mSec
@@ -449,7 +479,7 @@ DataWidget(
     boire(k) {
       vibrer(80)
       const t = Date.now()
-      file.push({ id: 'ext-' + t, t, type: 'boisson', k, ml: GORGEE })
+      this.noter({ id: 'ext-' + t, t, type: 'boisson', k, ml: GORGEE })
       bu += GORGEE
       ecrire(w.bu, 'Bu ' + bu / 10 + ' cl' + (raisins ? ' . ' + raisins + ' raisin' + (raisins > 1 ? 's' : '') : ''))
       ecranMs = Date.now()
@@ -457,18 +487,23 @@ DataWidget(
     },
     grignoter() {
       vibrer(80); raisins++; ecranMs = Date.now()
-      const t = Date.now(); file.push({ id: 'ext-r-' + t, t, type: 'ravito', k: 'raisins', q: 0.5, n: 1 })
+      const t = Date.now(); this.noter({ id: 'ext-r-' + t, t, type: 'ravito', k: 'raisins', q: 0.5, n: 1 })
       ecrire(w.bu, 'Bu ' + bu / 10 + ' cl . ' + raisins + ' raisin' + (raisins > 1 ? 's' : ''))
       this.envoyer()
     },
     sentir(i) {
       vibrer(80); sensLib = SENS[i][0]
-      const t = Date.now(); file.push({ id: 'ext-s-' + t, t, type: 'sensation', v: i + 1, lib: sensLib })
+      const t = Date.now(); this.noter({ id: 'ext-s-' + t, t, type: 'sensation', v: i + 1, lib: sensLib })
       ecrire(w.sens, 'Note : ' + sensLib); this.envoyer()
     },
     dicter() {
-      vibrer(120); ecrire(w.sens, 'Telephone : je t\'ecoute...')
-      this.action('note', '', (r) => ecrire(w.sens, r && r.ok ? 'Parle. Finis par « termine »' : 'Telephone : ' + ((r && r.err) || 'pas de reponse')))
+      if (Date.now() - actionMs < 8000) return                       // un appui a la fois : on attend la reponse du telephone
+      const t0 = actionMs = Date.now()
+      vibrer(120); ecrire(w.sens, 'J\'ouvre le micro...')
+      this.action('note', '', (r) => {
+        actionMs = 0; const ok = !!(r && r.ok), t = ok ? 'Parle. Finis par « termine »' : 'Rate : ' + ((r && r.err) || 'pas de reponse')
+        vibrer(ok ? 120 : 600); ecrire(w.sens, t); this.essai('micro', ok, t, t0)
+      })
     },
     action(a, t, fin) {
       try {
@@ -489,9 +524,15 @@ DataWidget(
       return t
     },
     annoncer() {
+      if (Date.now() - actionMs < 8000) return
+      const t0 = actionMs = Date.now()
       vibrer(60); ecranMs = Date.now()
-      ecrire(w.aide, 'Annonce...')
-      this.action('dire', this.recapTxt(), (r) => ecrire(w.aide, r && r.ok ? 'Touche = annonce' : 'Telephone : ' + ((r && r.err) || 'absent')))
+      ecrire(w.aide || w.resume, 'Annonce...')
+      this.action('dire', this.recapTxt(), (r) => {
+        actionMs = 0; const ok = !!(r && r.ok), t = ok ? 'Annonce faite' : 'Rate : ' + ((r && r.err) || 'telephone absent')
+        if (!ok) vibrer(600)
+        ecrire(w.aide || w.resume, t); this.essai('annonce', ok, t, t0)
+      })
     },
     majEncourage() {
       if (!w.encour) return
@@ -530,7 +571,7 @@ DataWidget(
       const sortieTxt = enr ? ' . sortie montre ' + enr.d.length + ' pts, ' + (enr.d[enr.d.length - 1] || 0) + ' m, FC ' + (enr.fc[enr.fc.length - 1] || 0) + ' (' + fcSource + ')' : ''
       const texte = 'ecran ' + mode + fant + sortieTxt + ' . lien ' + lienOk + ' ok / ' + lienKo + ' rates (' + dernierDelai + ' ms) . montre : ' + sondeTxt() + ' . Journal : ' + (journalVu || '-') + (dernierPn ? ' . panneau ' + dernierPn : '') + (bu ? ' . bu ' + bu / 10 + ' cl' : '')
       const t = Date.now()
-      file.push({ id: 'sonde-' + t, t, type: 'sonde', texte })      // dans la file : renvoyé quand le lien revient
+      this.noter({ id: 'sonde-' + t, t, type: 'sonde', texte })      // dans la file : renvoyé quand le lien revient
       if (file.length > 80) file.splice(0, file.length - 80)
       this.envoyer()
     },

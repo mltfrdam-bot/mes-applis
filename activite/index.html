@@ -251,6 +251,9 @@ const Pont = {
   corosDeconnecter() { try { if (A && A.corosDeconnecter) A.corosDeconnecter(); } catch (e) {} },
   corosAppel(id, outil, args) { try { if (!A || !A.corosAppel) return false; A.corosAppel(id, outil, JSON.stringify(args || {})); return true; } catch (e) { return false; } },
   /* ⌚ Amazfit par Santé Connect (essai 94) */
+  testMontreEtat() { try { return JSON.parse(A.testMontreEtat()) || {}; } catch (e) { return { actif: false, evts: [] }; } },
+  testMontreDemarrer() { try { return !!A.testMontreDemarrer(); } catch (e) { return false; } },
+  testMontreArreter() { try { A.testMontreArreter(); } catch (e) {} },
   scEtat() { try { return JSON.parse(A.scEtat()) || {}; } catch (e) { return { dispo: false, droits: 0, total: 7 }; } },
   scDemander() { try { if (A && A.scDemander) A.scDemander(); } catch (e) {} },
   scOuvrir() { try { if (A && A.scOuvrir) A.scOuvrir(); } catch (e) {} },
@@ -643,8 +646,17 @@ function scAuto() { try { if (S.enr || REPS || VFCT) return; const E = Pont.scEt
 const j2 = (d) => d.slice(8) + "/" + d.slice(5, 7);
 function cellEcart(e, sous) { if (!e) return '<td class="n gris">–</td>'; const c = e.feu === "🔴" ? "#b00020" : e.feu === "🟠" ? "#b45f00" : e.feu === "🟢" ? "#1b7a33" : "#555";
   return '<td class="n"><b>' + Math.round(e.v) + '</b>' + (e.pc != null ? '<div style="font-size:12px;color:' + c + ';font-weight:700">' + (e.pc > 0 ? "+" : "") + e.pc + ' % ' + e.feu + '</div>' : '<div class="gris" style="font-size:12px">moy. ' + e.n + '/3 j</div>') + (sous ? '<div class="gris" style="font-size:12px">' + sous + '</div>' : "") + '</td>'; }
+/* 🧪 Test montre (22/12/2026) : essayer les boutons de l'extension assis, rien n'est gardé */
+let TESTM = "";
+function htmlTestMontre() { const T = Pont.testMontreEtat(), B = N.testMontreBilan(T), reste = T.actif ? Math.max(0, Math.round((T.fin - Date.now()) / 1000)) : 0;
+  const tab = '<table><thead><tr><th>Bouton de la montre</th><th class="n">Résultat</th></tr></thead><tbody>' + B.map(b => '<tr><td><b>' + b.nom + '</b><br><span class="gris" style="font-size:13px">' + esc(b.cause || b.ou) + '</span></td><td class="n" style="font-size:20px">' + b.etat + '</td></tr>').join("") + '</tbody></table>';
+  if (T.actif) return '<h2>🧪 Test montre en cours · ' + N.chrono(reste) + '</h2><div class="boiteInfo"><b>Rien n\'est gardé dans le Journal.</b> Sur la montre : lance Entraînement libre, ouvre la page Journal et essaie chaque bouton.</div>' + tab + '<div class="ligne"><button class="main" data-do="testMontreCopier">📋 Copier le rapport</button><button class="sec" data-do="testMontreFin">⏹ Arrêter le test</button></div>';
+  return '<h2>🧪 Test montre</h2>' + (T.debut ? tab + '<div class="ligne"><button class="main" data-do="testMontreCopier">📋 Copier le rapport</button><button class="sec" data-do="testMontreDebut">🧪 Refaire un test</button></div>' : '<p class="aide">Essaie les boutons de la montre sans bouger : fausse course, faux fantôme, rien n\'est gardé. Le test s\'arrête seul après 30 min.</p><div class="ligne"><button class="main" data-do="testMontreDebut">🧪 Commencer un test</button></div>'); }
+function testMontreMaj() { const z = $("#testMontre"); if (!z || ECRAN.nom !== "amazfit") return; const h = htmlTestMontre(); if (h !== TESTM) { TESTM = h; z.innerHTML = h; } }
+setInterval(() => { if (ECRAN.nom === "amazfit") testMontreMaj(); }, 1000);
+function testMontreDebut() { if (!Pont.natif) { toast("Seulement dans l'APK."); return; } if (!Pont.testMontreDemarrer()) { info("🧪 Test montre", "<p>Une séance est en cours : termine-la d'abord.</p>"); return; } TESTM = ""; testMontreMaj(); }
 function vueAmazfit() { titre("⌚ Amazfit", "lu dans Santé Connect — gardé à part, sans Internet"); const E = Pont.scEtat(), L = N.amazfitJours(BASE).slice(0, 14), M = N.matinCompare(BASE, 14), last = Number(localStorage["sc-lu"] || 0);
-  let h = '<table class="milieu"><tbody><tr><td>Santé Connect</td><td>' + (!E.dispo ? '❌ Pas disponible (Android 14 ou plus)' : E.droits >= E.total ? '<span class="ok">✅ Autorisé</span>' : E.droits ? '🟠 ' + E.droits + '/' + E.total + ' autorisations' : 'Pas encore autorisé') +
+  let h = '<div id="testMontre">' + htmlTestMontre() + '</div><table class="milieu"><tbody><tr><td>Santé Connect</td><td>' + (!E.dispo ? '❌ Pas disponible (Android 14 ou plus)' : E.droits >= E.total ? '<span class="ok">✅ Autorisé</span>' : E.droits ? '🟠 ' + E.droits + '/' + E.total + ' autorisations' : 'Pas encore autorisé') +
     (last ? '<div class="gris" style="font-size:13px">dernière lecture ' + esc(N.dateHeure(last)) + '</div>' : "") + '</td></tr></tbody></table>';
   h += E.dispo && E.droits ? '<div class="ligne"><button class="main" data-do="scLire14">🔄 Lire (14 jours)</button><button class="sec" data-do="scLire30">📅 30 jours</button></div>' : '<div class="ligne"><button class="main" data-do="scAutoriser">🔓 Autoriser Santé Connect</button></div>';
   h += '<div class="ligne"><button class="sec" data-do="scOuvrir">⚙️ Ouvrir Santé Connect</button><button class="sec" data-do="amazfitCopier">📋 Copier pour Claude</button></div>';
@@ -2270,6 +2282,7 @@ const ACTIONS = {
   prevBascule: () => { const v = Pont.prevBasculer(); if (S.gps) S.gps.prevOn = v; majSeance(); },
   teCoros: (b) => teCorosOuvrir(b.dataset.id), teCorosOk: (b) => teCorosOk(b.dataset.id),
   copierRR: (b) => { const x = N.lignesHistorique(BASE).find(l => l.id === b.dataset.id), R = x && x.ref && x.ref.n && x.ref.n.h10rec; const t = R ? N.rrTexte(R) : ""; if (t) copie(t, "RR bruts (VFC)"); },
+  testMontreDebut, testMontreFin: () => { Pont.testMontreArreter(); testMontreMaj(); }, testMontreCopier: () => copie(N.testMontreTxt(Pont.testMontreEtat(), Pont.version()), "Rapport du test"),
   toutClaude: (b) => toutClaude(b.dataset.id),
   copierDetail: (b) => { const t = N.detailLigne(BASE, b.dataset.id, Pont.version()); if (t) copie(t, "Détail de la séance"); },
   siesteDebut, siesteFin: () => siesteFin(), siesteDuree, siesteAnnuler: () => { Pont.siesteAnnuler(); fermerFenetre(); dessinerSiAccueil(); toast("✕ Sieste non gardée."); },

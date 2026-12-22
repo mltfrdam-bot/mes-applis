@@ -24,6 +24,7 @@ final class Bug {
 
     static void note(Context c, String source, String texte) {
         if (c == null) return;
+        if (source != null && source.equals("Note vocale")) TestMontre.evt("micro", texte != null && ((texte.startsWith("ERREUR") && !texte.matches("ERREUR (6|7|12|13) .*")) || texte.contains("refusée")) ? 0 : -1, texte);   // 🧪 étapes de la dictée pendant le test
         String ligne = new SimpleDateFormat("dd/MM HH:mm:ss", Locale.FRANCE).format(new Date()) + " | " + source + " | " + texte + "\n";
         synchronized (VERROU) {
             try {

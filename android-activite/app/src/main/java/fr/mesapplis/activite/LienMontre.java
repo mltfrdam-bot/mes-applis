@@ -30,9 +30,10 @@ public class LienMontre {
         } catch (Exception e) { Bug.note(app, "LIEN MONTRE", "Port " + PORT + " : " + e); return; }
         Thread t = new Thread(() -> {
             while (true) {
-                try (Socket s = ecoute.accept()) {
-                    s.setSoTimeout(8000);
-                    repondre(app, s);
+                try {
+                    final Socket s = ecoute.accept();   // un fil par demande : une annonce qui démarre (jusqu'à 7 s) ne bloque plus l'état de la séance
+                    Thread f = new Thread(() -> { try (Socket x = s) { x.setSoTimeout(8000); repondre(app, x); } catch (Throwable ignored) {} }, "lien-montre-demande");
+                    f.setDaemon(true); f.start();
                 } catch (Throwable e) {
                     if (ecoute == null || ecoute.isClosed()) break;
                 }
@@ -61,21 +62,30 @@ public class LienMontre {
         String corps = new String(buf, 0, lu, StandardCharsets.UTF_8).trim();
         String rep;
         if (ligne1.startsWith("POST /montre")) {
-            String note = "{\"recu\":" + System.currentTimeMillis() + ",\"note\":" + (corps.startsWith("{") ? corps.replace('\n', ' ') : Json.texte(corps)) + "}\n";
-            try (FileOutputStream o = new FileOutputStream(fichier(app), true)) { o.write(note.getBytes(StandardCharsets.UTF_8)); }
-            rep = ranger(app, corps);
-            Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
+            org.json.JSONArray recusTest = new org.json.JSONArray();   // 🧪 notes du Test montre : confirmées à la montre, jamais rangées
+            String vrai = sansTest(corps, recusTest);
+            if (vrai == null) rep = "{\"ok\":true,\"recus\":" + recusTest + ",\"message\":\"Test\"}";
+            else {
+                synchronized (LienMontre.class) {
+                    String note = "{\"recu\":" + System.currentTimeMillis() + ",\"note\":" + (vrai.startsWith("{") ? vrai.replace('\n', ' ') : Json.texte(vrai)) + "}\n";
+                    try (FileOutputStream o = new FileOutputStream(fichier(app), true)) { o.write(note.getBytes(StandardCharsets.UTF_8)); }
+                    rep = ranger(app, vrai);
+                }
+                if (recusTest.length() > 0) try { org.json.JSONObject o = new org.json.JSONObject(rep); org.json.JSONArray t = o.optJSONArray("recus"); if (t == null) t = new org.json.JSONArray(); for (int i = 0; i < recusTest.length(); i++) t.put(recusTest.get(i)); rep = o.put("recus", t).toString(); } catch (Exception ignored) {}
+                Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
+            }
         } else if (ligne1.startsWith("GET /favoris")) {
             rep = favoris(app);
         } else if (ligne1.startsWith("GET /action")) {   // ⌚ 2.0.0 : « dire » (annonce, musique en pause) ou « note » (dictée de séance sur le téléphone)
             rep = action(app, ligne1);
         } else if (ligne1.startsWith("GET /musique")) {   // ⌚ 1.4.0 : écran Musique de la montre
             java.util.regex.Matcher mc = java.util.regex.Pattern.compile("[?&]c=([a-z]+)").matcher(ligne1);
-            rep = Musique.commande(app, mc.find() ? mc.group(1) : "etat");
+            String cmd = mc.find() ? mc.group(1) : "etat"; rep = Musique.commande(app, cmd);
+            if (!cmd.equals("etat")) TestMontre.evt("musique", rep.startsWith("{\"ok\":true") ? 1 : 0, cmd + " → " + (rep.contains("\"joue\":true") ? "lecture" : "pas de lecture") + rep.replaceAll(".*\"vol\":(\\d+),\"max\":(\\d+).*", ", volume $1/$2"));
         } else if (ligne1.startsWith("GET /fantome")) {
             rep = ServiceSeance.fantomeMontre(app);
         } else if (ligne1.startsWith("GET /etat")) {
-            rep = avecFantomeEnvoye(app, ServiceSeance.etatMontre());
+            rep = TestMontre.actif() ? TestMontre.etat() : avecFantomeEnvoye(app, ServiceSeance.etatMontre());
         } else {
             rep = "{\"ok\":true,\"message\":\"Journal ESSAI à l'écoute\"}";
         }
@@ -158,15 +168,29 @@ public class LienMontre {
         }
     }
 
+    /** Rend le corps sans les notes du Test montre (mises dans « recus »), ou null s'il ne reste rien à ranger. */
+    static String sansTest(String corps, org.json.JSONArray recus) {
+        try {
+            org.json.JSONObject o = new org.json.JSONObject(corps); org.json.JSONArray l = o.optJSONArray("notes"); if (l == null || l.length() == 0) return corps;
+            org.json.JSONArray reste = TestMontre.trier(l, recus); if (recus.length() == 0) return corps;
+            return reste == null ? null : o.put("notes", reste).toString();
+        } catch (Exception e) { return corps; }
+    }
+
     static String action(Context app, String ligne1) {
         try {
             String q = ligne1.split(" ")[1]; int i = q.indexOf('?'); q = i < 0 ? "" : q.substring(i + 1);
             String a = "", t = "";
             for (String kv : q.split("&")) { int e = kv.indexOf('='); if (e < 0) continue; String k = kv.substring(0, e), v = java.net.URLDecoder.decode(kv.substring(e + 1), "UTF-8"); if (k.equals("a")) a = v; else if (k.equals("t")) t = v; }
-            if (a.equals("dire")) { Annonce.dire(app, t); return "{\"ok\":true}"; }
+            if (a.equals("dire")) { String err = Annonce.dire(app, t); return err.isEmpty() ? "{\"ok\":true}" : "{\"ok\":false,\"err\":" + Json.texte(err) + "}"; }
             if (a.equals("note")) {
-                if (NoteVocale.actif != null) return "{\"ok\":false,\"err\":\"note deja ouverte\"}";
-                ServiceTelecommande.ouvrirNote(app, "seance", "ECRAN", t); return "{\"ok\":true}";
+                if (NoteVocale.actif != null) { Bug.note(app, "Note vocale", "demande de la montre : une note est déjà ouverte"); return "{\"ok\":false,\"err\":\"note deja ouverte\"}"; }
+                if (app.checkSelfPermission("android.permission.RECORD_AUDIO") != android.content.pm.PackageManager.PERMISSION_GRANTED) { Bug.note(app, "Note vocale", "ERREUR : demande de la montre, micro pas autorisé"); return "{\"ok\":false,\"err\":\"micro pas autorise\"}"; }
+                // 22/12/2026 : « Parle » seulement quand le micro écoute vraiment (avant : même si l'écran n'avait pas pu s'ouvrir)
+                long avant = System.currentTimeMillis(); ServiceTelecommande.ouvrirNote(app, TestMontre.actif() ? "test" : "seance", "ECRAN", t);
+                while (System.currentTimeMillis() - avant < 5000) { if (NoteVocale.pretA >= avant) return "{\"ok\":true}"; try { Thread.sleep(100); } catch (InterruptedException e) { break; } }
+                boolean ouvert = NoteVocale.ouvertA >= avant; Bug.note(app, "Note vocale", ouvert ? "ERREUR : écran ouvert, mais le micro n'écoute pas" : "ERREUR : l'écran de dictée ne s'est pas ouvert (bloqué par le téléphone)");
+                return "{\"ok\":false,\"err\":\"" + (ouvert ? "micro muet" : "ecran bloque") + "\"}";
             }
             return "{\"ok\":false,\"err\":\"action inconnue\"}";
         } catch (Exception e) { return "{\"ok\":false,\"err\":\"action\"}"; }

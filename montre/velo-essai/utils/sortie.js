@@ -16,6 +16,9 @@ export function affiner(a, brut, kmh, ms, imperial) {
   return a.est
 }
 
+// 2.1.0 : une seance de la montre commencee entre 10 min avant et la fin du Test montre est une seance de test (jamais enregistree)
+export function pendantTest(test, debutMs) { return !!(test && debutMs >= test.debut - 600000 && debutMs <= test.fin) }
+
 export function nouvelle(debutMs) { return { debut: debutMs, d: [], fc: [], dern: null } }
 
 // ajoute la lecture (sec de séance, distance m, fc ou 0) ; remplit chaque case de 5 s jusqu'à sec, en ligne droite depuis la dernière lecture

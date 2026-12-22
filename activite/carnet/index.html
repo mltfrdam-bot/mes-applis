@@ -1235,6 +1235,7 @@ table.pa td.ac { color: var(--accent); }
         <div class="cq-res" id="cq-res" role="list" hidden></div>
       </div>
       <div class="qrow" style="justify-content:flex-start;gap:10px;margin:4px 0"><button type="button" class="link" id="etq-new">📷 Nouvel aliment d'après son étiquette</button><button type="button" class="link" id="off-scan" hidden>▥ Scanner un code-barres</button><button type="button" class="link" id="tk-new" hidden>🧾 Prix d'un ticket de caisse</button></div>
+      <div id="off-dl" class="cq-res" hidden style="margin:6px 0"></div>
       <div id="dictee-row" class="qrow" hidden style="justify-content:flex-start;gap:10px;flex-wrap:wrap;margin:6px 0"><button type="button" class="btn" id="dictee-go">🎙️ Dicter ce que je mange ou bois</button><button type="button" class="link" id="dictee-rap">📋 Copier le rapport des dictées</button></div>
       <div class="chips" id="chips" role="group" aria-label="Tes favoris"></div>
       <p class="qcalc">« − » et « + » règlent la quantité · touche le nom pour l'ajouter · « h+ » pour choisir l'heure · appui long pour changer l'heure ou le repas.</p>
@@ -6398,7 +6399,17 @@ table.pa td.ac { color: var(--accent); }
   })();
 
   /* ---------- 🛒 Base Open Food Facts France (hors ligne) et ▥ code-barres ---------- */
-  var OFF = { att: {}, n: 0, etat: null, dl: null };
+  var OFF = { att: {}, n: 0, etat: null, dl: null, code: null, rate: "" };
+  // 22/12/2026 : base absente au moment du scan → téléchargement proposé tout de suite, puis le code lu est cherché tout seul
+  function offBoite() {
+    var z = $("#off-dl"); if (!z) return; z.replaceChildren(); z.hidden = !OFF.code; if (!OFF.code) return;
+    z.appendChild(h("p", "cq-off-t", "▥ Code " + OFF.code + " lu."));
+    if (OFF.dl != null) { z.appendChild(h("p", "cq-off-t", "🛒 Téléchargement de la base des produits… " + OFF.dl + " %. Laisse l'appli ouverte : ton produit sera cherché dès que c'est fini.")); return; }
+    if (OFF.rate) z.appendChild(h("p", "cq-off-t", "⚠️ " + OFF.rate));
+    var b = h("button", "cq-new"); b.type = "button"; var l = h("span"); l.appendChild(h("b", null, OFF.rate ? "🔁 Réessayer (28 Mo)" : "🛒 Télécharger maintenant (28 Mo)")); l.appendChild(h("em", null, "Base des produits du commerce, une seule fois, Wi-Fi conseillé. Ensuite tout marche sans internet."));
+    b.appendChild(l); b.addEventListener("click", function () { OFF.rate = ""; OFF.dl = 0; offBoite(); window.AndroidApp.offTelecharger(); }); z.appendChild(b);
+    var x = h("button", "link", "Plus tard"); x.type = "button"; x.addEventListener("click", function () { OFF.code = null; offBoite(); }); z.appendChild(x);
+  }
   function offApk() { return !!(window.AndroidApp && window.AndroidApp.offEtat); }
   function offEtat() { if (!offApk()) return null; try { OFF.etat = JSON.parse(window.AndroidApp.offEtat()); } catch (e) { OFF.etat = null; } return OFF.etat; }
   function offAppel(fn, arg, cb) { var id = "o" + (++OFF.n); OFF.att[id] = cb; try { window.AndroidApp[fn](id, arg); } catch (e) { delete OFF.att[id]; cb({ ok: false, erreur: String(e) }); } }
@@ -6411,6 +6422,7 @@ table.pa td.ac { color: var(--accent); }
     OFF.dl = o && o.ok && !o.fini ? o.progres : null;
     if (o && o.fini) { offEtat(); toast("🛒 Base des produits prête : " + (OFF.etat && OFF.etat.n ? OFF.etat.n.toLocaleString("fr-FR") + " produits" : "OK") + "."); }
     else if (o && !o.ok && o.erreur !== "annulé") toast("🛒 " + (o.erreur || "Échec"), null, true);
+    if (OFF.code) { if (o && o.fini && OFF.etat && OFF.etat.present) { var c = OFF.code; OFF.code = null; offCodeChercher(c); } else if (o && !o.ok) OFF.rate = o.erreur || "Échec du téléchargement."; offBoite(); }
     var b = $("#cq-off"); if (b && $("#cq-q").value) offChercherUI($("#cq-q").value, b);
   }
   var NOVA_TXT = { 1: "brut ou peu transformé", 2: "ingrédient de cuisine", 3: "transformé", 4: "ultra-transformé" };
@@ -6450,7 +6462,7 @@ table.pa td.ac { color: var(--accent); }
     box.replaceChildren();
     if (OFF.dl != null) { box.appendChild(h("p", "cq-off-t", "🛒 Téléchargement de la base des produits… " + OFF.dl + " %")); return; }
     if (!e || !e.present) {
-      var b1 = h("button", "cq-new"); b1.type = "button"; var lb = h("span"); lb.appendChild(h("b", null, "🛒 Produits du commerce : télécharger la base")); lb.appendChild(h("em", null, "Open Food Facts France, environ 20 à 40 Mo, une seule fois (Wi-Fi conseillé). Ensuite tout marche sans internet."));
+      var b1 = h("button", "cq-new"); b1.type = "button"; var lb = h("span"); lb.appendChild(h("b", null, "🛒 Produits du commerce : télécharger la base")); lb.appendChild(h("em", null, "Open Food Facts France, 28 Mo, une seule fois (Wi-Fi conseillé). Ensuite tout marche sans internet."));
       b1.appendChild(lb); b1.addEventListener("click", function () { OFF.dl = 0; window.AndroidApp.offTelecharger(); offChercherUI(q, box); }); box.appendChild(b1);
       var b2 = h("button", "link", "ou importer le fichier off-france fait avec Termux"); b2.type = "button"; b2.addEventListener("click", function () { window.AndroidApp.offImporter(); }); box.appendChild(b2);
       return;
@@ -6481,15 +6493,18 @@ table.pa td.ac { color: var(--accent); }
     var o = null; try { o = JSON.parse(json); } catch (e) {}
     if (!o || !o.ok) { if (!(o && o.annule)) toast("▥ " + ((o && o.erreur) || "Code-barres illisible."), null, true); return; }
     var e = OFF.etat || offEtat();
-    if (!e || !e.present) { toast("▥ Code " + o.code + " lu. Télécharge d'abord la base des produits (tape un mot dans la recherche).", null, true); return; }
-    offAppel("offCode", o.code, function (r) {
-      var ex = (favs || []).find(function (f) { return f.off === String(o.code); });
+    if (!e || !e.present) { OFF.code = String(o.code); OFF.rate = ""; offBoite(); $("#off-dl").scrollIntoView({ block: "center" }); return; }
+    offCodeChercher(o.code);
+  };
+  function offCodeChercher(code) {
+    offAppel("offCode", String(code), function (r) {
+      var ex = (favs || []).find(function (f) { return f.off === String(code); });
       if (ex) { openFav(ex); return; }
       if (r && r.ok && r.produit) { offPick(r.produit, null); return; }
-      toast("▥ Produit " + o.code + " pas dans la base : photographie son étiquette.");
-      etqOuvrir(null); ETQ.code = String(o.code);
+      toast("▥ Produit " + code + " pas dans la base : photographie son étiquette.");
+      etqOuvrir(null); ETQ.code = String(code);
     });
-  };
+  }
 
   /* ---------- 🧾 Ticket de caisse → prix des aliments (€/kg, €/L ou €/pièce), avec date et magasin ---------- */
   var TK = { lignes: [], txt: "" };

@@ -475,6 +475,11 @@ public class MainActivity extends Activity {
             return true;
         }
 
+        /** 🧪 Test montre (22/12/2026). */
+        @JavascriptInterface public boolean testMontreDemarrer() { return TestMontre.demarrer(); }
+        @JavascriptInterface public void testMontreArreter() { TestMontre.arreter("arrêté sur le téléphone"); }
+        @JavascriptInterface public String testMontreEtat() { return TestMontre.json(MainActivity.this); }
+
         /** 📋 Tout pour Claude : remet l'appli Claude devant (le texte est déjà copié). Faux si elle n'est pas installée. */
         @JavascriptInterface public boolean claudeOuvrir() {
             final Intent i = getPackageManager().getLaunchIntentForPackage("com.anthropic.claude");
