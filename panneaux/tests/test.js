@@ -1,8 +1,8 @@
-/* Tests d'Atelier Panneaux, étapes 1 et 2. Lancer : node panneaux/tests/test.js [dossier des captures]
+/* Tests d'Atelier Panneaux, étapes 1, 2 et 3A. Lancer : node panneaux/tests/test.js [dossier des captures]
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
+const PARTIES=['barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -142,6 +142,52 @@ if(!PARTIE){
     test('rapide '+n,r.ms<1500,r.ms);
   }
   }
+  if(PARTIE.startsWith('barres')){
+  const long=PARTIE==='barres-long',C=[];
+  for(const type of ['lames','hexagones','vagues'])for(const passage of ['gravure','cachee','ecartee'])for(const [entiers,nv,nh,style] of long?[[true,1,3,'hachures'],[false,0,2,'contour']]:[[true,1,0,'hachures'],[false,1,1,'contour'],[false,2,1,'hachures'],[false,0,1,'plein']])
+    if(passage==='gravure'||style!=='plein')C.push({type,passage,entiers,nv,nh,style});
+  if(long)C.push({type:'lames',passage:'gravure',entiers:true,nv:1,nh:1,style:'hachures',longueur:900},{type:'hexagones',passage:'gravure',entiers:true,nv:1,nh:1,style:'hachures',origine:'centre',sens:'tirer'});
+  for(const c of C){
+    const n=JSON.stringify(c),r=await p.evaluate(([c,long])=>{
+      const mk=()=>{const e=etatDepart();if(long){e.panneau.l=400;e.panneau.h=2440;}e.motif.type=c.type;e.motif.entiers=c.entiers;e.motif.finesse=0;if(c.type==='hexagones')e.hexagones.taille=50;if(c.longueur)e.lames.longueur=c.longueur;if(c.origine)e.machine.origine=c.origine;if(c.sens)e.reprises.sens=c.sens;
+        e.panneau.trous=false;Object.assign(e.barres,{nv:c.nv,nh:c.nh,passage:c.passage,style:c.style});return e;};
+      const e=mk(),t=performance.now(),r=calculer(e),ms=performance.now()-t;
+      // Référence sans barres ; pour « écartée », feuille réduite de la largeur des bandes
+      const s=mk();s.barres.nv=s.barres.nh=0;if(c.passage==='ecartee'){s.panneau.l-=40*c.nv;s.panneau.h-=40*c.nh;}
+      const z=calculer(s),a=l=>l.reduce((x,t)=>x+t.aire,0);
+      return {ms,l:e.panneau.l,h:e.panneau.h,hz:r.horsZone,al:r.alertes.map(x=>x.texte),trous:r.trous.map(t=>({n:t.nominal,c:t.coupe,g:!!t.grand})),grav:r.gravures.map(g=>({n:g.nominal,t:g.traits})),aire:a(r.trous),ref:a(z.trous),refs:z.trous.map(t=>t.nominal),dureeG:r.mesures.dureeG,
+        pos:r.positions.map((q,i)=>({f:fichierPosition(e,r,i,'coupe'),z:q.zero,k:q.croix})),dxf:dxf(e,r),mil:milieux(e)};},[c,long]);
+    test('possible '+n,!r.hz,r.hz);test('trous '+n,r.trous.length>3,r.trous.length);
+    test('relecture '+n,r.pos.every(q=>!q.f.defauts.length),r.pos.map(q=>q.f.defauts).join());
+    // Aucun trou devant une barre (tube + 5 mm de chaque côté)
+    const dans=r.trous.some(t=>{const b=boite(t.n);return r.mil.v.some(m=>b[2]>m-20+.002&&b[0]<m+20-.002)||r.mil.h.some(m=>b[3]>m-20+.002&&b[1]<m+20-.002);});
+    test('rien de découpé devant les barres '+n,!dans);
+    // Surfaces : rien de perdu, rien en trop
+    const ag=r.grav.reduce((x,g)=>x+aire(g.n),0),tol=r.ref*0.002+2;
+    if(c.passage==='gravure')test('découpe + gravure = dessin complet '+n,Math.abs(r.aire+ag-r.ref)<tol,[r.aire,ag,r.ref]);
+    if(c.passage==='ecartee')test('écartée : image complète '+n,Math.abs(r.aire-r.ref)<tol&&!r.grav.length,[r.aire,r.ref]);
+    if(c.passage==='cachee')test('cachée : partie du dessin masquée '+n,r.aire<r.ref-tol&&!r.grav.length,[r.aire,r.ref]);
+    // G-code
+    let lg=0,coupes=0,mal=0,dehors=0;const attendu=r.trous.reduce((x,t)=>x+(t.g?0:t.c.length),0);
+    const pip=(q,P)=>{let k=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>q[1])!==(b[1]>q[1])&&q[0]<(b[0]-a[0])*(q[1]-a[1])/(b[1]-a[1])+a[0])k=!k;}return k;};
+    r.pos.forEach((q,pi)=>{const g=lireNc(q.f.texte);let coupe=false;if(g.pire||g.fin!=='M5')dehors++;
+      g.boucles.forEach((b,bi)=>{
+        if(b.S===150){if(coupe)mal++;for(let i=1;i<b.length;i++)lg+=Math.hypot(b[i][0]-b[i-1][0],b[i][1]-b[i-1][1]);
+          // Un trait sur sept : son milieu est devant une barre et dans le dessin
+          if(bi%7===0&&c.style!=='contour'){const m=[(b[0][0]+b[1][0])/2+q.z[0],(b[0][1]+b[1][1])/2+q.z[1]];
+            if(!(r.mil.v.some(x=>Math.abs(m[0]-x)<=20.001)||r.mil.h.some(y=>Math.abs(m[1]-y)<=20.001)))dehors++;if(!r.refs.some(P=>pip(m,P)))dehors++;}}
+        else if(b.S===900){coupe=true;if(b[0].join()===b[b.length-1].join())coupes++;}
+        else if(b.S!==100)mal++;
+      });});
+    test('gravure avant découpe, à la bonne place '+n,!mal&&!dehors,[mal,dehors]);
+    test('chaque trou découpé une fois '+n,coupes===attendu,[coupes,attendu]);
+    const lt=r.grav.reduce((x,g)=>x+g.t.reduce((y,u)=>y+u.slice(1).reduce((w,b,i)=>w+Math.hypot(b[0]-u[i][0],b[1]-u[i][1]),0),0),0);
+    test('toute la gravure, une seule fois '+n,Math.abs(lt-lg)<=lt*0.002+0.5&&(c.passage==='gravure')===(lg>0),[lt,lg]);
+    const gb=r.grav.map(g=>boite(g.n));test('croix hors de la gravure '+n,r.pos.every(q=>q.k.every(z=>!r.grav.some((g,i)=>z[0]>gb[i][0]&&z[0]<gb[i][2]&&z[1]>gb[i][1]&&z[1]<gb[i][3]&&pip(z,g.n)))));
+    test('DXF '+n,(r.dxf.match(/^POLYLINE\r\n8\r\nGRAVURE_MOTIF/gm)||[]).length===r.grav.length);
+    test('rapide '+n,r.ms<2500,r.ms);
+  }
+  }
   if(PARTIE==='interface'){
   // 2. Cas limites
   const lim=await p.evaluate(()=>{const f=(g)=>{const e=etatDepart();g(e);const r=calculer(e);return {b:r.bloque,h:!!r.horsZone,n:r.trous.length,a:r.alertes.map(x=>x.texte)};};
@@ -195,6 +241,13 @@ if(!PARTIE){
   test('tous les fichiers',recus.length===14&&recus[0]==='Panneau_pos1_sur_7_cadre.nc'&&recus.includes('Panneau_pos7_sur_7.nc'),recus);
   await p.locator('#c-hexagones-taille').fill('32');await p.keyboard.press('Enter');await p.waitForTimeout(500);test('travail changé signalé',await p.getByText('Le travail a changé').isVisible()&&!await p.getByLabel('Position 1 faite').isChecked());
   await p.click('#annuler');await p.waitForTimeout(500);test('annuler rend les cases « fait »',await p.getByLabel('Position 1 faite').isChecked());
+  // Barres
+  await p.getByLabel('Augmenter Barres verticales').click();await p.getByLabel('Augmenter Barres horizontales').click();await p.waitForTimeout(500);
+  test('barres : gravure par défaut',await p.evaluate(()=>res.gravures.length>0&&res.mesures.dureeG>0));
+  await p.getByLabel('Barres réparties régulièrement').uncheck();test('positions à la main',await p.inputValue('#c-barres-v1')==='200'&&await p.inputValue('#c-barres-h1')==='1220'&&!await p.locator('#c-barres-v2').isVisible());
+  await p.fill('#c-barres-v1','150');await p.keyboard.press('Enter');await p.waitForTimeout(500);test('barre déplacée',await p.evaluate(()=>res.barres[0][0]===135));
+  for(const v of ['cachee','ecartee']){await p.getByLabel('Devant une barre').selectOption(v);await p.waitForTimeout(400);test('sans gravure '+v,await p.evaluate(()=>!res.gravures.length)&&!await p.getByLabel('Style de gravure').isVisible());}
+  await p.locator('#c-barres-nv').fill('0');await p.keyboard.press('Enter');await p.locator('#c-barres-nh').fill('0');await p.keyboard.press('Enter');await p.waitForTimeout(400);test('sans barre, options masquées',!await p.getByLabel('Devant une barre').isVisible());
   // Explications
   const muets=await p.evaluate(()=>[...Object.entries(CHAMPS).filter(([,c])=>!c[6]),...Object.entries(CHOIX).filter(([,c])=>!c[2]),...Object.entries(COCHES).filter(([,c])=>!c[1])].map(x=>x[0]));test('une explication par réglage',!muets.length,muets);
   await p.click('#aide');test('explications masquées',await p.locator('.aide:visible').count()===0);await p.click('#aide');test('explications affichées',await p.locator('.aide:visible').count()>10);
