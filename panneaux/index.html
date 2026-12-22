@@ -7801,7 +7801,7 @@ and disclaimer.
    ===================================================================== */
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
-const VERSION = 1;
+const VERSION = 2;
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7820,13 +7820,13 @@ const CLES_MATIERE = ['epaisseur','densite','puissance','vitesse','passes','kerf
 function etatDepart(){
   return {
     app:'atelier-panneaux', version:VERSION, nom:'Panneau',
-    panneau:{l:390,h:390,mh:20,mb:20,mg:20,md:20,liees:true,rayon:5,trous:true,diametre:4,retrait:10,garde:6},
+    panneau:{l:390,h:390,mh:20,mb:20,mg:20,md:20,liees:true,rayon:0,trous:true,diametre:4,retrait:10,garde:6},
     motif:{type:'hexagones',echelle:100,rotation:0,dx:0,dy:0,miroir:false,centrage:true,entiers:true,finesse:3},
     lames:{largeur:10,longueur:108,matiere:10,bouts:12,ronds:true,decale:false},
     hexagones:{taille:30,matiere:8,arrondi:0},
     vagues:{largeur:8,longueur:108,matiere:10,bouts:12,hauteur:24,onde:120,decale:false},
     decoupe:Object.assign({matiere:'Contreplaqué 3 mm'}, extraire(MATIERES_DEPART[1])),
-    machine:{zx:390,zy:390,origine:'coin',mode:'M4',smax:1000,vide:6000,bords:false,dxfKerf:false},
+    machine:{zx:390,zy:390,origine:'coin',mode:'M4',smax:1000,vide:6000,bords:true,dxfKerf:false},
     matieres:MATIERES_DEPART.map(m=>Object.assign({},m))
   };
 }
@@ -8153,9 +8153,9 @@ function gcode(e,r){
   }
   return l.concat(PIED).join('\n')+'\n';
 }
-/* Même contour que la découpe, laser éteint */
+/* Laser éteint : suit le trajet de découpe, ou le bord exact de la feuille si les bords sont déjà coupés */
 function gcodeVide(e,r){
-  const o=origine(e),pts=r.contourCoupe,l=entete(e,'contour a vide, laser eteint'),xy=q=>`X${nb(q[0]-o[0])} Y${nb(q[1]-o[1])}`;
+  const o=origine(e),pts=e.machine.bords?r.contour:r.contourCoupe,l=entete(e,'contour a vide, laser eteint'),xy=q=>`X${nb(q[0]-o[0])} Y${nb(q[1]-o[1])}`;
   l.push(`G0 ${xy(pts[0])} S0`);
   for(let i=1;i<=pts.length;i++)l.push(`G1 ${xy(pts[i%pts.length])}`+(i===1?` S0 F${e.machine.vide}`:''));
   return l.concat(PIED).join('\n')+'\n';
@@ -8220,7 +8220,10 @@ const passe=[],futur=[];
 let instantane='';
 function charger(){
   let b=null;try{b=JSON.parse(localStorage.getItem(CLE));}catch(_){}
-  etat=normaliser(b);instantane=JSON.stringify(etat);
+  etat=normaliser(b);
+  // Projet gardé par la version 1 : on applique les nouveaux réglages de départ, une seule fois
+  if(b&&b.version===1){etat.machine.bords=true;etat.panneau.rayon=0;}
+  instantane=JSON.stringify(etat);
 }
 function sauver(){
   try{localStorage.setItem(CLE,instantane);memoireOk=true;}catch(_){memoireOk=false;}
@@ -8336,7 +8339,7 @@ function construire(){
     tableau(...N('machine.zx','machine.zy'),ligneChoix('machine.origine'),ligneChoix('machine.mode'),...N('machine.smax','machine.vide'),ligneCoche('machine.bords')),
     note('Origine : amène la tête sur le point choisi, puis lance le fichier. Ce point devient le zéro provisoire (G92), annulé à la fin (G92.1). L’origine enregistrée dans la machine ne change pas.'),
     note('Après un arrêt en cours de route : réinitialise la machine et replace la tête avant de relancer.'),
-    note('Laisse au moins 1 mm entre ce point et les butées de la machine : le contour passe un peu à l’extérieur du panneau.'));
+    note('Bords déjà coupés : place la tête exactement sur le bord de la feuille. Si le contour est découpé, laisse au moins 1 mm avec les butées : le trajet passe d’un demi-trait à l’extérieur.'));
 
   const fichiers=section('Fichiers',false,
     el('div',{className:'boutons'},bouton('G-code découpe',()=>exporterGcode(false),true),bouton('Contour à vide',()=>exporterGcode(true)),bouton('DXF',exporterDxf)),

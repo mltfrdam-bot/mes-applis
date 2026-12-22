@@ -41,7 +41,7 @@ function ecartMini(ps){let m=1/0;const B=ps.map(boite);
     for(const [origine,kerf] of [['coin',0.2],['centre',0.5],['coin',0]])cas.push({type,entiers,rotation,dx,echelle,origine,kerf,passes:kerf===0.5?2:1,miroir:rotation>0});
   for(const c of cas){
     const n=JSON.stringify(c);
-    const r=await p.evaluate(c=>{const e=etatDepart();Object.assign(e.motif,{type:c.type,entiers:c.entiers,rotation:c.rotation,dx:c.dx,echelle:c.echelle,miroir:c.miroir});
+    const r=await p.evaluate(c=>{const e=etatDepart();e.machine.bords=false;e.panneau.rayon=5;Object.assign(e.motif,{type:c.type,entiers:c.entiers,rotation:c.rotation,dx:c.dx,echelle:c.echelle,miroir:c.miroir});
       e.machine.origine=c.origine;e.decoupe.kerf=c.kerf;e.decoupe.passes=c.passes;
       const t=performance.now(),r=calculer(e),ms=performance.now()-t,nc=gcode(e,r),v=gcodeVide(e,r);
       return {nc,v,dxf:dxf(e,r),ms,relu:relire(nc,e,r,false),reluV:relire(v,e,r,true),trous:r.trous.map(t=>({n:t.nominal,type:t.type,c:t.coupe.length})),al:r.alertes};},c);
@@ -78,6 +78,17 @@ function ecartMini(ps){let m=1/0;const B=ps.map(boite);
   test('390 au centre accepté',!lim.centre.h);test('mini panneau sans plantage',lim.mini.b);test('trous plus fins que le trait signalés',lim.kerf.a.some(t=>/plus fin/.test(t)));test('panneau rond',lim.rond.n>20&&!lim.rond.b);
   const norm=await p.evaluate(()=>{const e=normaliser({panneau:{l:'x',h:1e9},motif:{type:'pirate'},matieres:[{nom:'<b>',puissance:1}]});return [e.panneau.l,e.panneau.h,e.motif.type,e.matieres.length];});
   test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,6',norm);
+
+  // Réglages de départ : bords déjà coupés, coins droits
+  const dep=await p.evaluate(()=>{const e=etatDepart(),r=calculer(e);return {nc:gcode(e,r),v:gcodeVide(e,r),d:dxf(e,r),n:r.trous.length,c:r.contour.length,relu:[...relire(gcode(e,r),e,r,false),...relire(gcodeVide(e,r),e,r,true)]};});
+  const gd=lireNc(dep.nc),bv=boite(lireNc(dep.v).boucles[0]);
+  test('départ : trous seulement',gd.boucles.length===dep.n&&!/Contour/.test(dep.nc)&&!dep.relu.length&&gd.fin==='M5'&&gd.pire===0);
+  test('départ : coins droits, contour à vide sur le bord exact',dep.c===4&&bv.join()==='0,0,390,390',bv);
+  test('départ : DXF sans contour',!/8\r\nCONTOUR_EXT/.test(dep.d));
+  await p.evaluate(()=>{const e=etatDepart();e.version=1;e.machine.bords=false;e.panneau.rayon=5;e.nom='Ancien';localStorage.setItem(CLE,JSON.stringify(e));});
+  await p.reload();await p.waitForTimeout(200);
+  test('ancien projet mis à jour',await p.evaluate(()=>etat.nom==='Ancien'&&etat.machine.bords&&etat.panneau.rayon===0));
+  await p.evaluate(()=>{etat.nom='Panneau';valider();});await p.reload();await p.waitForTimeout(200);
 
   // 3. Interface : saisie, annuler, refaire, enregistrement
   const val=ch=>p.evaluate(c=>lire(etat,c),ch);
