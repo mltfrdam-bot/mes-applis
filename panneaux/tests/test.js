@@ -1,8 +1,8 @@
-/* Tests d'Atelier Panneaux, étapes 1, 2 et 3A. Lancer : node panneaux/tests/test.js [dossier des captures]
+/* Tests d'Atelier Panneaux, étapes 1 à 3. Lancer : node panneaux/tests/test.js [dossier des captures]
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
+const PARTIES=['images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -141,6 +141,69 @@ if(!PARTIE){
     test('avance arrondie '+n,r.pos.every((q,i)=>!i||Math.abs((q.regle-r.pos[i-1].regle)/+c.arrondi-Math.round((q.regle-r.pos[i-1].regle)/+c.arrondi))<1e-6));
     test('rapide '+n,r.ms<1500,r.ms);
   }
+  }
+  if(PARTIE==='images'){
+  // Dessin d'essai aux dimensions connues : 700 x 700 points. Noir = bois.
+  const formes=`<rect width="700" height="700" fill="#000"/><circle cx="175" cy="175" r="120" fill="#fff"/><circle cx="175" cy="175" r="50" fill="#000"/><rect x="400" y="60" width="240" height="240" fill="#fff"/><rect x="60" y="400" width="250" height="240" fill="#fff"/><rect x="60" y="518" width="250" height="4" fill="#000"/><rect x="400" y="400" width="240" height="240" fill="#fff"/><rect x="460" y="460" width="30" height="120" fill="#000"/><rect x="550" y="460" width="30" height="120" fill="#000"/>`;
+  const svgT=`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 700 700">${formes}</svg>`,rep=fs.mkdtempSync(path.join(require('os').tmpdir(),'panneaux-'));
+  fs.writeFileSync(rep+'/essai.svg',svgT);fs.writeFileSync(rep+'/faux.png','pas une image');
+  const png=await p.evaluate(async t=>{const i=new Image();i.src='data:image/svg+xml,'+encodeURIComponent(t);await i.decode();const c=document.createElement('canvas');c.width=c.height=700;c.getContext('2d').drawImage(i,0,0,700,700);return c.toDataURL('image/png').split(',')[1];},svgT);
+  fs.writeFileSync(rep+'/essai.png',Buffer.from(png,'base64'));
+  const vrai=(Math.PI*(120*120-50*50)+240*240+250*236+240*240-2*30*120)/(700*700)*350*350;
+  /* Compte les morceaux de bois en coloriant un dessin en points : méthode indépendante de Clipper */
+  const morceauxBois=(g)=>p.evaluate(g=>{
+    const e=normaliser(etat),k=2;Object.assign(e.ponts,g.ponts||{});Object.assign(e.barres,g.barres||{});Object.assign(e.panneau,g.panneau||{});Object.assign(e.image,g.image||{});Object.assign(e.motif,g.motif||{});e.panneau.trous=false;
+    const t0=performance.now(),r=calculer(e),ms=performance.now()-t0,w=e.panneau.l*k,h=e.panneau.h*k,c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.fillStyle='#fff';x.fillRect(0,0,w,h);x.scale(k,k);x.fillStyle='#000';
+    for(const t of r.trous){x.beginPath();for(const q of [t.nominal,...(t.iles||[])]){q.forEach((z,i)=>i?x.lineTo(z[0],z[1]):x.moveTo(z[0],z[1]));x.closePath();}x.fill('evenodd');}
+    const d=x.getImageData(0,0,w,h).data,vu=new Uint8Array(w*h),tailles=[];
+    for(let s=0;s<w*h;s++){if(vu[s]||d[4*s]<200)continue;let n=0;const pile=[s];vu[s]=1;while(pile.length){const o=pile.pop();n++;const X=o%w;for(const v of [X?o-1:-1,X<w-1?o+1:-1,o-w,o+w])if(v>=0&&v<w*h&&!vu[v]&&d[4*v]>=200){vu[v]=1;pile.push(v);}}if(n>40)tailles.push(n/k/k);}
+    return {tailles,ms,tombent:r.tombent.length,ponts:r.ponts.length,aire:r.trous.reduce((s,t)=>s+t.aire,0),grav:r.gravures.length,hz:r.horsZone,al:r.alertes.map(a=>a.niveau+a.texte),
+      defauts:r.positions.flatMap((q,i)=>fichierPosition(e,r,i,'coupe').defauts),nc:r.positions.map((q,i)=>fichierPosition(e,r,i,'coupe').texte),n:r.trous.length,chemins:r.trous.reduce((s,t)=>s+t.coupe.length,0),pos:r.positions.length,mince:chercherMinces(e,r).map(g=>g[0])};},g);
+  await p.setInputFiles('#fichierImage',rep+'/faux.png');await p.waitForTimeout(300);test('fausse image refusée',await p.getByRole('heading',{name:'Import impossible'}).isVisible());await p.getByRole('button',{name:'✓ Valider'}).click();
+  for(const ext of ['png','svg']){
+    await p.setInputFiles('#fichierImage',rep+'/essai.'+ext);await p.getByRole('heading',{name:'Régler l’image'}).waitFor();if(CAP&&ext==='png')await p.screenshot({path:CAP+'/import.png'});
+    await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(600);
+    const s=await morceauxBois({ponts:{auto:false}});
+    test('surface exacte '+ext,Math.abs(s.aire/vrai-1)<0.01,[s.aire,vrai]);
+    test('3 morceaux tombent sans pont '+ext,s.tombent===3&&s.tailles.length===4&&s.al.some(t=>/^rouge3 morceau/.test(t)),[s.tombent,s.tailles]);
+    const b=await morceauxBois({});test('ponts : tout se tient '+ext,b.tombent===0&&b.tailles.length===1&&b.ponts===6,[b.tombent,b.tailles,b.ponts]);
+    test('G-code image '+ext,!b.defauts.length&&b.nc.length===1&&lireNc(b.nc[0]).boucles.length===b.chemins,b.defauts);
+    // Trait noir de 4 points = 2 mm : trop fin. Le reste ne l'est pas.
+    test('trait fin repéré '+ext,b.mince.length===1&&boite(b.mince[0])[2]-boite(b.mince[0])[0]>115,b.mince.map(boite));
+  }
+  // Un morceau libre est coupé avant le vide qui l'entoure
+  const lib=await morceauxBois({ponts:{auto:false}}),bl=lireNc(lib.nc[0]).boucles.map(boite);let ordreOk=0;
+  bl.forEach((a,i)=>bl.forEach((b,j)=>{if(a[0]>b[0]&&a[1]>b[1]&&a[2]<b[2]&&a[3]<b[3]&&i<j)ordreOk++;}));test('morceaux libres coupés en premier',ordreOk===3,ordreOk);
+  const un=await morceauxBois({ponts:{nombre:1}});test('un pont par morceau',un.ponts===3&&un.tailles.length===1,un.ponts);
+  const ep=await morceauxBois({image:{epaissir:3}});test('épaissir enlève le trait fin',ep.mince.length===0&&ep.aire<lib.aire,ep.mince.length);
+  const gp=await morceauxBois({ponts:{graver:true}});test('ponts gravés',gp.grav>=6&&!gp.defauts.length&&/S150 F6000/.test(gp.nc[0]),gp.grav);
+  for(const passage of ['gravure','cachee','ecartee'])for(const cadrage of ['contenir','couvrir','etirer']){
+    const v=await morceauxBois({barres:{nv:1,nh:1,passage},image:{cadrage},panneau:{h:380}});test(`barres et image ${passage} ${cadrage}`,!v.hz&&!v.defauts.length&&v.tailles.length===1&&v.tombent===0,[v.hz,v.defauts,v.tailles]);}
+  for(const [nom,g] of [['étirée',{image:{cadrage:'etirer'}}],['répétée',{image:{nx:1,ny:6,ecart:5}}],['tournée',{image:{cadrage:'couvrir'},motif:{rotation:20}}],['barres',{image:{cadrage:'etirer'},barres:{nv:1,nh:3,passage:'ecartee'}}]]){
+    const v=await morceauxBois({...g,panneau:{l:400,h:2440}});test('grande bande '+nom,!v.hz&&!v.defauts.length&&v.tailles.length===1&&v.tombent===0&&v.pos>=7&&v.ms<3000,[v.hz,v.defauts,v.tailles.length,v.pos,v.ms]);}
+  // Motifs dessinés par l'appli : aucune fausse alerte de finesse
+  for(const type of ['hexagones','lames','vagues'])test('pas de fausse alerte '+type,(await morceauxBois({motif:{type}})).mince.length===0);
+  // Ponts au doigt : ajout, suivi du dessin, retrait, annulation
+  const ec=q=>p.evaluate(q=>{const b=toile.getBoundingClientRect();return [b.left+vue.x+vue.k*q[0],b.top+vue.y-vue.k*q[1]];},q),toucher=async q=>{const z=await ec(q);await p.mouse.click(z[0],z[1]);await p.waitForTimeout(500);};
+  await p.click('#modePonts');const n0=await p.evaluate(()=>res.ponts.length);
+  await toucher([290,280]);test('pont ajouté au doigt',await p.evaluate(()=>res.ponts.length)===n0+1&&await p.evaluate(()=>etat.ponts.plus.length)===1);
+  const av=await p.evaluate(()=>res.ponts.find(q=>!q.auto).s);await p.evaluate(()=>{etat.motif.echelle=80;valider();});await p.waitForTimeout(500);
+  const apr=await p.evaluate(()=>res.ponts.find(q=>!q.auto).s);test('le pont suit le dessin',Math.abs(apr[0][0]-(195+(av[0][0]-195)*0.8))<0.05&&Math.abs(apr[0][1]-(195+(av[0][1]-195)*0.8))<0.05,[av,apr]);
+  await p.click('#annuler');await p.waitForTimeout(400);
+  await toucher([(av[0][0]+av[1][0])/2,(av[0][1]+av[1][1])/2]);test('pont enlevé au doigt',await p.evaluate(()=>etat.ponts.plus.length)===0);
+  const au=await p.evaluate(()=>{const s=res.ponts.find(q=>q.auto).s;return [(s[0][0]+s[1][0])/2,(s[0][1]+s[1][1])/2];});await toucher(au);
+  test('pont automatique enlevé',await p.evaluate(()=>res.ponts.length)===n0-1&&await p.evaluate(()=>etat.ponts.moins.length)===1);
+  await p.click('#annuler');await p.waitForTimeout(400);test('annuler un pont',await p.evaluate(()=>res.ponts.length)===n0);
+  if(CAP)await p.screenshot({path:CAP+'/ponts.png'});
+  await p.reload();await p.waitForTimeout(400);test('image gardée après fermeture',await p.evaluate(()=>etat.motif.type==='image'&&etat.image.c.length>5&&res.trous.length>5));
+  await p.evaluate(()=>{etat.panneau.l=300;valider();});await p.getByRole('button',{name:'Adapter le panneau à l’image'}).click();await p.waitForTimeout(400);test('panneau adapté',await p.evaluate(()=>etat.panneau.h)===300);
+  // Recadrage et inversion
+  await p.setInputFiles('#fichierImage',rep+'/essai.png');const cv=p.locator('dialog canvas').first();await cv.waitFor();await p.waitForTimeout(300);const bx=await cv.boundingBox(),q=Math.min(bx.width,bx.height),ox=bx.x+(bx.width-q)/2,oy=bx.y+(bx.height-q)/2;
+  await p.mouse.move(ox+q*.52,oy+q*.02);await p.mouse.down();await p.mouse.move(ox+q*.97,oy+q*.47,{steps:3});await p.mouse.up();await p.waitForTimeout(500);await p.getByLabel('Inverser').check();await p.waitForTimeout(400);
+  await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(600);
+  const rc=await p.evaluate(()=>[etat.image.c.length,Math.abs(aireMm(etat.image.c.reduce((m,c)=>c.length>m.length?c:m,[]).reduce((r,v,i,a)=>i%2?r:[...r,[v,a[i+1]]],[])))/etat.image.l/etat.image.h]);
+  test('recadrage et inversion',rc[0]===2,rc);
+  fs.rmSync(rep,{recursive:true});
   }
   if(PARTIE.startsWith('barres')){
   const long=PARTIE==='barres-long',C=[];
