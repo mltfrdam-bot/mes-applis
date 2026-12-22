@@ -1,8 +1,8 @@
-/* Tests d'Atelier Panneaux, étape 1. Lancer : node panneaux/tests/test.js [dossier des captures]
+/* Tests d'Atelier Panneaux, étapes 1 et 2. Lancer : node panneaux/tests/test.js [dossier des captures]
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['lames','hexagones','vagues','interface','ecrans'];
+const PARTIES=['reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -52,7 +52,7 @@ if(!PARTIE){
     const r=await p.evaluate(c=>{const e=etatDepart();e.machine.bords=false;e.panneau.rayon=5;Object.assign(e.motif,{type:c.type,entiers:c.entiers,rotation:c.rotation,dx:c.dx,echelle:c.echelle,miroir:c.miroir});
       e.machine.origine=c.origine;e.decoupe.kerf=c.kerf;e.decoupe.passes=c.passes;
       const t=performance.now(),r=calculer(e),ms=performance.now()-t,nc=gcode(e,r),v=gcodeVide(e,r);
-      return {nc,v,dxf:dxf(e,r),ms,relu:relire(nc,e,r,false),reluV:relire(v,e,r,true),trous:r.trous.map(t=>({n:t.nominal,type:t.type,c:t.coupe.length})),al:r.alertes};},c);
+      return {nc,v,dxf:dxf(e,r),ms,relu:fichierPosition(e,r,0,'coupe').defauts,reluV:fichierPosition(e,r,0,'vide').defauts,trous:r.trous.map(t=>({n:t.nominal,type:t.type,c:t.coupe.length})),al:r.alertes};},c);
     const g=lireNc(r.nc),o=c.origine==='centre'?195:0,tr=r.trous;
     test('relecture '+n,!r.relu.length&&!r.reluV.length,r.relu+r.reluV);
     test('trous présents '+n,tr.length>8,tr.length);
@@ -77,19 +77,84 @@ if(!PARTIE){
     test('DXF '+n,(r.dxf.match(/^POLYLINE/gm)||[]).length===tr.filter(t=>t.type==='motif').length+1&&(r.dxf.match(/^CIRCLE/gm)||[]).length===4);
     test('rapide '+n,r.ms<1500,r.ms);
   }
+  if(PARTIE.startsWith('reprises')){
+  // Bandes en plusieurs positions : on remet les fichiers bout à bout, avec les seules cotes données à l'utilisateur
+  const R=[];
+  for(const type of ['lames','hexagones','vagues'])for(const sens of ['pousser','tirer'])for(const [origine,rotation,entiers,arrondi] of [['coin',0,true,'10'],['centre',30,true,'5'],['coin',0,false,'1']])R.push({type,sens,origine,rotation,entiers,arrondi});
+  R.push({type:'lames',sens:'pousser',origine:'coin',rotation:0,entiers:true,arrondi:'10',longueur:900},{type:'lames',sens:'tirer',origine:'centre',rotation:12,entiers:false,arrondi:'10',longueur:2000});
+  R.push({type:'hexagones',sens:'pousser',origine:'coin',rotation:0,entiers:true,arrondi:'10',contour:true},{type:'vagues',sens:'tirer',origine:'centre',rotation:0,entiers:true,arrondi:'5',contour:true});
+  R.push({type:'hexagones',sens:'pousser',origine:'coin',rotation:0,entiers:true,arrondi:'10',viseur:true},{type:'hexagones',sens:'pousser',origine:'coin',rotation:0,entiers:true,arrondi:'10',serre:true});
+  for(const c of R.filter(c=>PARTIE.endsWith(c.sens))){
+    const n=JSON.stringify(c),r=await p.evaluate(c=>{
+      const e=etatDepart();e.panneau.l=400;e.panneau.h=2440;Object.assign(e.motif,{type:c.type,rotation:c.rotation,entiers:c.entiers});Object.assign(e.reprises,{sens:c.sens,arrondi:c.arrondi});e.machine.origine=c.origine;
+      if(c.longueur){e.lames.longueur=c.longueur;e.panneau.trous=false;}if(c.contour){e.panneau.l=390;e.panneau.h=1170;e.panneau.rayon=8;e.machine.bords=false;}if(c.viseur){e.machine.viseur='croix';e.machine.vx=12;e.machine.vy=-7;}if(c.serre)e.hexagones.matiere=5;
+      const t=performance.now(),r=calculer(e),ms=performance.now()-t,P=r.positions;
+      return {ms,H:e.panneau.h,hz:r.horsZone,al:r.alertes.map(a=>a.texte),mini:e.reprises.mini,trous:r.trous.map(t=>({n:t.nominal,c:t.coupe,g:!!t.grand})),contour:r.contourCoupe,
+        pos:P.map((q,i)=>({f:fichierPosition(e,r,i,'coupe'),v:fichierPosition(e,r,i,'vide'),k:i&&P[i-1].croix.length?fichierPosition(e,r,i,'controle'):null,regle:coteRegle(e,q),gauche:coteGauche(q),nb:q.trous}))};},c);
+    test('possible '+n,!r.hz,r.hz);const N=r.pos.length;
+    test('nombre de positions '+n,c.contour?N<=4:N===7||(c.rotation&&N<=8)||(c.longueur&&N<=8),N);
+    test('relecture '+n,r.pos.every(q=>!q.f.defauts.length&&!q.v.defauts.length&&(!q.k||!q.k.defauts.length)),r.pos.map(q=>q.f.defauts+q.v.defauts+(q.k?q.k.defauts:'')).join());
+    const demi=c.origine==='centre'?195:0,v=c.viseur?[12,-7]:[0,0],trous=[],ouverts=[],croix=[];let dehors=0;
+    r.pos.forEach((q,i)=>{
+      const g=lireNc(q.f.texte),vers=z=>[z[0]+q.gauche,(c.sens==='pousser'?r.H-q.regle:q.regle)+z[1]];croix[i]=[];
+      if(g.pire||g.fin!=='M5'||g.z)dehors++;
+      for(const b of g.boucles){
+        const w=boite(b),tol=c.contour?0.251:0.001;if(w[0]<-demi-tol||w[1]<-demi-tol||w[2]>390-demi+tol||w[3]>390-demi+tol)dehors++;
+        const m=b.map(vers);m.pos=i;
+        if(b.S===100){croix[i].push(m);if(b.length!==2)dehors++;}
+        else if(b[0].join()===b[b.length-1].join()){m.pop();trous.push(m);}else ouverts.push(m);
+      }
+    });
+    test('zone, S0, M5 '+n,dehors===0,dehors);
+    // Chaque trou entier retrouvé une seule fois
+    const cent=q=>{const b=boite(q);return [(b[0]+b[2])/2,(b[1]+b[3])/2];},libres=trous.slice(),pos=new Map();let manque=0;
+    for(const t of r.trous)for(const k of t.g?[]:t.c){const a=cent(k),i=libres.findIndex(b=>{const z=cent(b);return Math.hypot(z[0]-a[0],z[1]-a[1])<0.01&&Math.abs(aire(b)-aire(k))<0.05;});if(i<0){manque++;continue;}pos.set(t,libres[i].pos);libres.splice(i,1);}
+    test('chaque trou une seule fois '+n,manque===0&&libres.length===0,[manque,libres.length]);
+    // Grands tracés et contour : les morceaux remis bout à bout recouvrent tout, sans rien ajouter
+    const longs=[...r.trous.filter(t=>t.g).flatMap(t=>t.c),...(c.contour?[r.contour]:[])];
+    test('tracés coupés seulement si besoin '+n,(ouverts.length>0)===(longs.length>0));
+    if(longs.length){
+      const segs=ouverts.flatMap(o=>o.slice(1).map((b,i)=>[o[i],b])),fer=longs.flatMap(o=>o.map((a,i)=>[a,o[(i+1)%o.length]]));let trou=0,plus=0;
+      for(const [a,b] of fer){const L=Math.hypot(b[0]-a[0],b[1]-a[1]),m=Math.ceil(L/2);for(let i=0;i<=m;i++){const q=[a[0]+(b[0]-a[0])*i/m,a[1]+(b[1]-a[1])*i/m];if(!segs.some(s=>segd(q,s[0],s[1])<0.01))trou++;}}
+      for(const s of segs)for(const q of s)if(!fer.some(z=>segd(q,z[0],z[1])<0.01))plus++;
+      test('tracés longs complets '+n,!trou&&!plus,[trou,plus]);
+      // Dépassement : à chaque jonction, deux positions couvrent bien 6 mm
+      const tot=ouverts.reduce((s,o)=>s+o.slice(1).reduce((x,b,i)=>x+Math.hypot(b[0]-o[i][0],b[1]-o[i][1]),0),0),nom=fer.reduce((x,[a,b])=>x+Math.hypot(b[0]-a[0],b[1]-a[1]),0);
+      test('dépassement présent '+n,tot-nom>=5.9*2,tot-nom);
+    }
+    // 2 mm d'erreur dans la pire direction entre deux positions
+    const T=r.trous.map(t=>({n:t.n,p:t.g?-1:pos.get(t)})),B=T.map(t=>boite(t.n));let pire=1/0;
+    for(let i=0;i<T.length;i++)for(let j=0;j<T.length;j++){if(i===j||(T[i].p===T[j].p&&T[i].p>=0))continue;const a=B[i],b=B[j];if(Math.max(a[0]-b[2],b[0]-a[2],a[1]-b[3],b[1]-a[3])>=Math.min(pire,12))continue;
+      for(const q of T[i].n)for(let k=0;k<T[j].n.length;k++)pire=Math.min(pire,segd(q,T[j].n[k],T[j].n[(k+1)%T[j].n.length]));}
+    const alerte=r.al.some(t=>/erreur de calage/.test(t));
+    test('2 mm d’erreur : solide ou alerte '+n,(pire-2>=r.mini-0.02)!==alerte,[pire,alerte]);if(c.serre)test('alerte attendue '+n,alerte);
+    // Croix : même point sur le bois dans le fichier de contrôle, et jamais dans un vide
+    let faux=0,nbc=0;
+    r.pos.forEach((q,i)=>{if(!q.k)return;const vers=z=>[z[0]+q.gauche,(c.sens==='pousser'?r.H-q.regle:q.regle)+z[1]],l=q.k.texte;
+      const vus=c.viseur?[...l.matchAll(/G0 X(\S+) Y(\S+) S0\nG4 P5/g)].map(m=>vers([+m[1]+v[0],+m[2]+v[1]])):lireNc(l).boucles.map(cent).filter((_,j)=>j%2===0).map(vers);
+      const graves=croix[i-1].map(cent).filter((z,j,a)=>a.findIndex(y=>Math.hypot(y[0]-z[0],y[1]-z[1])<0.02)===j);
+      if(vus.length!==2||graves.length!==2)faux++;
+      for(const z of vus){nbc++;if(!graves.some(y=>Math.hypot(y[0]-z[0],y[1]-z[1])<0.02))faux++;}
+      for(const z of graves)for(const t of r.trous){const b=boite(t.n);if(z[0]<b[0]-5||z[0]>b[2]+5||z[1]<b[1]-5||z[1]>b[3]+5)continue;for(let k=0;k<t.n.length;k++)if(segd(z,t.n[k],t.n[(k+1)%t.n.length])<3)faux++;}});
+    test('croix '+n,faux===0&&(nbc>0||r.al.some(t=>/croix/.test(t))),[faux,nbc,r.al]);
+    if(c.viseur)test('décalage du viseur '+n,/G92 X-12 Y7/.test(r.pos[0].f.texte)&&/G0 X-12 Y7 S0\nG92.1\nM5/.test(r.pos[0].f.texte));
+    test('avance arrondie '+n,r.pos.every((q,i)=>!i||Math.abs((q.regle-r.pos[i-1].regle)/+c.arrondi-Math.round((q.regle-r.pos[i-1].regle)/+c.arrondi))<1e-6));
+    test('rapide '+n,r.ms<1500,r.ms);
+  }
+  }
   if(PARTIE==='interface'){
   // 2. Cas limites
   const lim=await p.evaluate(()=>{const f=(g)=>{const e=etatDepart();g(e);const r=calculer(e);return {b:r.bloque,h:!!r.horsZone,n:r.trous.length,a:r.alertes.map(x=>x.texte)};};
-    return {grand:f(e=>{e.panneau.h=2440;e.panneau.l=400;}),fin:f(e=>{e.hexagones.taille=2;e.hexagones.matiere=.5;e.motif.echelle=10;}),bord:f(e=>{e.panneau.retrait=2;}),
+    return {large:f(e=>{e.panneau.h=400;e.panneau.l=2440;}),fin:f(e=>{e.hexagones.taille=2;e.hexagones.matiere=.5;e.motif.echelle=10;}),bord:f(e=>{e.panneau.retrait=2;}),
       marges:f(e=>{e.panneau.mh=e.panneau.mb=200;}),centre:f(e=>{e.machine.origine='centre';e.decoupe.kerf=.5;}),mini:f(e=>{e.panneau.l=e.panneau.h=20;}),
       kerf:f(e=>{e.hexagones.taille=2;e.motif.echelle=20;e.hexagones.matiere=30;e.decoupe.kerf=.5;}),rond:f(e=>{e.panneau.rayon=500;e.motif.entiers=false;e.panneau.trous=false;})};});
-  test('grand panneau : pas de G-code',lim.grand.h);test('motif trop fin refusé',lim.fin.b);test('fixation au bord refusée',lim.bord.b);test('marges trop grandes',!lim.marges.b&&lim.marges.n===4);
+  test('panneau couché refusé',lim.large.h&&lim.large.a.some(t=>/Hauteur/.test(t)));test('motif trop fin refusé',lim.fin.b);test('fixation au bord refusée',lim.bord.b);test('marges trop grandes',!lim.marges.b&&lim.marges.n===4);
   test('390 au centre accepté',!lim.centre.h);test('mini panneau sans plantage',lim.mini.b);test('trous plus fins que le trait signalés',lim.kerf.a.some(t=>/plus fin/.test(t)));test('panneau rond',lim.rond.n>20&&!lim.rond.b);
   const norm=await p.evaluate(()=>{const e=normaliser({panneau:{l:'x',h:1e9},motif:{type:'pirate'},matieres:[{nom:'<b>',puissance:1}]});return [e.panneau.l,e.panneau.h,e.motif.type,e.matieres.length];});
   test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,6',norm);
 
   // Réglages de départ : bords déjà coupés, coins droits
-  const dep=await p.evaluate(()=>{const e=etatDepart(),r=calculer(e);return {nc:gcode(e,r),v:gcodeVide(e,r),d:dxf(e,r),n:r.trous.length,c:r.contour.length,relu:[...relire(gcode(e,r),e,r,false),...relire(gcodeVide(e,r),e,r,true)]};});
+  const dep=await p.evaluate(()=>{const e=etatDepart(),r=calculer(e);return {nc:gcode(e,r),v:gcodeVide(e,r),d:dxf(e,r),n:r.trous.length,c:r.contour.length,relu:[...fichierPosition(e,r,0,'coupe').defauts,...fichierPosition(e,r,0,'vide').defauts]};});
   const gd=lireNc(dep.nc),bv=boite(lireNc(dep.v).boucles[0]);
   test('départ : trous seulement',gd.boucles.length===dep.n&&!/Contour/.test(dep.nc)&&!dep.relu.length&&gd.fin==='M5'&&gd.pire===0);
   test('départ : coins droits, contour à vide sur le bord exact',dep.c===4&&bv.join()==='0,0,390,390',bv);
@@ -121,7 +186,29 @@ if(!PARTIE){
   await p.setInputFiles('#fichier',chemin);await p.getByRole('button',{name:'✓ Valider'}).click();test('ouvrir JSON',await val('panneau.mh')===21);
   await p.getByRole('button',{name:'Nouvelle matière'}).click();await p.getByLabel('Nom de la matière').fill('Peuplier');await p.keyboard.press('Enter');test('nouvelle matière',await val('decoupe.matiere')==='Peuplier');
   await p.getByLabel('Augmenter Puissance',{exact:true}).click();await p.getByRole('button',{name:'Enregistrer dans cette matière'}).click();test('matière enregistrée',await p.evaluate(()=>etat.matieres.find(m=>m.nom==='Peuplier').puissance)===95);
-  await p.getByLabel('Format').selectOption('400 x 2440');await p.getByRole('button',{name:'G-code découpe'}).click();test('export refusé',await p.getByRole('heading',{name:'Export refusé'}).isVisible());await p.getByRole('button',{name:'✓ Valider'}).click();
+  await p.getByLabel('Format').selectOption('400 x 2440');await p.waitForTimeout(400);await p.getByText('Reprises',{exact:true}).last().click();
+  test('tableau de marche : 7 positions',await p.locator('#marche .fichiers').count()===7);
+  await p.getByLabel('Position 1 faite').check();await p.waitForTimeout(400);test('case « fait »',await p.getByLabel('Position 1 faite').isChecked());
+  const c2=p.locator('#marche .fichiers').nth(1);await c2.getByText('Contrôle').click();if(CAP)await p.screenshot({path:CAP+'/controle.png'});
+  const [fc]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);test('nom contrôle',fc.suggestedFilename()==='Panneau_pos2_sur_7_controle.nc',fc.suggestedFilename());
+  const recus=[];p.on('download',d=>recus.push(d.suggestedFilename()));await p.getByRole('button',{name:'Tous les fichiers des positions'}).click();await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(8000);
+  test('tous les fichiers',recus.length===14&&recus[0]==='Panneau_pos1_sur_7_cadre.nc'&&recus.includes('Panneau_pos7_sur_7.nc'),recus);
+  await p.locator('#c-hexagones-taille').fill('32');await p.keyboard.press('Enter');await p.waitForTimeout(500);test('travail changé signalé',await p.getByText('Le travail a changé').isVisible()&&!await p.getByLabel('Position 1 faite').isChecked());
+  await p.click('#annuler');await p.waitForTimeout(500);test('annuler rend les cases « fait »',await p.getByLabel('Position 1 faite').isChecked());
+  // Explications
+  const muets=await p.evaluate(()=>[...Object.entries(CHAMPS).filter(([,c])=>!c[6]),...Object.entries(CHOIX).filter(([,c])=>!c[2]),...Object.entries(COCHES).filter(([,c])=>!c[1])].map(x=>x[0]));test('une explication par réglage',!muets.length,muets);
+  await p.click('#aide');test('explications masquées',await p.locator('.aide:visible').count()===0);await p.click('#aide');test('explications affichées',await p.locator('.aide:visible').count()>10);
+  // Grille, SVG, rapport
+  await p.getByText('Grille de test',{exact:true}).click();await p.getByRole('button',{name:'G-code de la grille'}).click();const [fg]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);
+  const gg=lireNc(fs.readFileSync(await fg.path(),'utf8')),car=gg.boucles.filter(b=>b.length===5);
+  test('grille : 25 carrés, bonnes puissances',car.length===25&&gg.pire===0&&gg.fin==='M5'&&[500,630,750,880,1000].every(s=>car.filter(b=>b.S===s).length===5),car.map(b=>b.S).join());
+  await p.getByRole('button',{name:'SVG',exact:true}).click();const [fs2]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);if(CAP)await fs2.saveAs(CAP+'/essai.svg');
+  const sv=await p.evaluate(t=>{const d=new DOMParser().parseFromString(t,'image/svg+xml'),n=i=>d.getElementById(i).children.length;return [d.querySelector('parsererror')?1:0,d.documentElement.getAttribute('height'),n('CONTOUR_EXT'),n('DECOUPES_INT'),n('PERCAGES'),n('GRAVURE_REPERES'),res.trous.length];},fs.readFileSync(await fs2.path(),'utf8'));
+  test('SVG',sv[0]===0&&sv[1]==='2440mm'&&sv[2]===0&&sv[3]===sv[6]-4&&sv[4]===4&&sv[5]===24,sv);
+  await p.getByRole('button',{name:'DXF',exact:true}).click();const [fd]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);if(CAP)await fd.saveAs(CAP+'/essai2440.dxf');
+  test('rapport',await p.evaluate(()=>{const t=rapport();return /POSITIONS/.test(t)&&/panneau.h = 2440/.test(t)&&/7 : t=/.test(t);}));
+  await p.locator('#c-panneau-l').fill('2440');await p.keyboard.press('Enter');await p.locator('#c-panneau-h').fill('400');await p.keyboard.press('Enter');await p.waitForTimeout(400);
+  await p.getByRole('button',{name:'G-code découpe'}).click();test('export refusé',await p.getByRole('heading',{name:'Export refusé'}).isVisible());await p.getByRole('button',{name:'✓ Valider'}).click();
   await p.getByLabel('Format').selectOption('390 x 390');
   }
   // 5. Tailles d'écran et gestes
@@ -136,9 +223,13 @@ if(!PARTIE){
     const k1=await q.evaluate(()=>[vue.k,vue.x]);test('déplacer au doigt '+nom,k1[0]===k0[0]&&Math.abs(k1[1]-k0[1]-40)<17,k1[1]-k0[1]);
     await t('touchStart',[[cx-30,cy],[cx+30,cy]]);await t('touchMove',[[cx-45,cy],[cx+45,cy]]);await t('touchMove',[[cx-60,cy],[cx+60,cy]]);await t('touchEnd',[]);
     const k2=await q.evaluate(()=>vue.k);test('zoomer à deux doigts '+nom,k2/k1[0]>1.8&&k2/k1[0]<2.2,k2/k1[0]);
+    await q.waitForTimeout(400);   // Chrome ignore un appui collé à la fin d'un zoom
     await q.tap('#recentrer');test('recentrer '+nom,await q.waitForFunction(k=>Math.abs(vue.k-k)<1e-6,k0[0],{timeout:5000}).then(()=>true,()=>false));
     for(const m of ['hexagones','lames','vagues']){await q.getByLabel('Motif',{exact:true}).selectOption(m);await q.waitForTimeout(250);if(CAP)await q.screenshot({path:`${CAP}/${nom}_${m}.png`});}
     await q.tap('[data-vue=usinage]');await q.waitForTimeout(250);if(CAP)await q.screenshot({path:`${CAP}/${nom}_usinage.png`});
+    await q.getByLabel('Format').selectOption('400 x 2440');await q.tap('[data-vue=reprises]');await q.waitForTimeout(500);if(CAP)await q.screenshot({path:`${CAP}/${nom}_rep0.png`});
+    await q.getByText('Reprises',{exact:true}).last().tap();await q.locator('#marche').scrollIntoViewIfNeeded();await q.evaluate(()=>{$('curseur').value=3;$('curseur').oninput({target:$('curseur')});document.querySelector('#marche').scrollIntoView();});await q.waitForTimeout(300);if(CAP)await q.screenshot({path:`${CAP}/${nom}_rep3.png`});
+    test('tableau sans débordement '+nom,await q.evaluate(()=>$('regl').scrollWidth<=$('regl').clientWidth&&$('marche').scrollWidth<=$('marche').clientWidth));
     const petits=await q.evaluate(()=>[...document.querySelectorAll('button,summary,select')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<43).map(b=>b.textContent));test('gros boutons '+nom,!petits.length,petits);
   }
   test('aucune erreur ni appel internet',!erreurs.length,erreurs.join(' | '));
