@@ -39,7 +39,7 @@ jobs:
           tag_name: pod2-essai-${{ github.run_number }}
           target_commitish: ${{ github.sha }}
           name: "Essai Pod 2 — n° ${{ github.run_number }}"
-          body: "APK d'essai : **EssaiPod2.apk** écoute seulement le COROS Pod 2 en Bluetooth. Ne touche pas au Journal."
+          body: "APK d'essai : **EssaiPod2.apk** réveille et écoute le COROS Pod 2 en Bluetooth. Ne touche pas au Journal."
           prerelease: true
           files: EssaiPod2.apk
           make_latest: false

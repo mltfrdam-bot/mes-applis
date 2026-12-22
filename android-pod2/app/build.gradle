@@ -1,7 +1,7 @@
 plugins { id "com.android.application" }
 
 // 👟 Essai Pod 2 (22/12/2026) : petite appli à part qui ÉCOUTE le COROS Pod 2 en Bluetooth.
-// Aucune commande envoyée au Pod (seulement lecture et abonnement). Ne touche pas au Journal d'activité.
+// Seuls ordres envoyés au Pod : ceux relevés d'une vraie montre COROS (voir Mesures.REVEIL). Ne touche pas au Journal d'activité.
 def numVersion = (project.findProperty("numVersion") ?: "1") as int
 
 android {

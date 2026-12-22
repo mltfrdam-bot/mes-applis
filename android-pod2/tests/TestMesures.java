@@ -19,6 +19,23 @@ public class TestMesures {
         String r = z.rapport();
         ok(r.contains("480 messages, 4,0 par s") && r.contains("1:0-255~") && !r.contains("3:200"), "octets qui changent");
         ok(r.length() < 3000, "rapport court : " + r.length());
-        System.out.println(r);
+        for (String o : Mesures.REVEIL) ok(Mesures.controle(Mesures.octets(o)), "somme de contrôle " + o.substring(0, 4));
+        ok(Mesures.hex(Mesures.entretien(0xC7)).equalsIgnoreCase(Mesures.REVEIL[7]), "entretien C7 = ordre relevé");
+        ok(Mesures.hex(Mesures.entretien(0x6B)).startsWith("B20EAE44AF02"), "entretien 6B = préfixe relevé");
+        long[] v = Mesures.mouvement(Mesures.octets("DA00100200005A"));
+        ok(v[0] == 528 && v[1] == 90 && Mesures.mouvement(m) == null, "message DA");
+        java.util.Random al = new java.util.Random(1);
+        for (int c0 : new int[]{105, 120, 165, 180}) {
+            float[] w = new float[250];   // 5 s à 50 Hz : choc à chaque pas + balancement du bras (1 pas sur 2) + bruit
+            for (int i = 0; i < 250; i++) { double f = 2 * Math.PI * c0 / 60 * i / 50; w[i] = (float) (9.8 + 3 * Math.sin(f) + 1.5 * Math.sin(f / 2) + Math.sin(2 * f) + 0.6 * al.nextGaussian()); }
+            int q = Mesures.pas(w, 250, 50);
+            ok(Math.abs(q - c0) <= 3, "pas du téléphone " + c0 + " -> " + q);
+        }
+        float[] calme = new float[250]; for (int i = 0; i < 250; i++) calme[i] = (float) (9.8 + 0.1 * al.nextGaussian());
+        ok(Mesures.pas(calme, 250, 50) == 0, "immobile = 0 pas");
+        Mesures y = new Mesures(); String K = "75f50002-e97c-43f9-9a1d-bd83438f6b99";
+        for (int i = 0; i < 9; i++) { y.ajouter(K, Mesures.octets("DA0010020000" + (50 + i)), 2, i * 500L); y.ajouter(K, Mesures.octets("B2001002000050"), 2, i * 500L); }
+        ok(y.utiles == 9, "réponses pas comptées"); ok(y.rapport().contains("type DA") && y.rapport().contains("type B2"), "types séparés");
+        System.out.println(y.rapport());
     }
 }

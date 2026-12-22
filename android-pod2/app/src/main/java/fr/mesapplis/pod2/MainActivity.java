@@ -22,13 +22,16 @@ import java.nio.file.Files;
 import java.text.SimpleDateFormat;
 import java.util.*;
 
-/** 👟 Écoute le COROS Pod 2 : aucune commande ne lui est envoyée (lecture des canaux et abonnement seulement). */
+/** 👟 Écoute le COROS Pod 2. Seuls ordres envoyés : ceux de Mesures.REVEIL (relevés d'une montre COROS) et l'ordre d'entretien. */
 @android.annotation.SuppressLint({"MissingPermission", "SetTextI18n"})
 public class MainActivity extends Activity {
     private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final String[] DROITS = {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT};
-    private static final int[] DUREES = {0, 60, 120, 120};
-    private static final String[] CONSIGNES = {"", "Ne bouge plus du tout, 1 minute.", "Marche normalement, 2 minutes.", "Trottine, 2 minutes."};
+    private static final int[] DUREES = {0, 30, 60, 60};
+    private static final String[] CONSIGNES = {"", "Ne bouge plus du tout, 30 secondes.", "Marche normalement, 1 minute.", "Trottine, 1 minute."};
+    private static final UUID SERVICE = UUID.fromString("75f50001-e97c-43f9-9a1d-bd83438f6b99"),
+            ECOUTE = UUID.fromString("75f50002-e97c-43f9-9a1d-bd83438f6b99"), ORDRES = UUID.fromString("75f50003-e97c-43f9-9a1d-bd83438f6b99");
+    private static final String DEMARRER = "2. ▶ Réveiller le Pod et démarrer (2 min 30)";
     private static final int JOURNAL_MAX = 3_000_000;
 
     private static final class Vu { BluetoothDevice app; String nom; int rssi; String pub1 = "", pub2 = ""; int nPub, nDiff; }
@@ -51,6 +54,15 @@ public class MainActivity extends Activity {
     private TextView etat, chrono, direct, apercu;
     private LinearLayout liste;
     private Button bChercher, bTest, bTous;
+    private final StringBuilder echanges = new StringBuilder(), suivi = new StringBuilder();
+    private boolean reveil;            // réveil en cours
+    private int numero, nEchanges, nEntretien;
+    private long debutTest, prochainSuivi, derMsg;
+    private byte[] derMouv, derAutre;
+    private final float[] acc = new float[1000];
+    private int nAcc;
+    private long accDebut, accFin;
+    private android.hardware.SensorManager capteurs;
     private TextToSpeech voix;
     private boolean voixPrete;
 
@@ -65,7 +77,7 @@ public class MainActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         int p = dp(14); r.setPadding(p, p, p, dp(40));
-        texte(r, "👟 Essai Pod 2", 24, true);
+        texte(r, "👟 Essai Pod 2 — n° 2", 24, true);
         texte(r, "Éteins la montre COROS ou laisse-la loin, et ferme l'appli COROS : sinon elles gardent le Pod pour elles. "
                 + "Mets le Pod sur ta chaussure et secoue-le pour le réveiller.", 15, false);
         etat = texte(r, "Prêt.", 17, true);
@@ -74,7 +86,7 @@ public class MainActivity extends Activity {
         liste = new LinearLayout(this); liste.setOrientation(LinearLayout.VERTICAL); r.addView(liste);
         bTous = bouton(r, "Voir tous les appareils", v -> { tous = !tous; afficherListe(); });
         bTous.setVisibility(View.GONE);
-        bTest = bouton(r, "2. ▶ Démarrer le test (5 min)", v -> { if (etape == 0) demarrer(); else finTest("arrêté avant la fin"); });
+        bTest = bouton(r, DEMARRER, v -> { if (etape == 0) reveiller(); else finTest("arrêté avant la fin"); });
         bTest.setEnabled(false);
         chrono = texte(r, "", 26, true);
         direct = texte(r, "", 16, false);
@@ -88,6 +100,9 @@ public class MainActivity extends Activity {
         apercu.setTextIsSelectable(true);
         ScrollView s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.setFitsSystemWindows(true); s.addView(r);
         setContentView(s);
+        capteurs = (android.hardware.SensorManager) getSystemService(Context.SENSOR_SERVICE);
+        android.hardware.Sensor a = capteurs.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
+        if (a != null) capteurs.registerListener(accel, a, 20000);
         if (!droits()) requestPermissions(DROITS, 1);
         h.post(battement);
     }
@@ -122,7 +137,7 @@ public class MainActivity extends Activity {
             return;
         }
         if (bt == null || !bt.isEnabled()) { dire("⚠️ Allume le Bluetooth du téléphone, puis recommence."); return; }
-        if (etape > 0) { dire("Test en cours : arrête-le d'abord."); return; }
+        if (etape > 0 || reveil) { dire("Test en cours : arrête-le d'abord."); return; }
         deconnecter(); arreterScan(); vus.clear(); tous = false;
         BluetoothManager m = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
         for (BluetoothDevice d : m.getConnectedDevices(BluetoothProfile.GATT)) {
@@ -189,10 +204,10 @@ public class MainActivity extends Activity {
 
     // ---------- Connexion ----------
     private void connecter(Vu v) {
-        if (etape > 0) return;
+        if (etape > 0 || reveil) return;
         arreterScan(); deconnecter();
         pod = v; mesures = new Mesures(); lectures.clear(); refus.clear(); canaux.setLength(0); etapesTxt.setLength(0);
-        coupures = 0; essais = 0; direct.setText(""); apercu.setText("");
+        coupures = 0; essais = 0; echanges.setLength(0); suivi.setLength(0); nEchanges = 0; nEntretien = 0; dernier = ""; direct.setText(""); apercu.setText("");
         liste.removeAllViews(); bTous.setVisibility(View.GONE);
         relier();
     }
@@ -204,7 +219,7 @@ public class MainActivity extends Activity {
     }
     private void deconnecter() {
         fermer = true; connecte = false; pret = false; file.clear(); occupe = false;
-        h.removeCallbacks(relance); h.removeCallbacks(tropLong);
+        h.removeCallbacks(relance); h.removeCallbacks(tropLong); arreterReveil();
         if (gatt != null) { try { gatt.disconnect(); gatt.close(); } catch (Exception ignored) { } gatt = null; }
         bTest.setEnabled(false);
     }
@@ -228,7 +243,95 @@ public class MainActivity extends Activity {
         pret = true; essais = 0;
         bTest.setEnabled(true);
         if (etape == 0) dire("✅ Relié au Pod (" + abonnes + " canaux écoutés). Tu peux démarrer le test.");
-        else dire("✅ Relié de nouveau, le test continue.");
+        else { dire("✅ Relié de nouveau, je réveille le Pod."); envoyerReveil(); }
+    }
+
+    // ---------- Réveil du Pod ----------
+    private void echange(String t) {
+        noter(t);
+        if (nEchanges++ < 60) echanges.append(new SimpleDateFormat("ss.SSS", Locale.FRANCE).format(new Date())).append(' ').append(t).append('\n');
+    }
+    @SuppressWarnings("deprecation")
+    private boolean ecrire(BluetoothGatt g, byte[] v) {
+        BluetoothGattService s = g.getService(SERVICE);
+        BluetoothGattCharacteristic c = s == null ? null : s.getCharacteristic(ORDRES);
+        if (c == null || !Mesures.controle(v)) { echange("⚠️ ordre pas envoyé"); return false; }
+        int type = (c.getProperties() & BluetoothGattCharacteristic.PROPERTY_WRITE) != 0
+                ? BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT : BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE;
+        boolean ok;
+        if (Build.VERSION.SDK_INT >= 33) ok = g.writeCharacteristic(c, v, type) == BluetoothStatusCodes.SUCCESS;
+        else { c.setWriteType(type); c.setValue(v); ok = g.writeCharacteristic(c); }
+        String t = "→ " + Mesures.hex(v) + (ok ? "" : " (refusé par le téléphone)");
+        if (nEntretien > 3 && ok) noter(t); else echange(t);
+        return ok;
+    }
+    private int rang;
+    private final Runnable envoi = new Runnable() {
+        @Override public void run() {
+            if (gatt == null || !connecte) return;
+            if (rang < Mesures.REVEIL.length) {
+                byte[] v = Mesures.octets(Mesures.REVEIL[rang++]);
+                ajouter(g -> ecrire(g, v));
+                h.postDelayed(this, 600);
+            } else {
+                byte[] v = Mesures.entretien(numero++ & 255);
+                nEntretien++;
+                ajouter(g -> ecrire(g, v));
+                h.postDelayed(this, 1100);
+            }
+        }
+    };
+    private void envoyerReveil() {
+        h.removeCallbacks(envoi);
+        rang = 0; numero = 0xC8; nEntretien = 0;
+        h.post(envoi);
+    }
+    private void arreterReveil() { h.removeCallbacks(envoi); h.removeCallbacks(verifier); reveil = false; }
+    private void reveiller() {
+        if (!pret || reveil) return;
+        if (gatt.getService(SERVICE) == null) { dire("⚠️ Ce n'est pas un Pod 2 : le canal des ordres n'existe pas."); return; }
+        reveil = true; bTest.setEnabled(false); bChercher.setEnabled(false);
+        mesures = new Mesures(); echanges.setLength(0); suivi.setLength(0); etapesTxt.setLength(0); nEchanges = 0; essaisFlux = 0;
+        derMouv = derAutre = null; derMsg = 0; coupures = 0; debutTest = SystemClock.elapsedRealtime();
+        dire("⏰ Je réveille le Pod… (secoue le pied)");
+        envoyerReveil();
+        h.postDelayed(verifier, 7000);
+    }
+    private int essaisFlux, avantFlux;
+    /** Le Pod envoie-t-il en continu ? Au moins 2 messages en 2 s, sinon on n'oblige pas à courir pour rien. */
+    private final Runnable verifier = new Runnable() {
+        @Override public void run() {
+            if (!reveil) return;
+            if (essaisFlux > 0 && mesures.utiles - avantFlux >= 2) { demarrer(); return; }
+            avantFlux = mesures.utiles;
+            if (essaisFlux++ < 5) { h.postDelayed(this, 2000); return; }
+            arreterReveil();
+            bTest.setEnabled(pret); bChercher.setEnabled(true);
+            etapesTxt.append("pas fait, le Pod n'envoie pas de mesures en continu");
+            annoncer("Le Pod ne répond pas. Pas besoin de courir.");
+            dire("😴 Le Pod n'envoie rien en continu (" + mesures.total + " réponses). Pas besoin de courir : 📋 copie le rapport.");
+            garder(); apercu.setText(rapport());
+        }
+    };
+    private final android.hardware.SensorEventListener accel = new android.hardware.SensorEventListener() {
+        @Override public void onSensorChanged(android.hardware.SensorEvent e) {
+            if (nAcc >= acc.length) return;
+            if (nAcc == 0) accDebut = e.timestamp;
+            accFin = e.timestamp;
+            acc[nAcc++] = (float) Math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]);
+        }
+        @Override public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
+    };
+    /** Toutes les 5 s : pas du téléphone à côté du dernier message du Pod, pour déchiffrer. */
+    private void suivre() {
+        double hz = nAcc > 1 && accFin > accDebut ? (nAcc - 1) * 1e9 / (accFin - accDebut) : 0;
+        int p = hz > 10 ? Mesures.pas(acc, nAcc, hz) : 0;
+        nAcc = 0;
+        byte[] m = derMouv != null ? derMouv : derAutre;
+        long[] x = Mesures.mouvement(m);
+        suivi.append((SystemClock.elapsedRealtime() - debutTest) / 1000).append(" s | ").append(Mesures.ETAPES[etape]).append(" | ").append(p).append(" | ")
+             .append(x == null ? "- | -" : x[0] + " | " + x[1]).append(" | ").append(m == null ? "rien" : Mesures.hex(m)).append('\n');
+        derMouv = derAutre = null;
     }
 
     private final BluetoothGattCallback retour = new BluetoothGattCallback() {
@@ -242,7 +345,8 @@ public class MainActivity extends Activity {
                 ajouter(BluetoothGatt::discoverServices);
             } else if (e == BluetoothProfile.STATE_DISCONNECTED) {
                 if (connecte) coupures++;
-                connecte = false; pret = false; file.clear(); occupe = false; h.removeCallbacks(tropLong);
+                connecte = false; pret = false; file.clear(); occupe = false; h.removeCallbacks(tropLong); h.removeCallbacks(envoi);
+                if (reveil) { echange("⚠️ le Pod a coupé la liaison pendant le réveil (statut " + statut + ")"); arreterReveil(); bChercher.setEnabled(true); }
                 try { g.close(); } catch (Exception ignored) { }
                 gatt = null; bTest.setEnabled(etape > 0);
                 if (fermer) return;
@@ -277,6 +381,11 @@ public class MainActivity extends Activity {
             if (g != gatt) return;
             if (s == 0) abonnes++; else refus.put("écouter " + Mesures.court(d.getCharacteristic().getUuid().toString()), code(s));
             noter("Écoute " + d.getCharacteristic().getUuid() + " : " + s);
+            finOp();
+        }
+        @Override public void onCharacteristicWrite(BluetoothGatt g, BluetoothGattCharacteristic c, int s) {
+            if (g != gatt) return;
+            if (s != 0) echange("ordre refusé par le Pod : " + code(s));
             finOp();
         }
         // Android 13 et plus
@@ -320,15 +429,21 @@ public class MainActivity extends Activity {
         if (g != gatt) return;
         String u = c.getUuid().toString(), t = Mesures.traduire(u, v);
         mesures.ajouter(u, v, etape, SystemClock.elapsedRealtime());
-        noter(Mesures.ETAPES[etape] + " " + Mesures.court(u) + " " + Mesures.hex(v));
+        derMsg = SystemClock.elapsedRealtime();
+        if (reveil) echange("← " + (c.getUuid().equals(ECOUTE) ? "" : Mesures.court(u).substring(0, 4) + " ") + Mesures.hex(v));
+        else noter(Mesures.ETAPES[etape] + " " + Mesures.court(u) + " " + Mesures.hex(v));
+        long[] mv = Mesures.mouvement(v);
+        if (mv != null) { derMouv = v; t = "compteur " + mv[0] + " · cadence supposée " + mv[1]; } else derAutre = v;
         dernier = t.isEmpty() ? Mesures.court(u).substring(0, Math.min(8, Mesures.court(u).length())) + " : " + Mesures.hex(v) : t;
     }
     private String dernier = "";
 
     // ---------- Test guidé ----------
     private void demarrer() {
-        if (!pret) return;
-        mesures = new Mesures(); etapesTxt.setLength(0); coupures = 0;
+        reveil = false; h.removeCallbacks(verifier);
+        nAcc = 0; prochainSuivi = SystemClock.elapsedRealtime() + 5000;
+        dire("✅ Le Pod envoie ses mesures ! Test en cours.");
+        bTest.setEnabled(true);
         bChercher.setEnabled(false);
         etape(1);
         bTest.setText("⏹ Arrêter le test");
@@ -338,13 +453,13 @@ public class MainActivity extends Activity {
         etapesTxt.append(Mesures.ETAPES[n]).append(" à ").append(new SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(new Date())).append(" · ");
         noter("=== Étape : " + Mesures.ETAPES[n]);
         annoncer(CONSIGNES[n]);
-        if (n > 1) lireTout();
     }
     private void finTest(String comment) {
+        h.removeCallbacks(envoi);
         etapesTxt.append(comment);
         noter("=== Test " + comment);
         etape = 0; chrono.setText("✅ Test " + comment);
-        bTest.setText("2. ▶ Refaire le test (5 min)"); bTest.setEnabled(pret); bChercher.setEnabled(true);
+        bTest.setText(DEMARRER); bTest.setEnabled(pret); bChercher.setEnabled(true);
         annoncer("Test " + comment + ". Copie le rapport pour Claude.");
         garder();
         apercu.setText(rapport());
@@ -357,6 +472,7 @@ public class MainActivity extends Activity {
     private final Runnable battement = new Runnable() {
         @Override public void run() {
             if (etape > 0) {
+                if (SystemClock.elapsedRealtime() >= prochainSuivi) { suivre(); prochainSuivi += 5000; }
                 long reste = finEtape - SystemClock.elapsedRealtime();
                 if (reste <= 0) { if (etape < 3) etape(etape + 1); else finTest("terminé"); }
                 if (etape > 0) {
@@ -371,7 +487,7 @@ public class MainActivity extends Activity {
 
     // ---------- Rapport ----------
     private String rapport() {
-        StringBuilder s = new StringBuilder("👟 RAPPORT ESSAI POD 2\n");
+        StringBuilder s = new StringBuilder("👟 RAPPORT ESSAI POD 2 — n° 2\n");
         s.append(new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(new Date())).append(" · ")
          .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" · Android ").append(Build.VERSION.RELEASE).append('\n');
         if (pod == null) {
@@ -394,6 +510,8 @@ public class MainActivity extends Activity {
             s.append("\nREFUS\n");
             for (Map.Entry<String, String> e : refus.entrySet()) s.append(e.getKey()).append(" : ").append(e.getValue()).append('\n');
         }
+        s.append("\nRÉVEIL (→ envoyé, ← reçu, début seulement)\n").append(echanges.length() == 0 ? "(pas lancé)\n" : echanges);
+        if (suivi.length() > 0) s.append("\nSUIVI (temps | étape | pas/min du téléphone | compteur | octet 6 | message)\n").append(suivi);
         s.append("\nMESSAGES (").append(mesures.total).append(")\n").append(mesures.rapport());
         return s.toString();
     }
@@ -421,6 +539,7 @@ public class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if (etape > 0) garder();
+        capteurs.unregisterListener(accel);
         h.removeCallbacksAndMessages(null);
         arreterScan(); deconnecter();
         if (voix != null) voix.shutdown();

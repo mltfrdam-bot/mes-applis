@@ -20,7 +20,7 @@ final class Mesures {
     }
 
     private final Map<String, Groupe> groupes = new TreeMap<>();
-    int total;
+    int total, utiles; // utiles = hors réponses aux ordres (B2, B3)
 
     /** Numéro court d'un canal standard (« 2a53 »), sinon l'identifiant entier. */
     static String court(String uuid) {
@@ -104,10 +104,68 @@ final class Mesures {
         }
     }
 
+    // ---------- Langage privé du Pod (canaux 75f5…) ----------
+    /** Ordres relevés entre une montre COROS et un Pod 2 : https://github.com/cagnulein/qdomyos-zwift/issues/6270 */
+    static final String[] REVEIL = {
+        "b3213dfa591800007df74c6e50ffde3eba1e08",
+        "b266ae44af0400000000c100", "b267ae44af0400000000c200", "b268ae44af0400000000c300",
+        "b269ae44af0400000000c400", "b26aae44af0400000000c500",
+        "b268ae44af0000000000c601", "b26aae44af0200000000c700"};
+
+    static byte[] octets(String hex) {
+        byte[] b = new byte[hex.length() / 2];
+        for (int i = 0; i < b.length; i++) b[i] = (byte) Integer.parseInt(hex.substring(2 * i, 2 * i + 2), 16);
+        return b;
+    }
+    /** 2e octet = somme des octets suivants (vérifié sur les 8 ordres relevés). */
+    static boolean controle(byte[] b) { return b.length > 2 && b[1] == somme(b); }
+    private static byte somme(byte[] b) { int s = 0; for (int i = 2; i < b.length; i++) s += b[i]; return (byte) s; }
+
+    /** Ordre d'entretien : le dernier ordre relevé (C7), avec le numéro suivant et sa somme de contrôle. */
+    static byte[] entretien(int numero) {
+        byte[] b = octets("b200ae44af02000000000000");
+        b[10] = (byte) numero; b[1] = somme(b);
+        return b;
+    }
+
+    /** Message de mouvement (commence par DA) : {compteur, octet 6}, sinon null. Sens supposé, à confirmer. */
+    static long[] mouvement(byte[] b) {
+        if (b == null || b.length < 7 || u8(b, 0) != 0xDA) return null;
+        return new long[]{u16(b, 2) | (long) u16(b, 4) << 16, u8(b, 6)};
+    }
+
+    /** Pas par minute d'après l'accéléromètre du téléphone (régularité du signal entre 0,30 et 0,70 s), 0 si pas de pas. */
+    static int pas(float[] a, int n, double parSeconde) {
+        if (n < 3 * parSeconde) return 0;
+        double m = 0, v = 0;
+        for (int i = 0; i < n; i++) m += a[i];
+        m /= n;
+        for (int i = 0; i < n; i++) v += (a[i] - m) * (a[i] - m);
+        v /= n;
+        if (v < 0.5) return 0;
+        int d = (int) Math.floor(0.30 * parSeconde), f = (int) Math.ceil(0.70 * parSeconde);
+        double[] r = new double[f + 2];
+        for (int k = d - 1; k <= f + 1; k++) {
+            double s = 0;
+            for (int i = 0; i + k < n; i++) s += (a[i] - m) * (a[i + k] - m);
+            r[k] = s / (n - k) / v;
+        }
+        int best = -1;
+        for (int k = d; k <= f; k++) if (r[k] >= r[k - 1] && r[k] >= r[k + 1] && (best < 0 || r[k] > r[best])) best = k;
+        if (best < 0 || r[best] < 0.25) return 0;
+        // un pas sur deux ressemble encore plus (balancement du bras) : on garde le premier pic assez fort
+        for (int k = d; k < best; k++) if (r[k] >= r[k - 1] && r[k] >= r[k + 1] && r[k] >= Math.max(0.25, 0.5 * r[best])) { best = k; break; }
+        double den = r[best - 1] - 2 * r[best] + r[best + 1], x = best + (den == 0 ? 0 : 0.5 * (r[best - 1] - r[best + 1]) / den);
+        return (int) Math.round(60 * parSeconde / x);
+    }
+
     void ajouter(String uuid, byte[] b, int etape, long t) {
         if (b == null) b = new byte[0];
         total++;
-        String cle = court(uuid) + "|" + String.format(Locale.ROOT, "%03d", b.length) + "|" + etape;
+        if (b.length > 0 && u8(b, 0) != 0xB2 && u8(b, 0) != 0xB3) utiles++;
+        // canal privé du Pod : le 1er octet est le type du message
+        String type = uuid.toLowerCase(Locale.ROOT).startsWith("75f5") && b.length > 0 && groupes.size() < 60 ? String.format(Locale.ROOT, "%02X", b[0] & 255) : "";
+        String cle = court(uuid) + "|" + String.format(Locale.ROOT, "%03d", b.length) + "|" + etape + "|" + type + "|";
         Groupe g = groupes.get(cle);
         int k = Math.min(b.length, OCTETS_MAX);
         if (g == null) {
@@ -152,7 +210,7 @@ final class Mesures {
             s.append("\n• ").append(p[0]);
             if (!nom(p[0].length() == 4 ? "0000" + p[0] + "-0000-1000-8000-00805f9b34fb" : p[0]).isEmpty())
                 s.append(" (").append(nom(p[0].length() == 4 ? "0000" + p[0] + "-0000-1000-8000-00805f9b34fb" : p[0])).append(")");
-            s.append(" · ").append(Integer.parseInt(p[1])).append(" octets · ").append(ETAPES[Integer.parseInt(p[2])].toUpperCase(Locale.FRANCE))
+            s.append(" · ").append(Integer.parseInt(p[1])).append(" octets").append(p.length > 3 && !p[3].isEmpty() ? " · type " + p[3] : "").append(" · ").append(ETAPES[Integer.parseInt(p[2])].toUpperCase(Locale.FRANCE))
              .append(" : ").append(g.n).append(" messages");
             if (g.n > 1 && sec > 0) s.append(String.format(Locale.FRANCE, ", %.1f par s", (g.n - 1) / sec));
             s.append('\n');
