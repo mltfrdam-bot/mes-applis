@@ -787,6 +787,14 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean coupsOuvrir(boolean neuf) { if (ServiceSeance.seanceEnCours()) return false; runOnUiThread(() -> EnregCoups.ouvrir(MainActivity.this, neuf)); return true; }
         @JavascriptInterface public void coupsFermer() { runOnUiThread(EnregCoups::fermer); }
         @JavascriptInterface public String coupsEtat() { return EnregCoups.etat(MainActivity.this); }
+        @JavascriptInterface public String coupsLibreListe() { return EnregCoups.libreListe(MainActivity.this); }
+        @JavascriptInterface public String coupsLibre(String debut) { return EnregCoups.libre(MainActivity.this, debut); }
+        /** Agitation de la ceinture par seconde, sur 3 directions, d'une séance gardée (« debut » en ms). */
+        @JavascriptInterface public String mouvementLire(String debut) {
+            if (debut == null || !debut.matches("[0-9]{10,16}")) return "[]";
+            File f = new File(new File(ServiceSeance.dossierDonnees(MainActivity.this), "enregistrements"), "brut-" + debut + ".bin");
+            try { return f.exists() ? Mouvement.parSeconde(f) : "[]"; } catch (Exception e) { return "[]"; }
+        }
         @JavascriptInterface public String coupsTout() { return EnregCoups.tout(MainActivity.this); }
 
         /** 👟 COROS Pod 2 : {on, nom}. oublier = chercher un autre Pod la prochaine fois. */

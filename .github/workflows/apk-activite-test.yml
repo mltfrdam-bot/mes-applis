@@ -81,6 +81,8 @@ jobs:
         run: node activite/tests/test-pod.js
       - name: Tester 🎾 l'enregistreur de coups (mini-appli de la montre avec une fausse montre, analyse)
         run: node activite/tests/test-coups.js
+      - name: Tester 🎾 le tennis réel (coups de la montre, ceinture, déplacements du Pod)
+        run: node activite/tests/test-tennis.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK

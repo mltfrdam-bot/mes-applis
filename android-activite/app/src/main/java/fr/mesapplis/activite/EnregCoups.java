@@ -71,7 +71,46 @@ final class EnregCoups {
     static void fermer() { ouvert = false; if (lien != null) lien.arreter(); podDernier = null; }
 
     private static boolean podRelie() { return ouvert && lien != null && lien.etat() == LienPod.CONNECTE && podDernier != null; }
-    static String etatMontre() { return "{\"ok\":true,\"ouvert\":" + ouvert + ",\"pod\":" + podRelie() + "}"; }
+    static String etatMontre(Context app) {
+        try {
+            ServiceSeance s = ServiceSeance.actif; boolean seance = ServiceSeance.seanceEnCours();
+            JSONObject o = new JSONObject().put("ok", true).put("ouvert", ouvert).put("seance", seance).put("pod", seance ? s != null && s.podFrais() : podRelie());
+            JSONObject m = lire(new File(ServiceSeance.dossierDonnees(app), "coups-modele.json"));   // le geste moyen de chaque coup, écrit par la page
+            if (m != null && m.has("ref")) o.put("modele", m);
+            return o.toString();
+        } catch (Exception e) { return "{\"ok\":true,\"ouvert\":false,\"pod\":false}"; }
+    }
+
+    // ---------- 🎾 mode « Jouer » de la montre : coups reconnus en direct ----------
+    private static volatile String direct = null;   // derniers totaux, pour l'écran de la séance
+
+    static String directJson() { String d = direct; return d == null ? "null" : d; }
+
+    /** Un paquet du mode Jouer → « donnees/coups/libre-<début>/<n°>.json » (renvoyé deux fois = réécrit, jamais en double). */
+    private static boolean rangerLibre(Context app, JSONObject n) throws Exception {
+        long debut = n.optLong("t"); if (debut <= 0) return false;
+        File d = new File(racine(app), "libre-" + debut); d.mkdirs();
+        File f = new File(d, n.optInt("k") + ".json"), tmp = new File(f.getPath() + ".tmp");
+        try (FileOutputStream o = new FileOutputStream(tmp)) { o.write(n.toString().getBytes(StandardCharsets.UTF_8)); }
+        f.delete(); if (!tmp.renameTo(f)) return false;
+        JSONObject t = n.optJSONObject("tot"); if (t != null) direct = new JSONObject(t.toString()).put("debut", debut).put("recu", System.currentTimeMillis()).put("fin", n.optLong("fin")).toString();
+        return true;
+    }
+
+    /** Liste courte des parties reçues : [[début, nombre de paquets, dernière écriture]…]. */
+    static synchronized String libreListe(Context c) {
+        JSONArray r = new JSONArray(); File[] l = racine(c).listFiles(f -> f.isDirectory() && f.getName().matches("libre-[0-9]{10,16}"));
+        if (l != null) { Arrays.sort(l); for (File d : l) { String[] p = d.list((x, nom) -> nom.endsWith(".json")); r.put(new JSONArray().put(Long.parseLong(d.getName().substring(6))).put(p == null ? 0 : p.length).put(d.lastModified())); } }
+        return r.toString();
+    }
+    /** Une partie : tous ses paquets, dans l'ordre. */
+    static synchronized String libre(Context c, String debut) {
+        JSONArray r = new JSONArray(); if (debut == null || !debut.matches("[0-9]{10,16}")) return "[]";
+        File d = new File(racine(c), "libre-" + debut); String[] l = d.list((x, nom) -> nom.matches("[0-9]+\\.json")); if (l == null) return "[]";
+        Arrays.sort(l, (a, b) -> Integer.compare(Integer.parseInt(a.substring(0, a.length() - 5)), Integer.parseInt(b.substring(0, b.length() - 5))));
+        for (String x : l) { JSONObject o = lire(new File(d, x)); if (o != null) r.put(o); }
+        return r.toString();
+    }
 
     /** Paquets de la montre : gardés même si l'écran du téléphone est fermé. */
     static String recevoir(Context app, String corps) {
@@ -80,6 +119,7 @@ final class EnregCoups {
             JSONArray l = new JSONObject(corps).getJSONArray("notes");
             for (int i = 0; i < l.length(); i++) {
                 JSONObject n = l.getJSONObject(i); String serie = n.optString("serie").replaceAll("[^a-z]", "");
+                if ("coupL".equals(n.optString("type"))) { synchronized (EnregCoups.class) { if (rangerLibre(app, n)) recus.put(n.optString("id")); } continue; }
                 if (!"coup".equals(n.optString("type")) || serie.isEmpty()) continue;
                 synchronized (EnregCoups.class) {
                     File f = new File(courant(app), serie + "-" + n.optLong("t") + "-" + n.optInt("k") + ".json"), tmp = new File(f.getPath() + ".tmp");

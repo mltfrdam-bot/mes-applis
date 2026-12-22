@@ -1,5 +1,6 @@
 // 🎾 Les séries de l'enregistreur : à chaque vibration, un geste. Codes : D = coup droit, R = revers, S = service.
 export const SERIES = [
+  { id: 'libre', nom: 'Jouer', aide: 'La montre compte tes coups', n: 0, ms: 0 },
   { id: 'droit', nom: 'Coup droit', code: 'D', n: 20, ms: 3000, aide: '20 gestes a vide' },
   { id: 'revers', nom: 'Revers', code: 'R', n: 20, ms: 3000, aide: '20 gestes a vide' },
   { id: 'service', nom: 'Service', code: 'S', n: 10, ms: 4000, aide: '10 gestes, regarde le plafond !' },

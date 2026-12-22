@@ -497,7 +497,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
 
     private void demarrerPod(Enregistreur e) {
         EnregCoups.fermer();                              // 🎾 le Pod ne tient qu'une liaison
-        if (lienPod == null || !avecPhases()) return;    // marche, footing et activités à pied avec GPS
+        if (lienPod == null || !(avecPhases() || "tennis".equals(e.activite()))) return;    // à pied avec GPS, et tennis (sans GPS)
         SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
         if (!p.getBoolean("podOn", true)) return;
         try { pod = Pod.ouvrir(Pod.fichierDe(dossierEnregistrements(dossier), e.debut), e.debut, System.currentTimeMillis()); } catch (Exception x) { pod = null; return; }
@@ -521,6 +521,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         return enregistrement.substring(0, enregistrement.length() - 1) + ",\"pod\":" + j + "}";
     }
     @Override public boolean podMessage(byte[] b) { Pod p = pod; return p != null && p.message(b, System.currentTimeMillis()); }
+    boolean podFrais() { Pod p = pod; return p != null && p.frais(System.currentTimeMillis()); }
     @Override public void podLien(boolean relie) { Pod p = pod; if (p != null) p.lien(relie, System.currentTimeMillis()); }
     @Override public void podBatterie(int pc) { Pod p = pod; if (p != null) p.batterie(pc, System.currentTimeMillis()); }
     @Override public void podTrouve(String adresse, String nom) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("podAdresse", adresse).putString("podNom", nom).apply(); }
@@ -1137,6 +1138,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             else { double sec = (maintenant - g.debut) / 1000.0 - g.premier(), d = g.distance(), td = g.tourDist();
                 sb.append(",\"f\":").append(f.etatJson(sec, d, f.prevision(sec, d), td > 0 ? 0 : -1, td)).append('}'); }
         }
+        if (enr != null && "tennis".equals(enr.activite())) sb.append(",\"coupsM\":").append(EnregCoups.directJson());
         { Pod pd = pod; if (pd != null) sb.append(",\"pod\":{\"texte\":").append(Json.texte(lienPod.texte())).append(',').append(pd.etatJson(maintenant)).append('}'); }
         Velo v = velo;
         if (v != null) {

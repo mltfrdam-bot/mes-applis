@@ -5,8 +5,8 @@
     "appName": "Coups",
     "appType": "app",
     "version": {
-      "code": 1,
-      "name": "1.0.0"
+      "code": 2,
+      "name": "1.1.0"
     },
     "icon": "icon.png",
     "vender": "frederic",
@@ -14,7 +14,8 @@
   },
   "permissions": [
     "device:os.accelerometer",
-    "device:os.gyroscope"
+    "device:os.gyroscope",
+    "device:os.local_storage"
   ],
   "runtime": {
     "apiVersion": {

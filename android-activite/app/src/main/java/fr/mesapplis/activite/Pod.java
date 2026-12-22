@@ -155,13 +155,14 @@ final class Pod {
     synchronized void batterie(int pc, long horloge) { if (pc < 0 || pc > 100) return; batterie = pc; ecrire("B " + (horloge - debut) + " " + pc); }
 
     synchronized void tic(long horloge) { long t = horloge - debut; if (tMsg >= 0 && t - tMsg > 4000) { cad = 0; vit = 0; } avancer(t); }
+    synchronized boolean frais(long horloge) { return tMsg >= 0 && horloge - debut - tMsg < 4000; }
     synchronized boolean vide() { return n == 0; }
 
     private static String d2(double v) { return String.format(Locale.ROOT, "%.2f", v); }
 
     synchronized String etatJson(long horloge) {
         boolean ok = tMsg >= 0 && horloge - debut - tMsg < 4000;
-        return "\"ok\":" + ok + ",\"n\":" + n + ",\"vit\":" + d2(ok ? vit : 0) + ",\"cad\":" + (ok ? cad : 0) + ",\"dist\":" + Math.round(dist)
+        return "\"ok\":" + ok + ",\"n\":" + n + ",\"vit\":" + d2(ok ? vit : 0) + ",\"cad\":" + (ok ? cad : 0) + ",\"dist\":" + Math.round(dist) + ",\"pas\":" + Math.round(pas)
                 + ",\"foulee\":" + (ok && cad > 0 && vit > 0 ? d2(vit * 60 / cad) : "null") + ",\"bat\":" + (batterie < 0 ? "null" : String.valueOf(batterie));
     }
 
