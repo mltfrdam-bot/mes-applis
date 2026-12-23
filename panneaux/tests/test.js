@@ -1,8 +1,8 @@
-/* Tests d'Atelier Panneaux, étapes 1 à 3. Lancer : node panneaux/tests/test.js [dossier des captures]
+/* Tests d'Atelier Panneaux, étapes 1 à 4. Lancer : node panneaux/tests/test.js [dossier des captures]
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
+const PARTIES=['structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -141,6 +141,71 @@ if(!PARTIE){
     test('avance arrondie '+n,r.pos.every((q,i)=>!i||Math.abs((q.regle-r.pos[i-1].regle)/+c.arrondi-Math.round((q.regle-r.pos[i-1].regle)/+c.arrondi))<1e-6));
     test('rapide '+n,r.ms<1500,r.ms);
   }
+  }
+  if(PARTIE==='structure'){
+  // Les deux faces, tous les choix, relues dans le G-code
+  const S=[];for(const arriere of ['miroir','decalee','pleine','aucune'])for(const passage of ['gravure','cachee','ecartee','tableaux'])S.push({arriere,passage,type:['hexagones','lames','vagues'][S.length%3],l:390,h:780,nv:S.length%2,nh:1});
+  S.push({arriere:'miroir',passage:'tableaux',type:'hexagones',l:400,h:2440,nv:0,nh:3},{arriere:'decalee',passage:'gravure',type:'lames',l:400,h:2440,nv:1,nh:2,rotation:20},{arriere:'miroir',passage:'gravure',type:'vagues',l:390,h:780,nv:1,nh:1,mg:60,egales:false,v1:240,h1:300,sens:'tirer'},{arriere:'decalee',passage:'gravure',type:'hexagones',l:390,h:390,nv:0,nh:0});
+  for(const c of S){
+    const n=JSON.stringify(c),r=await p.evaluate(c=>{
+      const e=etatDepart();Object.assign(e.panneau,{l:c.l,h:c.h,mh:35,mb:35,mg:c.mg||35,md:35});e.motif.type=c.type;e.motif.rotation=c.rotation||0;e.motif.entiers=!c.rotation;Object.assign(e.barres,{nv:c.nv,nh:c.nh,passage:c.passage});if(c.egales===false)Object.assign(e.barres,{egales:false,v1:c.v1,h1:c.h1});if(c.sens)e.reprises.sens=c.sens;
+      Object.assign(e.structure,{actif:true,arriere:c.arriere});
+      const t=performance.now(),F=['avant','arriere'].map(f=>{const r=calculer(e,f);return {face:r.face,hz:r.horsZone,al:r.alertes.map(a=>a.texte),vus:r.visibles.length,trous:r.trous.filter(t=>t.type==='motif').map(t=>t.nominal),vis:r.trous.filter(t=>t.type==='percage').map(t=>[t.cx,t.cy]),grav:r.gravures.reduce((a,g)=>a+g.traits.length,0),tubes:r.tubes,cle:r.cle,
+        pos:r.positions.map((q,i)=>({f:fichierPosition(e,r,i,'coupe'),v:fichierPosition(e,r,i,'vide').defauts,z:q.zero}))};});
+      return {F,ms:performance.now()-t,mil:milieux(e)};},c);
+    const [A,B]=r.F,L=c.l;test('possible '+n,!A.hz&&!B.hz&&!A.vus&&!B.vus,[A.hz,B.hz,A.vus]);test('rapide '+n,r.ms<3000,r.ms);
+    test('relecture 2 faces '+n,r.F.every(f=>f.pos.every(q=>(!q.f.defauts.length||q.f.defauts.join()==='aucune découpe')&&!q.v.length)),r.F.map(f=>f.pos.map(q=>q.f.defauts).join()));
+    // Boucles découpées, remises dans le repère de la feuille
+    const boucles=f=>f.pos.flatMap(q=>lireNc(q.f.texte).boucles.filter(b=>b.S===900).map(b=>boite(b.map(z=>[z[0]+q.z[0],z[1]+q.z[1]])))),cle=b=>b.map(x=>x.toFixed(1)).join(),a=boucles(A),b=boucles(B);
+    const proche=(P,Q)=>P.length===Q.length&&P.every(x=>Q.some(y=>x.every((v,i)=>Math.abs(v-y[i])<0.01))),ret=x=>[L-x[2],x[1],L-x[0],x[3]];
+    if(c.arriere==='miroir'){test('miroir exact dans le G-code '+n,a.length>10&&proche(a.map(ret),b),[a.length,b.length]);test('gravure miroir '+n,A.grav===B.grav);}
+    if(c.arriere==='pleine')test('pleine : seulement les vis '+n,b.length===B.vis.length&&!B.trous.length&&!B.grav,[b.length,B.vis.length]);
+    if(c.arriere==='decalee')test('décalée : différente '+n,!proche(a.map(ret),b)&&B.trous.length>5);
+    if(c.arriere==='aucune')test('sans arrière '+n,B.face==='avant'&&proche(a,b));
+    else{test('vis face à face '+n,A.vis.length>=8&&A.vis.length===B.vis.length&&A.vis.every(v=>B.vis.some(w=>Math.abs(L-w[0]-v[0])<1e-6&&Math.abs(w[1]-v[1])<1e-6)),[A.vis.length,B.vis.length]);
+      test('cases « fait » séparées '+n,A.cle!==B.cle);test('noms des fichiers '+n,/_avant/.test(A.pos[0].f.nom)&&/_arriere/.test(B.pos[0].f.nom));}
+    for(const f of r.F){
+      const R=f.tubes.map(t=>t.r);
+      test('tubes sans chevauchement, dans la feuille '+n,R.every((x,i)=>x[0]>=-.01&&x[1]>=-.01&&x[2]<=L+.01&&x[3]<=c.h+.01&&R.every((y,j)=>j<=i||Math.min(x[2],y[2])-Math.max(x[0],y[0])<.01||Math.min(x[3],y[3])-Math.max(x[1],y[1])<.01)));
+      // Surface du cadre : calcul à la main
+      const at=30*(2*c.h+(2+0)*(L-60)+c.nv*(c.h-60)+c.nh*(L-60-30*c.nv));test('longueurs des tubes '+n,Math.abs(f.tubes.reduce((s,t)=>s+t.l*30,0)-at)<1&&f.tubes.every(t=>Math.abs(Math.max(t.r[2]-t.r[0],t.r[3]-t.r[1])-t.l)<.06||t.l<=30));
+      test('aucun trou devant un tube '+n,f.trous.every(t=>{const q=boite(t);return R.every(x=>Math.min(x[2],q[2])-Math.max(x[0],q[0])<.01||Math.min(x[3],q[3])-Math.max(x[1],q[1])<.01);}));
+      test('vis au milieu d’un tube '+n,f.vis.every(v=>R.some(x=>(Math.abs((x[0]+x[2])/2-v[0])<.01&&v[1]>=x[1]&&v[1]<=x[3])||(Math.abs((x[1]+x[3])/2-v[1])<.01&&v[0]>=x[0]&&v[0]<=x[2]))));
+      const ec=f.vis.map(v=>Math.min(...f.vis.filter(w=>w!==v).map(w=>Math.hypot(w[0]-v[0],w[1]-v[1]))));test('écart des vis '+n,Math.max(...ec)<=250.01&&Math.min(...ec)>40,[Math.min(...ec),Math.max(...ec)]);
+    }
+  }
+  const di=await p.evaluate(()=>{
+    const mk=g=>{const e=etatDepart();e.panneau.l=390;e.panneau.h=780;for(const k of ['mh','mb','mg','md'])e.panneau[k]=35;e.structure.actif=true;g(e);return e;},cases=e=>{const y=milieux(e).h[0],T=calculer(e).trous.filter(t=>t.type==='motif').map(t=>etendue([t.nominal]));return [T.filter(b=>b.y1<y),T.filter(b=>b.y0>y)].map(l=>l.map(b=>[b.x0,b.y0-(l[0].y0>y?y+20:35),b.x1,b.y1].map(v=>v.toFixed(1)).slice(0,2).join()).sort().join(' '));};
+    const t=mk(e=>{e.barres.nh=1;e.barres.passage='tableaux';}),j=type=>mk(e=>{e.motif.type=type;e.structure.arriere='decalee';});
+    const jour=type=>{const e=j(type),A=calculer(e),B=calculer(e,'arriere'),f=(r,m)=>r.trous.filter(t=>t.type==='motif').map(t=>versCl(m?t.nominal.map(q=>[390-q[0],q[1]]).reverse():t.nominal)),a=l=>Math.abs(l.reduce((s,c)=>s+aireCl(c),0));return a(booleen(CL.ClipType.ctIntersection,f(A),f(B,true)))/a(f(A));};
+    const m20=mk(e=>{for(const k of ['mh','mb','mg','md'])e.panneau[k]=20;}),serre=mk(e=>{e.barres.nh=1;e.barres.egales=false;e.barres.h1=20;}),mil=milieux(mk(e=>{e.barres.nv=2;e.panneau.l=1000;}));
+    return {cases:cases(t),jours:['lames','hexagones','vagues'].map(jour),m20:calculer(m20).visibles.length,serre:calculer(serre).alertes.map(a=>a.texte),ouv:[mil.v[0]-20-35,mil.v[1]-mil.v[0]-40,1000-35-mil.v[1]-20],
+      deb:debiter([2440,2440,340,340,340,340,340],6000,2),long:debiter([7000,100],6000,2).trop};});
+  test('tableaux : même dessin dans chaque case',di.cases[0]===di.cases[1]&&di.cases[0].split(' ').length>10,di.cases);
+  test('décalage au mieux efficace',di.jours[0]<.35&&di.jours[1]<.6&&di.jours[2]<.35,di.jours);test('cadre visible signalé',di.m20>3);test('barre sur le cadre signalée',di.serre.some(t=>/touche un autre tube/.test(t)));
+  test('ouvertures égales',Math.max(...di.ouv)-Math.min(...di.ouv)<.01,di.ouv);test('débit des tubes',di.deb.barres.length===2&&di.deb.barres.every(b=>b.reste>=-2)&&di.deb.barres.flatMap(b=>b.l).length===7&&di.long===1,JSON.stringify(di.deb));
+  // Image répétée dans deux tableaux : un pont vaut pour les deux
+  const pt=await p.evaluate(()=>{const e=etatDepart();e.panneau.h=780;e.panneau.trous=false;for(const k of ['mh','mb','mg','md'])e.panneau[k]=35;e.barres.nh=1;e.barres.passage='tableaux';e.structure.actif=true;e.motif.type='image';Object.assign(e.image,{l:100,h:100,c:[[10,10,90,10,90,90,10,90],[40,40,60,40,60,60,40,60]]});
+    const n=(f)=>{const r=calculer(e,f);return [r.trous.length,r.tombent.length,r.ponts.length,r.trous.map(t=>t.aire.toFixed(0)).join()];},a=n('avant'),b=n('arriere');e.ponts.auto=false;const c=n('avant'),r=calculer(e,'arriere'),y=etendue([r.trous[0].nominal]);
+    e.ponts.plus.push([...r.versDessin([y.x0,(y.y0+y.y1)/2]),...r.versDessin([y.x1,(y.y0+y.y1)/2])]);return {a,b,c,d:n('avant'),e:n('arriere')};});
+  test('image en tableaux',pt.a[1]===0&&pt.a[2]===2&&pt.b[2]===2&&pt.c[1]===2&&pt.d[1]===0&&pt.e[1]===0&&pt.d[2]===2,JSON.stringify(pt));
+  // Interface
+  await p.getByText('Structure',{exact:true}).last().click();test('onglet caché au départ',!await p.locator('#ongletStructure').isVisible());
+  await p.getByLabel('Panneau double sur cadre en tube').check();await p.waitForTimeout(700);
+  test('marges adaptées',await p.evaluate(()=>etat.panneau.mg===35&&etat.panneau.retrait===15&&res.visibles.length===0&&autre&&autre.face==='arriere'));
+  await p.click('#ongletStructure');await p.waitForTimeout(200);if(CAP)await p.screenshot({path:CAP+'/structure.png'});
+  await p.click('#faceVue');await p.waitForTimeout(600);test('face arrière affichée',await p.evaluate(()=>res.face==='arriere'&&autre.face==='avant')&&await p.locator('#faceVue').textContent()==='Face arrière');
+  await p.getByText('Fichiers',{exact:true}).click();await p.getByRole('button',{name:'G-code découpe'}).click();test('face dans la fenêtre',await p.getByText('arrière, vue de derrière').isVisible());
+  const [fa]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);test('fichier arrière',fa.suggestedFilename()==='Panneau_arriere.nc'&&/face arriere/.test(fs.readFileSync(await fa.path(),'utf8')),fa.suggestedFilename());
+  await p.getByRole('button',{name:'DXF',exact:true}).click();const [fd]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);test('DXF arrière',fd.suggestedFilename()==='Panneau_arriere.dxf');
+  await p.getByLabel('Format').selectOption('400 x 2440');await p.waitForTimeout(700);await p.getByText('Reprises',{exact:true}).last().click();
+  await p.getByLabel('Position 1 faite').check();await p.waitForTimeout(500);await p.click('#faceVue');await p.waitForTimeout(700);test('cases « fait » par face',!await p.getByLabel('Position 1 faite').isChecked()&&!await p.getByText('Le travail a changé').isVisible());
+  await p.click('#faceVue');await p.waitForTimeout(600);test('cases gardées',await p.getByLabel('Position 1 faite').isChecked());
+  await p.getByText('Liste des pièces',{exact:true}).click();await p.waitForTimeout(100);const li=await p.locator('#pieces').textContent();test('liste des pièces',/Montant22.?440/.test(li)&&/Traverse2340/.test(li)&&/Feuille arrière \(miroir\)/.test(li),li);
+  await p.evaluate(()=>{window.print=()=>{window.imprime=1;};});await p.getByRole('button',{name:'Imprimer la liste'}).click();test('impression',await p.evaluate(()=>window.imprime===1&&document.querySelectorAll('#impression svg rect').length===4&&document.querySelectorAll('#impression tr').length>8));
+  await p.evaluate(()=>{navigator.share=async o=>{window.envoi=o.text;};});await p.getByRole('button',{name:'Partager la liste'}).click();await p.waitForTimeout(100);test('partage',await p.evaluate(()=>/2 x Montant : 2.?440 mm/.test(window.envoi)&&!/undefined|NaN/.test(window.envoi)));
+  await p.reload();await p.waitForTimeout(700);test('structure gardée après fermeture',await p.evaluate(()=>etat.structure.actif&&etat.marcheAr.faits[0]===true&&res.face==='avant'));
+  await p.getByText('Structure',{exact:true}).last().click();await p.click('#ongletStructure');await p.getByLabel('Panneau double sur cadre en tube').uncheck();await p.waitForTimeout(500);test('structure retirée',await p.evaluate(()=>mode==='matiere'&&!res.tubes.length&&!res.double)&&!await p.locator('#faceVue').isVisible());
   }
   if(PARTIE==='images'){
   // Dessin d'essai aux dimensions connues : 700 x 700 points. Noir = bois.
@@ -341,6 +406,7 @@ if(!PARTIE){
     const k2=await q.evaluate(()=>vue.k);test('zoomer à deux doigts '+nom,k2/k1[0]>1.8&&k2/k1[0]<2.2,k2/k1[0]);
     await q.waitForTimeout(400);   // Chrome ignore un appui collé à la fin d'un zoom
     await q.tap('#recentrer');test('recentrer '+nom,await q.waitForFunction(k=>Math.abs(vue.k-k)<1e-6,k0[0],{timeout:5000}).then(()=>true,()=>false));
+    await q.evaluate(()=>{etat.structure.actif=true;valider();});await q.waitForTimeout(500);await q.tap('#ongletStructure');test('structure sans débordement '+nom,await q.evaluate(()=>document.documentElement.scrollWidth<=innerWidth&&$('regl').scrollWidth<=$('regl').clientWidth));if(CAP)await q.screenshot({path:`${CAP}/${nom}_structure.png`});await q.evaluate(()=>{etat.structure.actif=false;valider();});await q.waitForTimeout(400);
     for(const m of ['hexagones','lames','vagues']){await q.getByLabel('Motif',{exact:true}).selectOption(m);await q.waitForTimeout(250);if(CAP)await q.screenshot({path:`${CAP}/${nom}_${m}.png`});}
     await q.tap('[data-vue=usinage]');await q.waitForTimeout(250);if(CAP)await q.screenshot({path:`${CAP}/${nom}_usinage.png`});
     await q.getByLabel('Format').selectOption('400 x 2440');await q.tap('[data-vue=reprises]');await q.waitForTimeout(500);if(CAP)await q.screenshot({path:`${CAP}/${nom}_rep0.png`});
