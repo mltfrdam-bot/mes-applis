@@ -7837,7 +7837,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.1';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '4.2';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -8509,7 +8509,7 @@ function calculer(e,face='avant'){
   if(m.type==='image'&&!pleine&&!e.image.c.length)orange('Aucune image : appuie sur « Importer une image » dans la section Motif.');
   if(tombent.length)rouge(`${tombent.length} morceau(x) de bois vont tomber (en rouge dans l’aperçu Matière). Active les ponts automatiques ou ajoute des ponts.`);
   if(pose.fragiles)orange(`${pose.fragiles} grand(s) morceau(x) ne tiennent que par un seul pont : ajoutes-en avec le bouton « Ponts ».`);
-  const r={face:arriere?'arriere':'avant',double:S.actif&&S.arriere!=='aucune',dec,tubes:os.tubes,visibles,ponts:pose.ponts,tombent,versDessin,contour,contourCoupe,trous:bons,gravures,barres:barresR,zone:zoneR,alertes,bloque,horsZone:null,ignores,reprises:false};
+  const r={cases:bH.length?espaces(bH,p.h):[],face:arriere?'arriere':'avant',double:S.actif&&S.arriere!=='aucune',dec,tubes:os.tubes,visibles,ponts:pose.ponts,tombent,versDessin,contour,contourCoupe,trous:bons,gravures,barres:barresR,zone:zoneR,alertes,bloque,horsZone:null,ignores,reprises:false};
   r.horsZone=placerPositions(e,r,orange);
   if(r.horsZone)orange(r.horsZone);
   if(!r.positions)r.positions=[position(e,mc.origine==='centre'?p.l/2-mc.zx/2:0,mc.origine==='centre'?p.h/2-mc.zy/2:0,0)];
@@ -8588,7 +8588,17 @@ function placerPositions(e,r,orange){
   if(!mc.bords)petits.push([p.h-0.5,p.h]);
   for(const t of grands)petits.push([t.t1-0.5,t.t1]);
   const dep=rp.depassement,rec=suivi?2*dep+1:0,recCroix=rp.croix?Math.max(rec,rp.taille+4):rec;
+  // Une case entre deux barres se découpe en une seule passe : un décalage tombe alors dans la bande pleine
+  const groupes=[];let coupees=0;
+  for(const [a,b] of r.cases){
+    const l=r.trous.filter(t=>t.type==='motif'&&t.b.y0>=a-0.01&&t.b.y1<=b+0.01);if(!l.length)continue;
+    const g={l,t0:Math.min(...l.map(t=>t.t0)),t1:Math.max(...l.map(t=>t.t1))};if(g.t1-g.t0>mc.zy+E)coupees++;else groupes.push(g);
+  }
+  const seuls=petits.slice();petits.push(...groupes.map(g=>[g.t0,g.t1]));
   let T=null,pas=+rp.arrondi;
+  if(groupes.length&&![pas,1,0.1].some(a=>a<=pas&&repartir(petits,p.h,mc.zy,a,rec))){coupees+=groupes.length;groupes.length=0;petits.splice(0,petits.length,...seuls);}
+  for(const g of groupes)for(const t of g.l)t.grp=g;
+  if(coupees&&(e.motif.type==='image'||e.barres.passage==='tableaux'))orange(`${coupees} case(s) entre les barres ne tiennent pas en une seule passe. Appuie sur « Une case = une passe » dans Barres.`);
   for(const a of [pas,1,0.1]){if(a>pas)continue;T=repartir(petits,p.h,mc.zy,a,rec);if(T){if(a<pas)orange(`Avance arrondie à ${fr(a)} mm au lieu de ${pas} mm : un trou remplit presque toute la zone.`);pas=a;break;}}
   if(!T)return 'Aucun découpage en positions trouvé : réduis la longueur des trous.';
   const mieux=repartir(petits,p.h,mc.zy,pas,recCroix);
@@ -8596,11 +8606,11 @@ function placerPositions(e,r,orange){
   r.reprises=true;
   r.positions=T.map(t=>position(e,x0,pousser?p.h-t-mc.zy:t,t));
   const P=r.positions,n=P.length,mini=Math.ceil(p.h/mc.zy-E);
-  if(n>mini)orange(`${n} positions au lieu de ${mini} : il le faut pour découper chaque trou en entier et garder un recouvrement. Des trous moins longs peuvent en demander moins.`);
+  if(n>mini)orange(`${n} positions au lieu de ${mini} : il le faut pour découper chaque trou en entier et garder un recouvrement. ${r.cases.length?'« Une case = une passe » dans Barres peut l’éviter.':'Des trous moins longs peuvent en demander moins.'}`);
   // Chaque trou va dans la première position qui le contient en entier
   for(const t of r.trous){
     if(t.grand)continue;
-    t.pos=P.findIndex(q=>t.t0>=q.t-E&&t.t1<=q.t+mc.zy+E);
+    const g=t.grp||t;t.pos=P.findIndex(q=>g.t0>=q.t-E&&g.t1<=q.t+mc.zy+E);
     if(t.pos<0)return 'Un trou n’entre dans aucune position.';
     P[t.pos].trous++;for(const c of t.coupe)P[t.pos].elements.push({type:c.ile?'ile':t.type,pts:c});
   }
@@ -8649,6 +8659,21 @@ function placerPositions(e,r,orange){
   return null;
 }
 
+/* Hauteur de feuille la plus grande où chaque case se découpe en une passe. Renvoie null si c'est impossible. */
+function hauteurCases(e){
+  const mc=e.machine,rp=e.reprises,n=e.barres.nh+1,x=JSON.parse(JSON.stringify(e)),p=x.panneau;x.barres.egales=true;
+  const rec=Math.max(rp.croix?rp.taille+4:0,mc.bords?0:2*rp.depassement+1),demi=e.barres.largeur/2+e.barres.marge;
+  for(let h=Math.min(3000,Math.floor(n*mc.zy));h>n*mc.zy*0.6;h--){
+    p.h=h;const m=milieux(x).h,bH=bandes(m,demi,h),ints=espaces(bH,h).map(([a,b])=>[Math.max(a,p.mb),Math.min(b,h-p.mh)]);
+    if(ints.length!==n||ints.some(([a,b])=>b-a<10||b-a>mc.zy))continue;
+    if(p.trous){const os=ossature(x),l=x.structure.actif&&x.structure.fixation==='tubes'?visTubes(x,os).map(v=>v.cy):[p.retrait,h-p.retrait];for(const y of new Set(l))ints.push([y-p.diametre/2,y+p.diametre/2]);}
+    if(e.barres.passage==='gravure')ints.push(...bH);
+    if(!mc.bords)ints.push([h-0.5,h]);
+    const T=repartir(rp.sens==='pousser'?ints.map(([a,b])=>[h-b,h-a]):ints,h,mc.zy,+rp.arrondi,rec);
+    if(T&&T.length<=n)return h;
+  }
+  return null;
+}
 /* Choisit les départs de position : le moins possible, puis des avances régulières.
    Renvoie null si l'arrondi demandé empêche de contenir un trou en entier. */
 function repartir(ints,H,zone,pas,rec){
@@ -9114,6 +9139,10 @@ function construire(){
       if(!B().egales){B().egales=true;const c=milieux(etat);B().egales=false;c.v.forEach((x,i)=>{B()['v'+(i+1)]=arrondir(x,1);});c.h.forEach((x,i)=>{B()['h'+(i+1)]=arrondir(x,1);});}
     })),avec),
     ...BARRES_V.map(i=>siVisible(tableau(ligneNombre('barres.v'+i)),()=>!B().egales&&B().nv>=i)),...BARRES_H.map(i=>siVisible(tableau(ligneNombre('barres.h'+i)),()=>!B().egales&&B().nh>=i)),
+    siVisible(outil('Une case = une passe',()=>{
+      const h=hauteurCases(etat);if(h===null)return informer('Impossible avec ces réglages : réduis les marges ou la largeur des barres.');
+      B().egales=true;etat.panneau.h=h;valider(true);informer(`Hauteur mise à ${fr(h)} mm : ${B().nh+1} cases, une passe chacune.`);
+    },'Règle la hauteur de la planche pour que chaque case se découpe d’un coup. Si tu te décales un peu en remontant la planche, ça tombe dans la bande pleine, pas dans l’image.',true),()=>B().nh>0),
     siVisible(tableau(ligneChoix('barres.style')),grave),siVisible(tableau(...N('barres.pas')),()=>grave()&&B().style==='hachures'),
     siVisible(tableau(...N('barres.puissance','barres.vitesse')),grave),siVisible(tableau(ligneCoche('barres.voir')),avec),siVisible(infoBarres,avec),
     siVisible(aide('La gravure se fait sur le dessus : pose la belle face dessus. Un ruban de masquage limite les traces de fumée.'),grave),
