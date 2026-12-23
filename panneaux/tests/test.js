@@ -255,6 +255,27 @@ if(!PARTIE){
     return {a:f(()=>{}),c:f(e=>{e.ponts.auto=false;const r=calculer(e);e.ponts.plus=[[...r.versDessin([20,700]),...r.versDessin([80,700])]];}),s:f(e=>{e.ponts.tous=1000;})};});
   test('grand morceau attaché partout',!gm.a.t&&!gm.a.d.length&&[0,1].every(c=>{const y=gm.a.y.filter(q=>q[0]===c).map(q=>q[1]).sort((u,v)=>u-v);return y.length>=6&&y[0]<330&&y[y.length-1]>1170&&y.every((v,i)=>!i||v-y[i-1]<330);})&&!/un seul pont/.test(gm.a.al),JSON.stringify(gm.a));
   test('un seul pont signalé',!gm.c.t&&/un seul pont/.test(gm.c.al),JSON.stringify(gm.c));test('écart réglable',gm.s.y.length<gm.a.y.length);
+  // Pont au doigt qui prolonge les bords : deux membres de 60 et 20 mm face à face, puis contre le cadre
+  const epo=await p.evaluate(()=>{const f=(plus,g=()=>{},face)=>{const e=etatDepart();e.panneau.l=400;e.panneau.h=390;e.panneau.trous=false;e.motif.type='image';e.motif.finesse=0;e.ponts.auto=false;
+      Object.assign(e.image,{l:360,h:350,c:[[0,0,360,0,360,350,0,350],[150,220,210,220,210,349,150,349],[180,1,200,1,200,160,180,160]]});e.panneau.h=390;g(e);const r0=calculer(e);
+      e.ponts.plus=plus.map(([a,b])=>[...r0.versDessin(a),...r0.versDessin(b)]);const r=calculer(e,face);
+      const bois=booleen(CL.ClipType.ctDifference,[versCl(r.contour)],r.trous.flatMap(t=>[t.nominal,...(t.iles||[])].map((c,i)=>{const q=versCl(c);if(CL.Clipper.Orientation(q)===(i>0))q.reverse();return q;})));
+      const large=y=>etendue(booleen(CL.ClipType.ctIntersection,bois,[rect(100,y,300,y+0.2)]).map(versMm)),coupe=y=>{const b=large(y);return [b.x0,b.x1];};
+      return {w:[245,225,210,190,145].map(coupe),f:r.ponts.map(q=>!!q.f),d:r.positions.length?r.positions.flatMap((q,i)=>fichierPosition(e,r,i,'coupe').defauts):[],g:r.gravures.length,t:r.tombent.length,aire:r.trous.reduce((s,t)=>s+t.aire,0)};};
+    const m=[[[210,240],[210,180]]];return {a:f(m),droit:f(m,e=>{e.ponts.epouser=false;}),g:f(m,e=>{e.ponts.graver=true;}),dos:f(m,e=>{e.structure.actif=true;},'arriere'),dev:f(m,e=>{e.structure.actif=true;}),mur:f([[[20,100],[200,100]]])};});
+  const larg=epo.a.w.map(([a,b])=>b-a);
+  test('le pont prolonge les deux bords',Math.abs(larg[0]-60)<1&&Math.abs(larg[4]-20)<1&&larg.every((v,i)=>!i||v<=larg[i-1]+0.3)&&larg[2]>28&&larg[2]<56&&epo.a.f[0],JSON.stringify(epo.a));
+  test('pont droit si décoché',!epo.droit.f[0]&&Math.abs(epo.droit.w[2][1]-epo.droit.w[2][0]-4)<0.1,JSON.stringify(epo.droit));
+  test('pont suivi : fichiers justes',Object.values(epo).every(q=>!q.d.length),JSON.stringify(epo));test('pont suivi gravé',epo.g.g>=1);
+  test('pont suivi : dos en miroir',Math.abs(epo.dos.aire-epo.dev.aire)<0.01&&epo.dos.w.every((q,i)=>Math.abs(q[0]-(400-epo.dev.w[i][1]))<0.05),JSON.stringify([epo.dos.w,epo.dev.w]));
+  // Beaucoup de ponts au hasard : jamais de fichier faux, le bois ajouté ne fait rien tomber de plus
+  const ha=await p.evaluate(()=>{let g=7;const al=()=>(g=(g*16807)%2147483647)/2147483647,garde=JSON.stringify(etat);let n=0;const faux=[];etat.panneau.trous=true;
+    for(let k=0;k<150;k++){etat.ponts.plus=[];etat.ponts.largeur=[3,4,8][k%3];etat.ponts.graver=k%5===0;etat.barres.nh=k%4===3?1:0;etat.barres.passage=['gravure','ecartee'][k%2];calculMaintenant();const t0=res.tombent.length;
+      for(let i=0;i<3;i++){toucherPont([al()*etat.panneau.l,al()*etat.panneau.h]);etat.ponts.moins=[];calculMaintenant();}
+      n+=etat.ponts.plus.length;const d=res.positions.length?res.positions.flatMap((q,i)=>fichierPosition(etat,res,i,'coupe').defauts):[];
+      const nan=res.ponts.some(q=>q.f&&q.f.flat().some(v=>!isFinite(v)));if(d.length||nan||res.tombent.length>t0)faux.push([k,d.slice(0,2),nan,t0,res.tombent.length]);}
+    etat=normaliser(JSON.parse(garde));calculMaintenant();return {n,faux};});
+  test('ponts au hasard',ha.n>100&&!ha.faux.length,JSON.stringify(ha).slice(0,600));
   const gp=await morceauxBois({ponts:{graver:true}});test('ponts gravés',gp.grav>=6&&!gp.defauts.length&&/S150 F6000/.test(gp.nc[0]),gp.grav);
   for(const passage of ['gravure','cachee','ecartee'])for(const cadrage of ['contenir','couvrir','etirer']){
     const v=await morceauxBois({barres:{nv:1,nh:1,passage},image:{cadrage},panneau:{h:380}});test(`barres et image ${passage} ${cadrage}`,!v.hz&&!v.defauts.length&&v.tailles.length===1&&v.tombent===0,[v.hz,v.defauts,v.tailles]);}

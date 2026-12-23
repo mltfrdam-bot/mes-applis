@@ -7837,7 +7837,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.2';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '4.3';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7867,7 +7867,7 @@ function etatDepart(){
     marche:{cle:'',faits:[]},marcheAr:{cle:'',faits:[]},
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
     image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,nom:'',l:0,h:0,c:[]},
-    ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,plus:[],moins:[]},
+    ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,epouser:true,plus:[],moins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
       v1:100,v2:200,v3:300,v4:400,v5:500,v6:600,h1:300,h2:600,h3:900,h4:1200,h5:1500,h6:1800,h7:2000,h8:2100,h9:2200,h10:2300},
     grille:{pmin:50,pmax:100,np:5,vmin:200,vmax:800,nv:5,taille:10},
@@ -7987,6 +7987,7 @@ const COCHES = {
   'machine.bords':['Bords déjà coupés (pas de contour)','Ta feuille est déjà à la bonne taille : seuls les trous sont découpés.'],
   'machine.dxfKerf':['DXF et SVG : appliquer le kerf','À cocher seulement si ton logiciel de découpe ne compense pas le trait.'],
   'ponts.auto':['Ponts automatiques','L’appli relie tous les morceaux qui tomberaient, au plus court.'],
+  'ponts.epouser':['Les ponts au doigt suivent le dessin','Le pont prolonge les bords des deux morceaux qu’il relie. Décoché : pont droit.'],
   'ponts.graver':['Graver le dessin sur les ponts','Le pont se voit moins : le dessin continue dessus, avec le style de gravure de la section Barres.'],
   'barres.egales':['Barres réparties régulièrement','Décoche pour choisir la position de chaque barre.'],
   'barres.voir':['Montrer les barres dans l’aperçu','En pointillés gris : elles sont cachées derrière la feuille.'],
@@ -8269,34 +8270,72 @@ function rectanglePont([a,b],l){
   const p=[a[0]-u[0]*x,a[1]-u[1]*x],q=[b[0]+u[0]*x,b[1]+u[1]*x];
   const c=versCl([[p[0]-v[0],p[1]-v[1]],[q[0]-v[0],q[1]-v[1]],[q[0]+v[0],q[1]+v[1]],[p[0]+v[0],p[1]+v[1]]]);if(!CL.Clipper.Orientation(c))c.reverse();return c;
 }
+/* Pont qui prolonge les bords des deux morceaux reliés. bords : contours des vides, en mm. Renvoie un contour en mm.
+   À chaque bout, on mesure le bois de part et d'autre du pont en s'y enfonçant peu à peu : cela donne la largeur
+   et la direction de chaque bord. Une courbe douce relie ensuite les bords des deux bouts. */
+function formePont([a,b],l,bords){
+  const L=Math.hypot(b[0]-a[0],b[1]-a[1]);if(L<0.5)return null;
+  const u=[(b[0]-a[0])/L,(b[1]-a[1])/L],v=[-u[1],u[0]],plafond=Math.max(6*l,40),fond=borner(L*0.8,5,30),pas=0.5;
+  // Repère du pont : x le long, y en travers
+  const M=plafond+fond+5,segs=[];
+  for(const c of bords){const q=c.map(z=>{const x=z[0]-a[0],y=z[1]-a[1];return [x*u[0]+y*u[1],x*v[0]+y*v[1]];});
+    for(let i=0;i<q.length;i++){const s=q[i],t=q[(i+1)%q.length];if(Math.max(s[0],t[0])<-M||Math.min(s[0],t[0])>L+M||Math.min(Math.abs(s[1]),Math.abs(t[1]))>M&&s[1]*t[1]>0)continue;segs.push([s,t]);}}
+  // Bord du bois au-dessus (c=1) ou au-dessous (c=-1) de l'axe, à l'abscisse x
+  const bord=(x,c)=>{let m=1/0;for(const [s,t] of segs)if((s[0]>x)!==(t[0]>x)){const y=(s[1]+(t[1]-s[1])*(x-s[0])/(t[0]-s[0]))*c;if(y>0&&y<m)m=y;}return m;};
+  // Longueur de bois sur l'axe, à partir de chaque bout
+  const bois=dr=>{let m=1/0;for(const [s,t] of segs)if((s[1]>0)!==(t[1]>0)){const x=s[0]-s[1]*(t[0]-s[0])/(t[1]-s[1]),d=dr?x-L:-x;if(d>0.3&&d<m)m=d;}return m;};
+  const bout=(dr,c)=>{
+    const max=Math.min(fond,bois(dr)-0.3),y=[];
+    for(let d=pas;d<=max;d+=pas){const w=bord(dr?L+d+0.0007:-d-0.0007,c);if(w>plafond)break;y.push(w);}
+    // On garde l'endroit le plus profond où le bord file à peu près dans le sens du pont
+    for(let n=y.length-1;n>=6;n--){const p=(y[n-6]-y[n])/(6*pas);if(Math.abs(p)<=0.9)return {d:(n+1)*pas,y:y[n],p,ev:0};}   // p : pente en allant vers l'autre bout
+    // Sinon c'est le cadre ou le flanc d'un morceau : simple évasement, enfoncé jusqu'à toucher le bois
+    const ev=Math.min(l,L*0.2),Y=l/2+ev;let d=1.5;while(d<max&&bord(dr?L+d+0.0007:-d-0.0007,c)<Y)d+=pas;
+    return {d:Math.max(0.3,Math.min(d,max)),y:l/2,p:0,ev};
+  };
+  const evase=(ev,s)=>ev?ev*borner(1-s/(4*ev),0,1)**2:0;   // congé arrondi contre un bord droit
+  const cote=c=>{const A=bout(false,c),B=bout(true,c),T=L+A.d+B.d,lim=Math.min(0.8,30/T),pa=borner(A.p,-lim,lim)*T,pb=-borner(B.p,-lim,lim)*T;
+    return {x0:-A.d,x1:L+B.d,f:x=>{const t=(x+A.d)/T,t2=t*t,t3=t2*t;return c*((2*t3-3*t2+1)*A.y+(t3-2*t2+t)*pa+(3*t2-2*t3)*B.y+(t3-t2)*pb+evase(A.ev,x)+evase(B.ev,L-x));}};};
+  const H=cote(1),B=cote(-1),N=Math.max(12,Math.ceil(L/1.5)),pts=c=>{
+    const o=c>0?H:B,r=[[o.x0,o.f(o.x0)]];
+    for(let i=0;i<=N;i++){const x=L*i/N,h=H.f(x),g=B.f(x),m=(h+g)/2;r.push([x,c>0?Math.max(h,m+l/2):Math.min(g,m-l/2)]);}   // jamais plus fin que le réglage
+    r.push([o.x1,o.f(o.x1)]);return r;};
+  return [...pts(-1),...pts(1).reverse()].map(([x,y])=>[a[0]+u[0]*x+v[0]*y,a[1]+u[1]*x+v[1]*y]);
+}
+/* Contour d'un pont pour les calculs, agrandi de g tout autour si besoin */
+function contourPont(q,l,g=0){
+  if(!q.f)return [rectanglePont(q.s,l+2*g)];
+  const c=versCl(q.f);if(!CL.Clipper.Orientation(c))c.reverse();const r=CL.Clipper.SimplifyPolygon(c,CL.PolyFillType.pftNonZero);return g?decaler(r,g):r;
+}
 /* Pose les ponts dans les vides. Renvoie les vides restants, les ponts et les parties à graver. */
 function poserPonts(e,vides,versFeuille){
   const p=e.ponts,l=p.largeur,ponts=[],dessus=[],sortie=[];let fragiles=0;
   const manuels=versFeuille.flatMap(v=>p.plus.map((s,i)=>({s:[v([s[0],s[1]]),v([s[2],s[3]])],i}))),enleves=versFeuille.flatMap(v=>p.moins.map(q=>v(q)));
-  for(const m of manuels)ponts.push({s:m.s,i:m.i,auto:false});
+  const bords=p.epouser&&manuels.length?vides.flatMap(t=>[t.cl,...(t.iles||[])].map(versMm)):[];
+  for(const m of manuels){if(p.epouser)m.f=formePont(m.s,l,bords);ponts.push({s:m.s,f:m.f,i:m.i,auto:false});}
   for(const t of vides){
     t.iles=(t.iles||[]).filter(c=>Math.abs(aireCl(c))>=p.ignorer);
     const ici=[];
     if(p.auto&&t.iles.length)for(const s of reseau(t,p.nombre,p.tous)){
       const m=[(s[0][0]+s[1][0])/2,(s[0][1]+s[1][1])/2];
       if(enleves.some(q=>Math.hypot(q[0]-m[0],q[1]-m[1])<Math.max(3,l)))continue;
-      ponts.push({s,auto:true});ici.push(s);
+      ponts.push({s,auto:true});ici.push({s});
     }
-    if(manuels.length){const b=etendue([versMm(t.cl)]);for(const {s} of manuels)if(Math.max(s[0][0],s[1][0])>=b.x0&&Math.min(s[0][0],s[1][0])<=b.x1&&Math.max(s[0][1],s[1][1])>=b.y0&&Math.min(s[0][1],s[1][1])<=b.y1)ici.push(s);}
+    if(manuels.length){const b=etendue([versMm(t.cl)]);for(const q of manuels){const z=etendue([q.f||q.s]);if(z.x1>=b.x0&&z.x0<=b.x1&&z.y1>=b.y0&&z.y0<=b.y1)ici.push(q);}}
     // Un grand morceau tenu par un seul pont casserait
     for(const c of t.iles){
       const q=versMm(c),b=etendue([q]);if(Math.max(b.x1-b.x0,b.y1-b.y0)<p.tous/2)continue;
-      if(ici.filter(s=>s.some(z=>distancePoint(z,q)<1.5)).length===1)fragiles++;
+      if(ici.filter(({s})=>s.some(z=>distancePoint(z,q)<1.5)).length===1)fragiles++;
     }
     if(!ici.length){sortie.push(t);continue;}
-    const R=ici.map(s=>rectanglePont(s,l));
-    for(const g of regions(CL.ClipType.ctDifference,[t.cl,...t.iles],R))if(decaler([g.cl,...g.iles],-0.15).length)sortie.push({type:'motif',cl:g.cl,iles:g.iles});
-    if(p.graver)for(let i=0;i<R.length;i++)for(const g of regions(CL.ClipType.ctIntersection,[t.cl,...t.iles],[R[i]]))dessus.push({g,s:ici[i]});
+    const R=ici.map(q=>contourPont(q,l));
+    for(const g of regions(CL.ClipType.ctDifference,[t.cl,...t.iles],R.flat()))if(decaler([g.cl,...g.iles],-0.15).length)sortie.push({type:'motif',cl:g.cl,iles:g.iles});
+    if(p.graver)for(let i=0;i<R.length;i++)for(const g of regions(CL.ClipType.ctIntersection,[t.cl,...t.iles],R[i]))dessus.push({g,q:ici[i]});
   }
   return {vides:sortie,ponts,dessus,fragiles};
 }
 /* Contour gravé d'un pont : ses deux longs côtés sont déjà découpés */
-const bordPont=([a,b],l)=>(p,q)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,d=z=>((z[0]-a[0])*(b[1]-a[1])-(z[1]-a[1])*(b[0]-a[0]))/L;return Math.abs(Math.abs(d(p))-l/2)<0.01&&Math.abs(d(p)-d(q))<0.02;};
+const bordPont=({s:[a,b],f},l)=>f?(p,q)=>[p,q,[(p[0]+q[0])/2,(p[1]+q[1])/2]].every(z=>distancePoint(z,f)<0.02):(p,q)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,d=z=>((z[0]-a[0])*(b[1]-a[1])-(z[1]-a[1])*(b[0]-a[0]))/L;return Math.abs(Math.abs(d(p))-l/2)<0.01&&Math.abs(d(p)-d(q))<0.02;};
 
 /* ---------- 4. Calcul complet du panneau ---------- */
 function calculer(e,face='avant'){
@@ -8472,7 +8511,7 @@ function calculer(e,face='avant'){
   // Ponts
   const pose=poserPonts(e,trous,versFeuille);
   trous.length=0;for(const t of pose.vides)trous.push(t);
-  for(const {g,s} of pose.dessus)graver(g,bordPont(s,e.ponts.largeur));
+  for(const {g,q} of pose.dessus)graver(g,bordPont(q,e.ponts.largeur));
   // Compensation du trait : un trou se réduit d'un demi-trait
   const bons=[];
   for(const t of trous){
@@ -8501,7 +8540,7 @@ function calculer(e,face='avant'){
     const M=q=>[p.l-q[0],q[1]],ret=c=>Object.assign(c.map(M).reverse(),'ile' in c?{ile:c.ile}:{}),retR=b=>[p.l-b[2],b[1],p.l-b[0],b[3]];
     for(const t of bons){t.nominal=ret(t.nominal);if(t.iles)t.iles=t.iles.map(ret);t.coupe=t.coupe.map(ret);if(t.type==='percage')t.cx=p.l-t.cx;}
     for(const g of gravures){g.nominal=ret(g.nominal);g.iles=g.iles.map(ret);g.traits=g.traits.map(t=>t.map(M));g.b=etendue(g.traits);}
-    for(const q of pose.ponts)q.s=q.s.map(M);
+    for(const q of pose.ponts){q.s=q.s.map(M);if(q.f)q.f=q.f.map(M);}
     for(const t of os.tubes)t.r=retR(t.r);
     barresR=barresR.map(retR);zoneR=zoneR.map(ret);const v=versDessin;versDessin=q=>v(M(q));
   }
@@ -8809,7 +8848,7 @@ function ordonner(elements,depart){
    Les pointes (feuilles, griffes) sont normales : on ne garde que les passages étroits et les longues tiges. */
 function chercherMinces(e,r){
   const m=e.reprises.mini,bois=booleen(CL.ClipType.ctDifference,[versCl(r.contour)],r.trous.map(t=>{const c=versCl(t.nominal);if(!CL.Clipper.Orientation(c))c.reverse();return c;}));
-  const gros=decaler(decaler(bois,-m/2+0.02),m/2),ponts=r.ponts.map(p=>rectanglePont(p.s,e.ponts.largeur+2*m));
+  const gros=decaler(decaler(bois,-m/2+0.02),m/2),ponts=r.ponts.flatMap(p=>contourPont(p,e.ponts.largeur,m));
   const sortie=[];
   for(const g of regions(CL.ClipType.ctDifference,bois,[...gros,...ponts])){
     if(!decaler([g.cl,...g.iles],-0.1).length)continue;
@@ -9273,7 +9312,7 @@ function construire(){
   majs.push(()=>{const p=etat.ponts,t=res.tombent.length,n=res.minces?res.minces.length:0;
     infoPonts.textContent=`${res.ponts.length} pont(s). `+(t?`${t} morceau(x) vont tomber. `:'Aucun morceau ne tombera. ')+(n?`${n} endroit(s) trop fin(s).`:res.minces?'Aucun endroit trop fin.':'')+(p.plus.length+p.moins.length?` À la main : ${p.plus.length} ajouté(s), ${p.moins.length} enlevé(s).`:'');});
   const ponts=section('Ponts et solidité',true,aide('Un morceau de bois entouré de vide tombe à la découpe. Un pont est une petite attache qui le retient.'),infoPonts,
-    tableau(ligneCoche('ponts.auto'),...N('ponts.largeur','ponts.nombre','ponts.tous','ponts.ignorer'),ligneCoche('ponts.graver'),...N('reprises.mini')),
+    tableau(ligneCoche('ponts.auto'),...N('ponts.largeur','ponts.nombre','ponts.tous','ponts.ignorer'),ligneCoche('ponts.epouser'),ligneCoche('ponts.graver'),...N('reprises.mini')),
     outil('Ajouter ou enlever un pont au doigt',()=>changerModePonts(!modePonts),'Touche un vide pour ajouter un pont, touche un pont pour l’enlever. Le bouton « Ponts » de l’aperçu fait la même chose.'),
     outil('Oublier mes changements',()=>{etat.ponts.plus=[];etat.ponts.moins=[];valider();},'Revient aux seuls ponts automatiques.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
@@ -9606,7 +9645,7 @@ function preparerTraces(){
   const c=(p,pts,ouvert)=>{pts.forEach((q,i)=>i?p.lineTo(q[0],q[1]):p.moveTo(q[0],q[1]));if(!ouvert)p.closePath();};
   const bois=new Path2D();c(bois,res.contour);for(const t of res.trous){c(bois,t.nominal);for(const i of t.iles||[])c(bois,i);}
   const chute=new Path2D();for(const i of res.tombent)c(chute,i);
-  const lesPonts=new Path2D();for(const p of res.ponts)c(lesPonts,versMm(rectanglePont(p.s,etat.ponts.largeur)));
+  const lesPonts=new Path2D();for(const p of res.ponts)for(const q of contourPont(p,etat.ponts.largeur))c(lesPonts,versMm(q));
   const zone=new Path2D();for(const z of res.zone)c(zone,z);
   const parPos=res.positions.map((_,n)=>{const p=new Path2D();for(const t of res.trous)if(t.pos===n){c(p,t.nominal);for(const i of t.iles||[])c(p,i);}return p;}),grands=new Path2D(),fragiles=new Path2D();
   for(const t of res.trous){if(t.pos===-1){c(grands,t.nominal);for(const i of t.iles||[])c(grands,i);}if(res.fragiles&&res.fragiles.has(t))c(fragiles,t.nominal);}
@@ -9719,7 +9758,7 @@ let modePonts=false,appui=null;
 function changerModePonts(v){modePonts=v;if(v&&mode!=='matiere'){mode='matiere';majVue();}$('modePonts').setAttribute('aria-pressed',v);informer(v?'Touche un vide pour ajouter un pont, un pont pour l’enlever.':'Ponts au doigt : terminé.');dessiner();}
 function toucherPont(q){
   if(aAttendre())calculMaintenant();
-  const P=etat.ponts,rayon=Math.max(P.largeur/2,12/vue.k),d=p=>{const [a,b]=p.s,u=b[0]-a[0],v=b[1]-a[1],L=u*u+v*v,t=L?borner(((q[0]-a[0])*u+(q[1]-a[1])*v)/L,0,1):0;return Math.hypot(q[0]-a[0]-t*u,q[1]-a[1]-t*v);};
+  const P=etat.ponts,rayon=Math.max(P.largeur/2,12/vue.k),d=p=>{if(p.f&&contourPont(p,P.largeur).some(c=>CL.Clipper.PointInPolygon({X:Math.round(q[0]*U),Y:Math.round(q[1]*U)},c)))return 0;const [a,b]=p.s,u=b[0]-a[0],v=b[1]-a[1],L=u*u+v*v,t=L?borner(((q[0]-a[0])*u+(q[1]-a[1])*v)/L,0,1):0;return Math.hypot(q[0]-a[0]-t*u,q[1]-a[1]-t*v);};
   let m=null;for(const p of res.ponts){const x=d(p);if(x<rayon&&(!m||x<m.x))m={p,x};}
   if(m){
     if(m.p.auto)P.moins.push(res.versDessin([(m.p.s[0][0]+m.p.s[1][0])/2,(m.p.s[0][1]+m.p.s[1][1])/2]));else P.plus.splice(m.p.i,1);
