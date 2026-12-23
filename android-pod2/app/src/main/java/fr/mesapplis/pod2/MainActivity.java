@@ -27,11 +27,9 @@ import java.util.*;
 public class MainActivity extends Activity {
     private static final UUID CCCD = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb");
     private static final String[] DROITS = {Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT};
-    private static final int[] DUREES = {0, 30, 60, 60};
-    private static final String[] CONSIGNES = {"", "Ne bouge plus du tout, 30 secondes.", "Marche normalement, 1 minute.", "Trottine, 1 minute."};
     private static final UUID SERVICE = UUID.fromString("75f50001-e97c-43f9-9a1d-bd83438f6b99"),
             ECOUTE = UUID.fromString("75f50002-e97c-43f9-9a1d-bd83438f6b99"), ORDRES = UUID.fromString("75f50003-e97c-43f9-9a1d-bd83438f6b99");
-    private static final String DEMARRER = "2. ▶ Réveiller le Pod et démarrer (2 min 30)";
+    private static final String DEMARRER = "2. ▶ Réveiller le Pod et démarrer (7 min)";
     private static final int JOURNAL_MAX = 3_000_000;
 
     private static final class Vu { BluetoothDevice app; String nom; int rssi; String pub1 = "", pub2 = ""; int nPub, nDiff; }
@@ -53,16 +51,15 @@ public class MainActivity extends Activity {
     private long finEtape;
     private TextView etat, chrono, direct, apercu;
     private LinearLayout liste;
-    private Button bChercher, bTest, bTous;
-    private final StringBuilder echanges = new StringBuilder(), suivi = new StringBuilder();
+    private Button bChercher, bTest, bTous, bPasser;
+    private LinearLayout comptes;
+    private Reps reps = new Reps();
+    private long debutEtape;
+    private final Handler bips = new Handler(Looper.getMainLooper());
+    private android.media.ToneGenerator son;
+    private final StringBuilder echanges = new StringBuilder();
     private boolean reveil;            // réveil en cours
     private int numero, nEchanges, nEntretien;
-    private long debutTest, prochainSuivi, derMsg;
-    private byte[] derMouv, derAutre;
-    private final float[] acc = new float[1000];
-    private int nAcc;
-    private long accDebut, accFin;
-    private android.hardware.SensorManager capteurs;
     private TextToSpeech voix;
     private boolean voixPrete;
 
@@ -77,9 +74,10 @@ public class MainActivity extends Activity {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.VERTICAL);
         int p = dp(14); r.setPadding(p, p, p, dp(40));
-        texte(r, "👟 Essai Pod 2 — n° 2", 24, true);
+        texte(r, "👟 Essai Pod 2 — n° 3 · répétitions", 24, true);
         texte(r, "Éteins la montre COROS ou laisse-la loin, et ferme l'appli COROS : sinon elles gardent le Pod pour elles. "
-                + "Mets le Pod sur ta chaussure et secoue-le pour le réveiller.", 15, false);
+                + "Accroche le Pod au milieu du tee-shirt, bien serré, et secoue-le pour le réveiller. "
+                + "La voix te guide : mets le volume assez fort. Moins de 10, ou exercice sauté : pas grave, tu corriges à la fin.", 15, false);
         etat = texte(r, "Prêt.", 17, true);
         etat.setTextColor(Color.rgb(13, 71, 161));
         bChercher = bouton(r, "1. 🔍 Chercher le Pod", v -> chercher());
@@ -88,7 +86,10 @@ public class MainActivity extends Activity {
         bTous.setVisibility(View.GONE);
         bTest = bouton(r, DEMARRER, v -> { if (etape == 0) reveiller(); else finTest("arrêté avant la fin"); });
         bTest.setEnabled(false);
+        bPasser = bouton(r, "", v -> passer());
+        bPasser.setVisibility(View.GONE);
         chrono = texte(r, "", 26, true);
+        comptes = new LinearLayout(this); comptes.setOrientation(LinearLayout.VERTICAL); r.addView(comptes);
         direct = texte(r, "", 16, false);
         bouton(r, "3. 📋 Copier pour Claude", v -> copier());
         bouton(r, "💾 Journal complet (si Claude le demande)", v -> {
@@ -100,9 +101,8 @@ public class MainActivity extends Activity {
         apercu.setTextIsSelectable(true);
         ScrollView s = new ScrollView(this); s.setBackgroundColor(Color.WHITE); s.setFitsSystemWindows(true); s.addView(r);
         setContentView(s);
-        capteurs = (android.hardware.SensorManager) getSystemService(Context.SENSOR_SERVICE);
-        android.hardware.Sensor a = capteurs.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER);
-        if (a != null) capteurs.registerListener(accel, a, 20000);
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        try { son = new android.media.ToneGenerator(android.media.AudioManager.STREAM_MUSIC, 90); } catch (RuntimeException e) { noter("Bips impossibles : " + e.getMessage()); }
         if (!droits()) requestPermissions(DROITS, 1);
         h.post(battement);
     }
@@ -207,7 +207,7 @@ public class MainActivity extends Activity {
         if (etape > 0 || reveil) return;
         arreterScan(); deconnecter();
         pod = v; mesures = new Mesures(); lectures.clear(); refus.clear(); canaux.setLength(0); etapesTxt.setLength(0);
-        coupures = 0; essais = 0; echanges.setLength(0); suivi.setLength(0); nEchanges = 0; nEntretien = 0; dernier = ""; direct.setText(""); apercu.setText("");
+        coupures = 0; essais = 0; echanges.setLength(0); nEchanges = 0; nEntretien = 0; dernier = ""; direct.setText(""); apercu.setText("");
         liste.removeAllViews(); bTous.setVisibility(View.GONE);
         relier();
     }
@@ -291,9 +291,9 @@ public class MainActivity extends Activity {
         if (!pret || reveil) return;
         if (gatt.getService(SERVICE) == null) { dire("⚠️ Ce n'est pas un Pod 2 : le canal des ordres n'existe pas."); return; }
         reveil = true; bTest.setEnabled(false); bChercher.setEnabled(false);
-        mesures = new Mesures(); echanges.setLength(0); suivi.setLength(0); etapesTxt.setLength(0); nEchanges = 0; essaisFlux = 0;
-        derMouv = derAutre = null; derMsg = 0; coupures = 0; debutTest = SystemClock.elapsedRealtime();
-        dire("⏰ Je réveille le Pod… (secoue le pied)");
+        mesures = new Mesures(); echanges.setLength(0); etapesTxt.setLength(0); nEchanges = 0; essaisFlux = 0;
+        coupures = 0; reps = new Reps(); comptes.removeAllViews(); apercu.setText("");
+        dire("⏰ Je réveille le Pod… (secoue-le un peu)");
         envoyerReveil();
         h.postDelayed(verifier, 7000);
     }
@@ -308,32 +308,11 @@ public class MainActivity extends Activity {
             arreterReveil();
             bTest.setEnabled(pret); bChercher.setEnabled(true);
             etapesTxt.append("pas fait, le Pod n'envoie pas de mesures en continu");
-            annoncer("Le Pod ne répond pas. Pas besoin de courir.");
-            dire("😴 Le Pod n'envoie rien en continu (" + mesures.total + " réponses). Pas besoin de courir : 📋 copie le rapport.");
-            garder(); apercu.setText(rapport());
+            annoncer("Le Pod ne répond pas. Le test ne démarre pas.");
+            dire("😴 Le Pod n'envoie rien en continu (" + mesures.total + " réponses). 📋 copie le rapport.");
+            garder(); apercu.setText(court(rapport()));
         }
     };
-    private final android.hardware.SensorEventListener accel = new android.hardware.SensorEventListener() {
-        @Override public void onSensorChanged(android.hardware.SensorEvent e) {
-            if (nAcc >= acc.length) return;
-            if (nAcc == 0) accDebut = e.timestamp;
-            accFin = e.timestamp;
-            acc[nAcc++] = (float) Math.sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2]);
-        }
-        @Override public void onAccuracyChanged(android.hardware.Sensor s, int a) { }
-    };
-    /** Toutes les 5 s : pas du téléphone à côté du dernier message du Pod, pour déchiffrer. */
-    private void suivre() {
-        double hz = nAcc > 1 && accFin > accDebut ? (nAcc - 1) * 1e9 / (accFin - accDebut) : 0;
-        int p = hz > 10 ? Mesures.pas(acc, nAcc, hz) : 0;
-        nAcc = 0;
-        byte[] m = derMouv != null ? derMouv : derAutre;
-        long[] x = Mesures.mouvement(m);
-        suivi.append((SystemClock.elapsedRealtime() - debutTest) / 1000).append(" s | ").append(Mesures.ETAPES[etape]).append(" | ").append(p).append(" | ")
-             .append(x == null ? "- | -" : x[0] + " | " + x[1]).append(" | ").append(m == null ? "rien" : Mesures.hex(m)).append('\n');
-        derMouv = derAutre = null;
-    }
-
     private final BluetoothGattCallback retour = new BluetoothGattCallback() {
         @Override public void onConnectionStateChange(BluetoothGatt g, int statut, int e) {
             if (g != gatt) return;
@@ -420,7 +399,7 @@ public class MainActivity extends Activity {
             String x = Mesures.hex(v), t = Mesures.traduire(u, v), avant = lectures.get(k);
             String val = x + (t.isEmpty() ? "" : " = " + t);
             if (avant == null) lectures.put(k, val);
-            else if (!avant.endsWith(val) && avant.length() < 600) lectures.put(k, avant + " → " + Mesures.ETAPES[etape] + " : " + val);
+            else if (!avant.endsWith(val) && avant.length() < 600) lectures.put(k, avant + " → " + Reps.ETAPES[etape].nom + " : " + val);
             noter("Lu " + k + " : " + val);
         }
         finOp();
@@ -428,12 +407,12 @@ public class MainActivity extends Activity {
     private void recu(BluetoothGatt g, BluetoothGattCharacteristic c, byte[] v) {
         if (g != gatt) return;
         String u = c.getUuid().toString(), t = Mesures.traduire(u, v);
-        mesures.ajouter(u, v, etape, SystemClock.elapsedRealtime());
-        derMsg = SystemClock.elapsedRealtime();
+        mesures.ajouter(u, v, 0, SystemClock.elapsedRealtime());
+        if (etape > 0 && c.getUuid().equals(ECOUTE)) reps.ajouter(etape, (int) (SystemClock.elapsedRealtime() - debutEtape), v);
         if (reveil) echange("← " + (c.getUuid().equals(ECOUTE) ? "" : Mesures.court(u).substring(0, 4) + " ") + Mesures.hex(v));
-        else noter(Mesures.ETAPES[etape] + " " + Mesures.court(u) + " " + Mesures.hex(v));
+        else noter(Reps.ETAPES[etape].nom + " " + Mesures.court(u) + " " + Mesures.hex(v));
         long[] mv = Mesures.mouvement(v);
-        if (mv != null) { derMouv = v; t = "compteur " + mv[0] + " · cadence supposée " + mv[1]; } else derAutre = v;
+        if (mv != null) t = String.format(Locale.FRANCE, "distance %.1f m", mv[0] / 100.0);
         dernier = t.isEmpty() ? Mesures.court(u).substring(0, Math.min(8, Mesures.court(u).length())) + " : " + Mesures.hex(v) : t;
     }
     private String dernier = "";
@@ -441,7 +420,6 @@ public class MainActivity extends Activity {
     // ---------- Test guidé ----------
     private void demarrer() {
         reveil = false; h.removeCallbacks(verifier);
-        nAcc = 0; prochainSuivi = SystemClock.elapsedRealtime() + 5000;
         dire("✅ Le Pod envoie ses mesures ! Test en cours.");
         bTest.setEnabled(true);
         bChercher.setEnabled(false);
@@ -449,20 +427,84 @@ public class MainActivity extends Activity {
         bTest.setText("⏹ Arrêter le test");
     }
     private void etape(int n) {
-        etape = n; finEtape = SystemClock.elapsedRealtime() + DUREES[n] * 1000L;
-        etapesTxt.append(Mesures.ETAPES[n]).append(" à ").append(new SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(new Date())).append(" · ");
-        noter("=== Étape : " + Mesures.ETAPES[n]);
-        annoncer(CONSIGNES[n]);
+        clore();
+        if (n >= Reps.ETAPES.length) { finTest("terminé"); return; }
+        Reps.Etape e = Reps.ETAPES[n];
+        etape = n; debutEtape = SystemClock.elapsedRealtime();
+        finEtape = e.genre == Reps.ATTENTE ? Long.MAX_VALUE : debutEtape + e.duree * 1000L;
+        etapesTxt.append(e.nom).append(" à ").append(new SimpleDateFormat("HH:mm:ss", Locale.FRANCE).format(new Date())).append(" · ");
+        noter("=== Étape : " + e.nom);
+        boolean prep = e.genre == Reps.PREP;
+        bPasser.setVisibility(e.genre == Reps.CALME ? View.GONE : View.VISIBLE);
+        bPasser.setText(e.genre == Reps.ATTENTE ? "▶ Continuer" : prep ? "⏭ Sauter : " + Reps.ETAPES[n + 1].nom : "⏹ Exercice fini");
+        if (e.genre == Reps.BIP) {
+            for (int k = 0; k < Reps.FOIS; k++) {
+                final int fois = k + 1;
+                bips.postDelayed(() -> { bip(false); parler("" + fois); }, k * (long) Reps.RYTHME);
+                bips.postDelayed(() -> bip(true), k * (long) Reps.RYTHME + Reps.RYTHME / 2);
+            }
+            bips.postDelayed(() -> parler("C'est fini."), Reps.FOIS * (long) Reps.RYTHME);
+        } else annoncer(e.dire);
+        if (prep) for (int k = 3; k > 0; k--) bips.postDelayed(() -> bip(true), e.duree * 1000L - k * 1000L);
+        afficher();
     }
+    /** Fin de l'étape en cours : durée réelle, et nombre de répétitions supposé (corrigé à la main ensuite). */
+    private void clore() {
+        bips.removeCallbacksAndMessages(null);
+        if (etape < 1) return;
+        Reps.Etape e = Reps.ETAPES[etape]; int d = (int) (SystemClock.elapsedRealtime() - debutEtape);
+        reps.ms[etape] = d;
+        if (e.exercice()) reps.faites[etape] = e.genre == Reps.BIP ? Math.min(Reps.FOIS, d / Reps.RYTHME) : Reps.FOIS;
+    }
+    private void passer() {
+        if (etape < 1) return;
+        etape(etape + (Reps.ETAPES[etape].genre == Reps.PREP ? 2 : 1));
+    }
+    /** Grave = 1re moitié (descendre, tirer), aigu = 2e moitié (monter, relâcher). */
+    private void bip(boolean aigu) {
+        if (son != null) son.startTone(aigu ? android.media.ToneGenerator.TONE_DTMF_D : android.media.ToneGenerator.TONE_DTMF_1, 220);
+    }
+    private void parler(String t) { if (voixPrete) voix.speak(t, TextToSpeech.QUEUE_FLUSH, null, "e"); }
     private void finTest(String comment) {
+        clore();
         h.removeCallbacks(envoi);
         etapesTxt.append(comment);
         noter("=== Test " + comment);
         etape = 0; chrono.setText("✅ Test " + comment);
+        bPasser.setVisibility(View.GONE);
         bTest.setText(DEMARRER); bTest.setEnabled(pret); bChercher.setEnabled(true);
-        annoncer("Test " + comment + ". Copie le rapport pour Claude.");
+        annoncer("Test " + comment + ". Corrige les nombres si besoin, puis copie le rapport.");
+        afficherComptes();
         garder();
-        apercu.setText(rapport());
+        apercu.setText(court(rapport()));
+    }
+    /** ✏️ Combien il en a vraiment fait : sert de référence au rapport. */
+    private void afficherComptes() {
+        comptes.removeAllViews();
+        texte(comptes, "✏️ Combien en as-tu vraiment fait ?", 18, true);
+        for (int i = 1; i < Reps.ETAPES.length; i++) {
+            if (!Reps.ETAPES[i].exercice() || reps.ms[i] == 0) continue;
+            final int e = i;
+            LinearLayout l = new LinearLayout(this); l.setGravity(android.view.Gravity.CENTER_VERTICAL); comptes.addView(l);
+            TextView nom = new TextView(this); nom.setText(Reps.ETAPES[i].nom); nom.setTextSize(17); nom.setTextColor(Color.rgb(33, 33, 33));
+            l.addView(nom, new LinearLayout.LayoutParams(0, -2, 1));
+            TextView n = new TextView(this); n.setText("" + reps.faites[i]); n.setTextSize(22); n.setTextColor(Color.rgb(13, 71, 161)); n.setGravity(android.view.Gravity.CENTER);
+            for (int pas : new int[]{-1, 1}) {
+                Button b = new Button(this); b.setText(pas < 0 ? "−" : "+"); b.setTextSize(22);
+                b.setOnClickListener(v -> { reps.faites[e] = Math.max(0, reps.faites[e] + pas); n.setText("" + reps.faites[e]); garder(); });
+                if (pas > 0) l.addView(n, new LinearLayout.LayoutParams(dp(48), -2));
+                l.addView(b, new LinearLayout.LayoutParams(dp(60), dp(54)));
+            }
+        }
+    }
+    private void afficher() {
+        Reps.Etape e = Reps.ETAPES[etape];
+        if (e.genre == Reps.ATTENTE) { chrono.setText(e.dire); return; }
+        long passe = SystemClock.elapsedRealtime() - debutEtape, s = Math.max(0, (e.duree * 1000L - passe + 999) / 1000);
+        if (e.genre == Reps.BIP) {
+            int k = (int) (passe / Reps.RYTHME); boolean un = passe % Reps.RYTHME < Reps.RYTHME / 2, tire = e.dire.equals("Tire");
+            chrono.setText(k >= Reps.FOIS ? "✅ " + e.nom : e.nom + "\n" + (k + 1) + " / " + Reps.FOIS + "  " + (un ? tire ? "⬇ TIRE" : "⬇ DESCENDS" : tire ? "⬆ RELÂCHE" : "⬆ MONTE"));
+        } else chrono.setText(e.dire + String.format(Locale.FRANCE, "\n%d:%02d", s / 60, s % 60));
     }
     private void annoncer(String t) {
         Vibrator v = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
@@ -472,22 +514,17 @@ public class MainActivity extends Activity {
     private final Runnable battement = new Runnable() {
         @Override public void run() {
             if (etape > 0) {
-                if (SystemClock.elapsedRealtime() >= prochainSuivi) { suivre(); prochainSuivi += 5000; }
-                long reste = finEtape - SystemClock.elapsedRealtime();
-                if (reste <= 0) { if (etape < 3) etape(etape + 1); else finTest("terminé"); }
-                if (etape > 0) {
-                    long s = Math.max(0, (finEtape - SystemClock.elapsedRealtime() + 999) / 1000);
-                    chrono.setText(String.format(Locale.FRANCE, "%d/3 · %s\n%d:%02d", etape, CONSIGNES[etape], s / 60, s % 60));
-                }
+                if (SystemClock.elapsedRealtime() >= finEtape) etape(etape + 1);
+                if (etape > 0) afficher();
             }
             if (pod != null) direct.setText(mesures.total + " messages reçus" + (dernier.isEmpty() ? "" : "\n" + dernier));
-            h.postDelayed(this, 500);
+            h.postDelayed(this, etape > 0 ? 100 : 500);
         }
     };
 
     // ---------- Rapport ----------
     private String rapport() {
-        StringBuilder s = new StringBuilder("👟 RAPPORT ESSAI POD 2 — n° 2\n");
+        StringBuilder s = new StringBuilder("👟 RAPPORT ESSAI POD 2 — n° 3 (répétitions)\n");
         s.append(new SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.FRANCE).format(new Date())).append(" · ")
          .append(Build.MANUFACTURER).append(' ').append(Build.MODEL).append(" · Android ").append(Build.VERSION.RELEASE).append('\n');
         if (pod == null) {
@@ -498,23 +535,15 @@ public class MainActivity extends Activity {
         s.append("Appareil : ").append(pod.nom).append(" · signal ").append(pod.rssi).append(" dBm · coupures : ").append(coupures).append('\n');
         s.append("État : ").append(etat.getText()).append('\n');
         s.append("Test : ").append(etapesTxt.length() == 0 ? "pas fait" : etapesTxt).append('\n');
-        s.append("Langage standard « course à pied » : ").append(mesures.standard() ? "OUI ✅" : canaux.indexOf("■ 1814") >= 0 ? "annoncé, mais aucune mesure reçue" : "non").append('\n');
-        if (!pod.pub1.isEmpty()) {
-            s.append("\nANNONCES (").append(pod.nPub).append(" reçues, ").append(pod.nDiff).append(" changements)\n").append(pod.pub1).append('\n');
-            if (!pod.pub2.equals(pod.pub1)) s.append(pod.pub2).append('\n');
-        }
-        s.append("\nCANAUX\n").append(canaux.length() == 0 ? "(aucun lu)\n" : canaux);
-        s.append("\nLECTURES\n");
-        for (Map.Entry<String, String> e : lectures.entrySet()) s.append(e.getKey()).append(" : ").append(e.getValue()).append('\n');
-        if (!refus.isEmpty()) {
-            s.append("\nREFUS\n");
-            for (Map.Entry<String, String> e : refus.entrySet()) s.append(e.getKey()).append(" : ").append(e.getValue()).append('\n');
-        }
-        s.append("\nRÉVEIL (→ envoyé, ← reçu, début seulement)\n").append(echanges.length() == 0 ? "(pas lancé)\n" : echanges);
-        if (suivi.length() > 0) s.append("\nSUIVI (temps | étape | pas/min du téléphone | compteur | octet 6 | message)\n").append(suivi);
-        s.append("\nMESSAGES (").append(mesures.total).append(")\n").append(mesures.rapport());
+        s.append("Batterie et lectures : ");
+        for (Map.Entry<String, String> e : lectures.entrySet()) if (e.getKey().matches("2a19|2a26|2a28")) s.append(e.getValue()).append(" · ");
+        s.append(mesures.total).append(" messages\n\n");
+        if (etapesTxt.indexOf("immobile") >= 0) s.append(reps.rapport());
+        else s.append("RÉVEIL (→ envoyé, ← reçu)\n").append(echanges.length() == 0 ? "(pas lancé)\n" : echanges).append("\nMESSAGES\n").append(mesures.rapport());
         return s.toString();
     }
+    /** À l'écran, sans les messages bruts (trop longs) ; la copie contient tout. */
+    private static String court(String t) { int i = t.indexOf("\nMESSAGES BRUTS"); return i < 0 ? t : t.substring(0, i) + "\n(+ les messages bruts, dans la copie)"; }
     private File dernierRapport() { return new File(getFilesDir(), "dernier-rapport.txt"); }
     private void garder() {
         try { Files.write(dernierRapport().toPath(), rapport().getBytes(StandardCharsets.UTF_8)); } catch (Exception e) { noter("Rapport pas gardé : " + e.getMessage()); }
@@ -525,7 +554,7 @@ public class MainActivity extends Activity {
         if (pod == null && vus.isEmpty() && dernierRapport().exists())
             try { t = new String(Files.readAllBytes(dernierRapport().toPath()), StandardCharsets.UTF_8); } catch (Exception ignored) { }
         ((ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("Essai Pod 2", t));
-        apercu.setText(t);
+        apercu.setText(court(t));
         Toast.makeText(this, "📋 Copié : colle-le dans la conversation", Toast.LENGTH_LONG).show();
     }
     @Override protected void onActivityResult(int c, int r, Intent d) {
@@ -538,10 +567,11 @@ public class MainActivity extends Activity {
         } catch (Exception e) { dire("⚠️ Pas enregistré : " + e.getMessage()); }
     }
     @Override protected void onDestroy() {
-        if (etape > 0) garder();
-        capteurs.unregisterListener(accel);
+        if (etape > 0) { clore(); garder(); }
+        bips.removeCallbacksAndMessages(null);
         h.removeCallbacksAndMessages(null);
         arreterScan(); deconnecter();
+        if (son != null) son.release();
         if (voix != null) voix.shutdown();
         super.onDestroy();
     }

@@ -21,8 +21,9 @@ jobs:
       - name: Tests
         working-directory: android-pod2
         run: |
-          javac -encoding UTF-8 -d /tmp/t app/src/main/java/fr/mesapplis/pod2/Mesures.java tests/TestMesures.java
+          javac -encoding UTF-8 -d /tmp/t app/src/main/java/fr/mesapplis/pod2/Mesures.java app/src/main/java/fr/mesapplis/pod2/Reps.java tests/TestMesures.java tests/TestReps.java
           java -cp /tmp/t fr.mesapplis.pod2.TestMesures
+          java -cp /tmp/t fr.mesapplis.pod2.TestReps
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Fabriquer et signer
