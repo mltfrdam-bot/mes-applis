@@ -393,6 +393,20 @@ if(!PARTIE){
    await p.evaluate(()=>{etat.barres.nh=etat.barres.nv=1;etat.images=[];valider(true);});await ouvrir(six('#fff','#111','#fff'));await bt('Tout enlever').click();await bt('✓ Valider').click();
    test('planche vide refusée',await p.getByRole('heading',{name:'Découper une planche'}).count()===1);
    for(const [x,y] of [[115,115],[320,115],[525,115],[115,320]])await toucher(x,y);await bt('✓ Valider').click();await p.waitForTimeout(600);const d=await vu();test('planche : grille existante gardée',d.b[0]===1&&d.b[1]===1&&d.n.length===4,JSON.stringify(d.b));
+   // Fusion de plusieurs images de la planche avant de valider
+   {const fus=async L=>{await bt('Fusionner des images').click();for(const [x,y] of L)await toucher(x,y);await p.waitForTimeout(100);await bt(`Placer les ${L.length} images`).click();await p.waitForTimeout(500);},texte=()=>p.evaluate(()=>[...document.querySelectorAll('dialog .dcorps')].pop().textContent);
+    await p.evaluate(()=>{etat.barres.nh=etat.barres.nv=0;etat.images=[];valider(true);});await ouvrir(six('#fff','#111','#fff'));
+    await bt('Fusionner des images').click();await bt('Annuler la fusion').click();test('planche : fusion annulée sans rien changer',/6 case/.test(await texte()));
+    await fus([[320,115],[115,115]]);test('planche : fenêtre de placement',await p.getByRole('heading',{name:'Fusionner deux images'}).count()===1);if(CAP)await p.screenshot({path:CAP+'/planche-fusion1.png'});
+    await bt('✓ Valider').click();await p.waitForTimeout(300);test('planche : cinq cases après fusion de deux',/6 image\(s\) gardée\(s\) : 5 case/.test(await texte()));if(CAP)await p.screenshot({path:CAP+'/planche-fusion2.png'});
+    await fus([[525,115],[115,320],[320,320]]);await bt('Centrer sur les autres').click();await p.getByRole('button',{name:'Annuler et fermer'}).last().click();test('planche : ✕ garde les choix',await bt('Placer les 3 images').isVisible());
+    await bt('Placer les 3 images').click();await p.waitForTimeout(300);await bt('✓ Valider').click();await p.waitForTimeout(300);
+    await bt('Case 1 : replacer').click();await p.waitForTimeout(300);await bt('✓ Valider').click();await p.waitForTimeout(300);
+    await bt('✓ Valider').click();await p.waitForTimeout(800);const g=await vu();   // 2 images côte à côte, 3 images côte à côte, 1 seule
+    test('planche : fusions de deux et de trois, trois cases',g.cases===3&&g.n.join()==='1,2,3'&&g.t===0&&Math.abs(g.r[0]-60/170)<0.02&&Math.abs(g.r[1]-90/170)<0.02&&Math.abs(g.r[2]-1)<0.02,JSON.stringify(g));
+    await ouvrir(six('#fff','#111','#fff'));await fus([[115,115],[320,115]]);await bt('✓ Valider').click();await p.waitForTimeout(300);await bt('Séparer les fusions').click();test('planche : fusion séparée',/6 case/.test(await texte()));
+    await bt('Tout enlever').click();await fus([[115,115],[320,115]]);await bt('✓ Valider').click();await p.waitForTimeout(300);await bt('✓ Valider').click();await p.waitForTimeout(400);
+    test('planche : une seule fusion devient l’image principale',await p.getByRole('heading',{name:'Régler l’image',exact:true}).count()===1);await bt('✓ Valider').click();await p.waitForTimeout(500);test('planche : image principale posée',await p.evaluate(()=>/ \+ /.test(etat.image.nom)&&etat.image.c.length>0));}
    // Images collées sans séparation : colonnes et lignes à la main
    await ouvrir(pl('colle','<rect width="640" height="440" fill="#fff"/><path d="M0 0L640 440M640 0L0 440M0 5H640M0 435H640" stroke="#000" stroke-width="12"/>'));await p.getByLabel('Colonnes',{exact:true}).last().selectOption('4');await p.getByLabel('Lignes',{exact:true}).last().selectOption('1');await bt('✓ Valider').click();await p.waitForTimeout(600);
    const e=await vu();test('planche : grille à la main',e.n.length===4&&e.r.every(v=>v<0.6),JSON.stringify(e));

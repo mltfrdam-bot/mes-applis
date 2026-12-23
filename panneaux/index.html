@@ -7842,7 +7842,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.8';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '4.9';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9718,7 +9718,7 @@ function pieceFusion(v){
   const L=x1-x0+1,H=y1-y0+1,coupe=(src,m)=>{const q=Math.min(1,m/Math.max(L,H)),c=el('canvas',{width:Math.max(1,Math.round(L*q)),height:Math.max(1,Math.round(H*q))});c.getContext('2d').drawImage(src,x0,y0,L,H,0,0,c.width,c.height);return c;};
   const plein=el('canvas',{width:w,height:h});plein.getContext('2d').putImageData(d,0,0);
   // Deux tailles : une légère pour l'écran, une fine pour le résultat. l, h : taille quand le grand côté vaut 1
-  const g=Math.max(L,H);return {nom:v.nom,l:L/g,h:H/g,net:{dessin:coupe(dessin,1600),plein:coupe(plein,1600)},vite:{dessin:coupe(dessin,500),plein:coupe(plein,500)},x:0,y:0,t:1,r:0,m:1};
+  const g=Math.max(L,H);return {nom:v.nom,l:L/g,h:H/g,part:g/Math.max(w,h),net:{dessin:coupe(dessin,1600),plein:coupe(plein,1600)},vite:{dessin:coupe(dessin,500),plein:coupe(plein,500)},x:0,y:0,t:1,r:0,m:1};
 }
 /* Peint les dessins, du fond vers l'avant. cote : points par unité. Renvoie un calque transparent. */
 function peindreFusion(P,o,cote,ox,oy,w,h,fin){
@@ -9735,11 +9735,11 @@ function peindreFusion(P,o,cote,ox,oy,w,h,fin){
   return c;
 }
 /* Fenêtre de placement : un doigt déplace, deux doigts agrandissent */
-function composer(n,P,regl){
+function composer(n,P,regl,suite){
   const o=regl||{cache:false,espace:0},T=900,V=2;   // la vue montre 2 fois la taille d'un dessin
   if(!regl){P[0].x=-0.35;P[1].x=0.35;P[0].t=P[1].t=0.9;}
   P=P.map(p=>({...p}));const reg={...o};let choix=P[1],demande=false;
-  const c=el('canvas',{className:'compo',width:T,height:T,ariaLabel:'Placement des deux images'}),cote=T/V;
+  const c=el('canvas',{className:'compo',width:T,height:T,ariaLabel:'Placement des images'}),cote=T/V;
   const coins=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{const X=i*p.l*p.t/2,Y=j*p.h*p.t/2,a=p.r*Math.PI/180;return [p.x+X*Math.cos(a)-Y*Math.sin(a),p.y+X*Math.sin(a)+Y*Math.cos(a)];});
   const dansBoite=(p,q)=>{const a=-p.r*Math.PI/180,X=q[0]-p.x,Y=q[1]-p.y,u=X*Math.cos(a)-Y*Math.sin(a),v=X*Math.sin(a)+Y*Math.cos(a);return Math.abs(u)<=p.l*p.t/2&&Math.abs(v)<=p.h*p.t/2;};
   const peindre=()=>{demande=false;const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,T,T);
@@ -9761,15 +9761,17 @@ function composer(n,P,regl){
     D.set(ev.pointerId,q);plusTard();
   });
   for(const t of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(t,ev=>D.delete(ev.pointerId));
-  const autre=()=>P.find(p=>p!==choix);
-  fenetre('Fusionner deux images',[el('p',{className:'aide'},'Glisse une image avec le doigt pour la déplacer, écarte deux doigts pour l’agrandir. Le cadre bleu montre l’image choisie.'),c,
-    el('div',{className:'boutons'},...B,bouton('Centrer sur l’autre',()=>{choix.x=autre().x;choix.y=autre().y;plusTard();}),bouton('Aligner en bas',()=>{const bas=p=>Math.max(...coins(p).map(q=>q[1]));choix.y+=bas(autre())-bas(choix);plusTard();}),bouton('Passer devant',()=>{P.sort((a,b)=>(a===choix)-(b===choix));plusTard();}),bouton('Miroir',()=>{choix.m*=-1;plusTard();})),
+  // Boîte de toutes les autres images
+  const autres=()=>{const E=P.filter(p=>p!==choix).flatMap(coins),X=E.map(q=>q[0]),Y=E.map(q=>q[1]);return {x:(Math.min(...X)+Math.max(...X))/2,y:(Math.min(...Y)+Math.max(...Y))/2,bas:Math.max(...Y)};};
+  fenetre(P.length>2?`Fusionner ${P.length} images`:'Fusionner deux images',[el('p',{className:'aide'},'Glisse une image avec le doigt pour la déplacer, écarte deux doigts pour l’agrandir. Le cadre bleu montre l’image choisie.'),c,
+    el('div',{className:'boutons'},...B,bouton(P.length>2?'Centrer sur les autres':'Centrer sur l’autre',()=>{const a=autres();choix.x=a.x;choix.y=a.y;plusTard();}),bouton('Aligner en bas',()=>{choix.y+=autres().bas-Math.max(...coins(choix).map(q=>q[1]));plusTard();}),bouton('Passer devant',()=>{P.sort((a,b)=>(a===choix)-(b===choix));plusTard();}),bouton('Miroir',()=>{choix.m*=-1;plusTard();})),
     el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},cache,'Cacher ce qui est derrière'))))),el('p',{className:'aide'},'Décoché : le blanc de l’image de devant est transparent, on voit celle de derrière. Coché : il la cache.'),...G.map(g=>g.l)],()=>{
     // Résultat net, noir sur blanc, avec un petit bord blanc autour
     const E=P.flatMap(coins),x0=Math.min(...E.map(q=>q[0])),x1=Math.max(...E.map(q=>q[0])),y0=Math.min(...E.map(q=>q[1])),y1=Math.max(...E.map(q=>q[1])),k=2000/Math.max(x1-x0,y1-y0),b=40,w=Math.round((x1-x0)*k)+2*b,h=Math.round((y1-y0)*k)+2*b;
     const r=el('canvas',{width:w,height:h}),x=r.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(peindreFusion(P,reg,k,b-x0*k,b-y0*k,w,h,true),0,0);
-    garderSource(n,{nom:P.map(p=>p.nom.replace(/\.\w+$/,'').slice(0,35)).join(' + '),dessin:r,l:w,h,svg:false,fusion:{P,reg},reglages:{cadre:{x0:0,y0:0,x1:w,y1:h},seuil:null,inverse:false,lissage:1,points:3}});
-    reglerImage(n);
+    const src={nom:P.map(p=>p.nom.replace(/\.\w+$/,'').slice(0,35)).join(' + '),dessin:r,l:w,h,svg:false,fusion:{P,reg},reglages:{cadre:{x0:0,y0:0,x1:w,y1:h},seuil:null,inverse:false,lissage:1,points:3}};
+    if(suite)return suite(src);
+    garderSource(n,src);reglerImage(n);
   },'large');
   maj();
 }
@@ -9904,35 +9906,64 @@ function grillePlanche(q,nx,ny){
 function enLecture(L){const R=[];for(const b of L.slice().sort((a,b)=>a.y0-b.y0)){const r=R.find(r=>(b.y0+b.y1)/2<r[0].y1&&(b.y0+b.y1)/2>r[0].y0);r?r.push(b):R.push([b]);}return R.flatMap(r=>r.sort((a,b)=>a.x0-b.x0));}
 function decouperPlanche(src){
   const q=lirePlanche(src),MAX=11;let L=[];
-  const choisir=l=>{L=enLecture(l).map((b,i)=>({...b,pris:i<MAX}));},c=el('canvas',{className:'compo',ariaLabel:'Planche, touche une image pour la garder ou non'}),info=el('p',{});c.style.cursor='pointer';
+  let F=null;   // images touchées pendant qu'on choisit une fusion
+  const choisir=l=>{F=null;L=enLecture(l).map((b,i)=>({...b,pris:i<MAX}));},c=el('canvas',{className:'compo',ariaLabel:'Planche, touche une image pour la garder ou non'}),info=el('p',{});c.style.cursor='pointer';
   const K=Math.min(1,900/Math.max(src.l,src.h));c.width=Math.round(src.l*K);c.height=Math.round(src.h*K);
   const inv=el('input',{type:'checkbox',checked:q.sombre}),cadre=el('input',{type:'checkbox',checked:true}),nombre=(t,v)=>el('select',{ariaLabel:t},...Array.from({length:8},(_,i)=>el('option',{value:i+1,selected:i+1===v},i+1)));
   const nx=nombre('Colonnes',3),ny=nombre('Lignes',2),cadrage=el('select',{ariaLabel:'Cadrage des images'},...CHOIX['image.cadrage'][1].map(([a,b])=>el('option',{value:a},b)));
   // Sans le cadre de chaque image : le panneau fait le sien
   const utile=b=>{if(!cadre.checked)return b;const r=resserrer(q,b,v=>(inv.checked?v:1-v)>0.9,0.12);return r.x0>b.x0||r.y0>b.y0||r.x1<b.x1||r.y1<b.y1?{x0:r.x0+(r.x0>b.x0),y0:r.y0+(r.y0>b.y0),x1:r.x1-(r.x1<b.x1),y1:r.y1-(r.y1<b.y1)}:b;};
+  // Les cases dans l'ordre : une image seule, ou un groupe d'images fusionnées
+  const cases=()=>{const R=[];for(const b of L)if(b.pris){if(!b.g)R.push({b});else if(!R.some(k=>k.g===b.g))R.push({g:b.g});}return R;};
+  const reglages=b=>{const u=utile(b);return {cadre:{x0:u.x0/q.k,y0:u.y0/q.k,x1:Math.min(src.l,u.x1/q.k),y1:Math.min(src.h,u.y1/q.k)},seuil:null,inverse:inv.checked,lissage:1,points:6};};
+  const separer=()=>{const n=L.filter(b=>b.g).length;L.forEach(b=>{delete b.g;});L.filter(b=>b.pris).slice(MAX).forEach(b=>{b.pris=false;});F=null;peindre();return n;};
+  // Les images choisies sont posées côte à côte, à la même échelle que sur la planche, puis placées au doigt
+  const placer=(M,g)=>{
+    let P=g&&g.src.fusion.P;
+    if(!g){
+      const V=M.map(b=>vectoriser(src,reglages(b)));if(V.some(v=>!v.c.length))return informer('Une de ces images est vide avec ces réglages.');
+      P=V.map((v,i)=>pieceFusion({nom:`${L.indexOf(M[i])+1}`,l:v.l,h:v.h,c:v.c}));
+      const G=M.map((b,i)=>{const u=utile(b);return Math.max(u.x1-u.x0,u.y1-u.y0)*P[i].part;}),f=1.7/Math.max(P.reduce((t,p,i)=>t+p.l*G[i],0),...P.map((p,i)=>p.h*G[i]));let X=-P.reduce((t,p,i)=>t+p.l*G[i]*f,0)/2;
+      P.forEach((p,i)=>{p.t=G[i]*f;p.x=X+p.l*p.t/2;X+=p.l*p.t;});
+    }
+    composer(0,P,g?g.src.fusion.reg:{cache:false,espace:0},r=>{
+      const a=cadreAjuste(r,r.reglages);if(a)r.reglages.cadre=a;   // serré sur le dessin fusionné
+      const n=g||{};n.src=r;if(!g)M.forEach(b=>{b.g=n;b.pris=true;});F=null;peindre();
+    });
+  };
+  const bFus=bouton('',()=>{if(!F){F=[];}else if(F.length<2){F=null;}else return placer(enLecture(F));peindre();}),bSep=bouton('Séparer les fusions',()=>separer()),vues=el('div',{className:'boutons'});
   const peindre=()=>{
-    const x=c.getContext('2d'),z=c.width/q.w;x.drawImage(src.dessin,0,0,c.width,c.height);let n=0;x.textAlign='center';x.textBaseline='middle';
+    bFus.textContent=!F?'Fusionner des images':F.length<2?'Annuler la fusion':`Placer les ${F.length} images`;bFus.setAttribute('aria-pressed',!!F);bSep.hidden=!L.some(b=>b.g);
+    const C=cases();vues.replaceChildren(...C.flatMap((k,i)=>{if(!k.g)return [];const r=k.g.src,z=r.reglages.cadre,m=90/Math.max(z.x1-z.x0,z.y1-z.y0),t=el('canvas',{width:Math.max(1,Math.round((z.x1-z.x0)*m)),height:Math.max(1,Math.round((z.y1-z.y0)*m))});t.style.cssText=`position:static;flex:none;width:${t.width}px;height:${t.height}px`;t.getContext('2d').drawImage(r.dessin,z.x0,z.y0,z.x1-z.x0,z.y1-z.y0,0,0,t.width,t.height);const b=bouton('',()=>placer(null,k.g));b.style.cssText='height:auto;padding:8px;display:flex;align-items:center;justify-content:center;gap:10px';b.append(t,`Case ${i+1} : replacer`);return [b];}));
+    const x=c.getContext('2d'),z=c.width/q.w;x.drawImage(src.dessin,0,0,c.width,c.height);x.textAlign='center';x.textBaseline='middle';
     for(const b of L){const u=utile(b),X=u.x0*z,Y=u.y0*z,l=(u.x1-u.x0)*z,h=(u.y1-u.y0)*z;
-      if(!b.pris){x.fillStyle='rgba(20,30,24,.7)';x.fillRect(X,Y,l,h);}x.strokeStyle=b.pris?'#e07b00':'#7c847f';x.lineWidth=c.width/180;x.strokeRect(X,Y,l,h);
-      if(b.pris){const R=Math.min(c.width/20,l/4);x.beginPath();x.arc(X+l/2,Y+h/2,R,0,7);x.fillStyle='#1557b0';x.fill();x.fillStyle='#fff';x.font=`700 ${Math.round(R*1.2)}px system-ui,sans-serif`;x.fillText(++n,X+l/2,Y+h/2);}}
+      if(!b.pris){x.fillStyle='rgba(20,30,24,.7)';x.fillRect(X,Y,l,h);}x.strokeStyle=F&&F.includes(b)?'#1557b0':b.pris?'#e07b00':'#7c847f';x.lineWidth=c.width/180;x.strokeRect(X,Y,l,h);
+      if(F&&F.includes(b)){x.fillStyle='rgba(21,87,176,.35)';x.fillRect(X,Y,l,h);}
+      if(b.pris){const R=Math.min(c.width/20,l/4);x.beginPath();x.arc(X+l/2,Y+h/2,R,0,7);x.fillStyle=b.g?'#217346':'#1557b0';x.fill();x.fillStyle='#fff';x.font=`700 ${Math.round(R*1.2)}px system-ui,sans-serif`;x.fillText(C.findIndex(k=>b.g?k.g===b.g:k.b===b)+1,X+l/2,Y+h/2);}}
     const pris=L.filter(b=>b.pris),petit=pris.length&&Math.min(...pris.map(b=>Math.max(b.x1-b.x0,b.y1-b.y0)/q.k))<350;
-    info.textContent=(pris.length?`${pris.length} image(s) gardée(s) : ${pris.length} case(s), une par image.`:'Aucune image gardée.')+(petit?' Ces images sont petites : les contours seront moins précis. Une planche plus grande donnera un meilleur résultat.':'');
+    info.textContent=F?`Touche les images à fusionner, 4 au plus, puis « Placer ». Choisies : ${F.length}.`:(pris.length?`${pris.length} image(s) gardée(s) : ${C.length} case(s)${C.some(k=>k.g)?'. En vert, les images fusionnées.':', une par image.'}`:'Aucune image gardée.')+(petit?' Ces images sont petites : les contours seront moins précis. Une planche plus grande donnera un meilleur résultat.':'');
   };
   const auto=()=>{const l=trouverImages(q);if(l.length<2){choisir(grillePlanche(q,+nx.value,+ny.value));informer('Séparation non trouvée : choisis les colonnes et les lignes.');}else{choisir(l);const cols=l.filter(b=>(b.y0+b.y1)/2<L[0].y1&&(b.y0+b.y1)/2>L[0].y0).length,lig=Math.round(l.length/cols);if(cols<=8&&lig<=8){nx.value=cols;ny.value=lig;}}peindre();};
-  const main=()=>{choisir(grillePlanche(q,+nx.value,+ny.value));peindre();};nx.addEventListener('change',main);ny.addEventListener('change',main);inv.addEventListener('change',peindre);cadre.addEventListener('change',peindre);
+  const main=()=>{choisir(grillePlanche(q,+nx.value,+ny.value));peindre();};nx.addEventListener('change',main);ny.addEventListener('change',main);for(const i of [inv,cadre])i.addEventListener('change',()=>{if(separer())informer('Fusions séparées : refais-les avec ce réglage.');});
   c.addEventListener('click',ev=>{const b=c.getBoundingClientRect(),z=Math.min(b.width/c.width,b.height/c.height)*c.width/q.w,X=(ev.clientX-b.left-(b.width-q.w*z)/2)/z,Y=(ev.clientY-b.top-(b.height-q.h*z)/2)/z,t=L.find(b=>X>=b.x0&&X<=b.x1&&Y>=b.y0&&Y<=b.y1);
-    if(!t)return;if(!t.pris&&L.filter(b=>b.pris).length>=MAX)return informer(`${MAX} images au plus sur une planche.`);t.pris=!t.pris;peindre();});
+    if(!t)return;
+    if(F){if(t.g)return informer('Déjà fusionnée. « Séparer les fusions » pour recommencer.');if(F.includes(t))F=F.filter(b=>b!==t);else if(F.length<4)F.push(t);else return informer('4 images au plus par fusion.');return peindre();}
+    if(t.g)return placer(null,t.g);
+    if(!t.pris&&cases().length>=MAX)return informer(`${MAX} images au plus sur une planche.`);t.pris=!t.pris;peindre();});
   const lig=(t,s)=>el('tr',{},el('th',{},t),el('td',{},s)),coche=(i,t)=>el('tr',{},el('td',{colSpan:2,className:'coche val'},el('label',{},i,t)));
   auto();
   fenetre('Découper une planche d’images',[el('p',{className:'aide'},'Chaque image numérotée ira dans sa case. Touche une image pour l’enlever ou la remettre.'),c,info,
-    el('div',{className:'boutons'},bouton('Recherche automatique',auto),bouton('Tout garder',()=>{L.forEach((b,i)=>{b.pris=i<MAX;});peindre();}),bouton('Tout enlever',()=>{L.forEach(b=>{b.pris=false;});peindre();})),
+    el('div',{className:'boutons'},bouton('Recherche automatique',auto),bouton('Tout garder',()=>{for(const b of L)if(!b.pris&&cases().length<MAX)b.pris=true;peindre();}),bouton('Tout enlever',()=>{F=null;L.forEach(b=>{b.pris=false;delete b.g;});peindre();}),bFus,bSep),vues,
+    el('p',{className:'aide'},'« Fusionner des images » : touche 2 ou 3 images, place-les avec le doigt, elles ne font plus qu’une case.'),
     el('p',{className:'aide'},'Si la séparation est mauvaise, donne le nombre de colonnes et de lignes de la planche.'),
     el('table',{},el('tbody',{},lig('Colonnes',nx),lig('Lignes',ny),lig('Cadrage',cadrage),coche(inv,'Le bois est en blanc'),coche(cadre,'Enlever le cadre de chaque image'))),
     el('p',{className:'aide'},'« Le bois est en blanc » : coche si les panneaux sont blancs sur un fond foncé. Le cadre s’enlève car le panneau fait déjà le sien.')],()=>{
-    const pris=L.filter(b=>b.pris);if(pris.length<2){informer('Garde au moins 2 images.');return false;}
-    const S=pris.map(b=>{const u=utile(b);return {...src,reglages:{cadre:{x0:u.x0/q.k,y0:u.y0/q.k,x1:Math.min(src.l,u.x1/q.k),y1:Math.min(src.h,u.y1/q.k)},seuil:null,inverse:inv.checked,lissage:1,points:6}};}),V=S.map(z=>vectoriser(z,z.reglages));
+    if(F&&F.length){informer('Termine la fusion : « Placer les images », ou annule-la.');return false;}
+    const pris=cases();if(!pris.length||(pris.length<2&&!pris[0].g)){informer('Garde au moins 2 images.');return false;}
+    if(pris.length===1){garderSource(0,pris[0].g.src);etat.motif.type='image';reglerImage(0);return;}   // tout en un seul dessin : image principale
+    const S=pris.map(k=>k.g?k.g.src:{...src,reglages:reglages(k.b)}),V=S.map(z=>vectoriser(z,z.reglages));
     if(V.some(v=>v.points>60000)){informer('Dessin trop détaillé.');return false;}
-    const vides=V.map((v,i)=>v.c.length?0:i+1).filter(Boolean);if(vides.length){informer(`Image ${vides.join(', ')} : rien à découper. Enlève-la ou change « Le bois est en blanc ».`);return false;}
+    const vides=V.map((v,i)=>v.c.length?0:i+1).filter(Boolean);if(vides.length){informer(`Case ${vides.join(', ')} : rien à découper. Enlève-la ou change « Le bois est en blanc ».`);return false;}
     const B=etat.barres,N=pris.length;etat.motif.type='image';
     if((B.nh+1)*(B.nv+1)!==N||B.passage!=='tableaux'){if((B.nh+1)*(B.nv+1)!==N){B.nv=0;B.nh=N-1;}B.passage='tableaux';B.egales=true;const h=hauteurCases(etat);if(h!==null)etat.panneau.h=h;}
     etat.images=[];sourcesCases.clear();
