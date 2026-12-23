@@ -7841,7 +7841,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.5';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '4.6';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9635,6 +9635,20 @@ function alleger(p,tol){
   }
   return l.slice(0,-1).filter((_,i)=>garde[i]);
 }
+/* Morceaux de bois (f <= 0) d'une image : numéro de chaque point, et boîte, surface et contact avec le bord de chacun */
+function morceauxImage(f,w,h){
+  const num=new Int32Array(w*h),L=[null],pile=[];
+  for(let d=0;d<f.length;d++){
+    if(f[d]>0||num[d])continue;const n=L.length,m={x0:w,y0:h,x1:-1,y1:-1,aire:0,bord:false};L.push(m);num[d]=n;pile.push(d);
+    while(pile.length){
+      const o=pile.pop(),x=o%w,y=(o-x)/w;m.aire++;if(x<m.x0)m.x0=x;if(x>m.x1)m.x1=x;if(y<m.y0)m.y0=y;if(y>m.y1)m.y1=y;
+      if(!x||!y||x===w-1||y===h-1)m.bord=true;
+      if(x&&!num[o-1]&&f[o-1]<=0){num[o-1]=n;pile.push(o-1);}if(x<w-1&&!num[o+1]&&f[o+1]<=0){num[o+1]=n;pile.push(o+1);}
+      if(y&&!num[o-w]&&f[o-w]<=0){num[o-w]=n;pile.push(o-w);}if(y<h-1&&!num[o+w]&&f[o+w]<=0){num[o+w]=n;pile.push(o+w);}
+    }
+  }
+  return {num,L};
+}
 /* Image + réglages -> contours des vides, dans un repère où Y monte */
 function vectoriser(src,g){
   const c=g.cadre,cl=Math.max(1,c.x1-c.x0),ch=Math.max(1,c.y1-c.y0),k=(src.svg?2200:1400)/Math.max(cl,ch),w=Math.max(8,Math.round(cl*k)),h=Math.max(8,Math.round(ch*k));
@@ -9646,9 +9660,16 @@ function vectoriser(src,g){
   gris=flouter(gris,w,h,Math.round(g.lissage+(src.svg?0:Math.min(6,Math.max(0,k-1)*0.7))));
   const seuil=g.seuil??seuilAuto(gris),f=new Float32Array(w*h),s=g.inverse?-1:1;
   for(let i=0;i<f.length;i++)f[i]=s*(gris[i]-seuil)/64;
-  const mini=(g.points/1000*Math.max(w,h))**2;
+  const mini=(g.points/1000*Math.max(w,h))**2;let M=null;
+  // Morceaux effacés au doigt : gardés comme des points de l'image d'origine
+  if(g.effaces&&g.effaces.length){
+    M=morceauxImage(f,w,h);const ote=new Set();
+    for(const q of g.effaces){const x=Math.floor((q[0]-c.x0)*w/cl),y=Math.floor((q[1]-c.y0)*h/ch);if(x>=0&&y>=0&&x<w&&y<h&&M.num[y*w+x])ote.add(M.num[y*w+x]);}
+    if(ote.size)for(let i=0;i<f.length;i++)if(ote.has(M.num[i])){f[i]=1;M.num[i]=0;}
+    for(const n of ote)M.L[n]=null;
+  }
   const l=contours(f,w,h).filter(p=>aireMm(p)>=Math.max(2,mini)).map(p=>alleger(p,src.svg?0.25:0.35)).filter(p=>p.length>2);
-  return {l:w,h,seuil,c:l.map(p=>p.flatMap(q=>[Math.round(q[0]*10)/10,Math.round((h-1-q[1])*10)/10])),points:l.reduce((n,p)=>n+p.length,0)};
+  return {l:w,h,seuil,c:l.map(p=>p.flatMap(q=>[Math.round(q[0]*10)/10,Math.round((h-1-q[1])*10)/10])),points:l.reduce((n,p)=>n+p.length,0),f,mini,M};
 }
 async function lireImage(f){
   const svg=/svg/i.test(f.type)||/\.svg$/i.test(f.name);let blob=f;
@@ -9675,17 +9696,28 @@ async function importerImage(f,n=0){
   if(n)sourcesCases.set(n,s);else source=s;
   reglerImage(n);
 }
+/* Cadre collé au dessin, en points de l'image d'origine. Ce qui touche le bord du cadre actuel est un fond ou un reste : on l'ignore,
+   sauf s'il n'y a rien d'autre. Renvoie null s'il n'y a pas de dessin. */
+function cadreAjuste(src,g){
+  const v=vectoriser(src,g),M=v.M||morceauxImage(v.f,v.l,v.h),c=g.cadre;let L=M.L.filter(m=>m&&m.aire>=Math.max(4,v.mini));if(L.some(m=>!m.bord))L=L.filter(m=>!m.bord);
+  if(!L.length)return null;
+  const kx=(c.x1-c.x0)/v.l,ky=(c.y1-c.y0)/v.h,b=(k,f)=>L.reduce((a,m)=>f(a,m[k]),L[0][k]);
+  return {x0:c.x0+b('x0',Math.min)*kx,y0:c.y0+b('y0',Math.min)*ky,x1:c.x0+(b('x1',Math.max)+1)*kx,y1:c.y0+(b('y1',Math.max)+1)*ky};
+}
 /* Fenêtre avant / après, avec recadrage au doigt */
 const sourcePrincipale=()=>source;
 function reglerImage(n=0){
   const source=n?sourcesCases.get(n):sourcePrincipale();
   if(!source)return refuser('Image absente','L’image d’origine n’est plus en mémoire. Importe-la de nouveau pour changer ses réglages.');
-  const g=JSON.parse(JSON.stringify(source.reglages)),K=Math.min(1,700/Math.max(source.l,source.h));let v=null,att;
-  const av=el('canvas',{width:Math.round(source.l*K),height:Math.round(source.h*K),ariaLabel:'Image d’origine, à recadrer'}),ap=el('canvas',{ariaLabel:'Résultat'}),etatI=el('p',{});
+  const g={effaces:[],...JSON.parse(JSON.stringify(source.reglages))},K=Math.min(1,700/Math.max(source.l,source.h));let v=null,att;
+  const av=el('canvas',{width:Math.round(source.l*K),height:Math.round(source.h*K),ariaLabel:'Image d’origine, à recadrer'}),ap=el('canvas',{ariaLabel:'Résultat, touche un morceau pour l’effacer'}),etatI=el('p',{});
+  // Huit poignées : 4 coins, 4 côtés. echAv : points d'écran par point du dessin affiché
+  const POIGNEES=[[0,0],[1,0],[1,1],[0,1],[0.5,0],[1,0.5],[0.5,1],[0,0.5]],echAv=()=>{const b=av.getBoundingClientRect();return Math.min(b.width/av.width,b.height/av.height)||0.5;};
   const peindreAv=()=>{
     const x=av.getContext('2d'),c=g.cadre;x.drawImage(source.dessin,0,0,av.width,av.height);
     x.fillStyle='rgba(20,30,24,.6)';const a=c.x0*K,b=c.y0*K,d=c.x1*K,e=c.y1*K;x.fillRect(0,0,av.width,b);x.fillRect(0,e,av.width,av.height-e);x.fillRect(0,b,a,e-b);x.fillRect(d,b,av.width-d,e-b);
-    x.strokeStyle='#e07b00';x.lineWidth=3;x.strokeRect(a,b,d-a,e-b);
+    const u=1/echAv();x.strokeStyle='#e07b00';x.lineWidth=2*u;x.strokeRect(a,b,d-a,e-b);
+    for(const [i,j] of POIGNEES){const X=borner(a+(d-a)*i,6*u,av.width-6*u),Y=borner(b+(e-b)*j,6*u,av.height-6*u);x.fillStyle='#fff';x.fillRect(X-6*u,Y-6*u,12*u,12*u);x.strokeRect(X-6*u,Y-6*u,12*u,12*u);}
   };
   const calcul=()=>{
     clearTimeout(att);v=vectoriser(source,g);
@@ -9704,16 +9736,46 @@ function reglerImage(n=0){
   const inv=el('input',{type:'checkbox',checked:g.inverse});inv.addEventListener('change',()=>{g.inverse=inv.checked;plusTard();});
   // Recadrage : on trace un rectangle avec le doigt
   let dep=null;const pt=ev=>{const b=av.getBoundingClientRect(),q=Math.min(b.width/av.width,b.height/av.height),ox=(b.width-av.width*q)/2,oy=(b.height-av.height*q)/2;return [borner((ev.clientX-b.left-ox)/q/K,0,source.l),borner((ev.clientY-b.top-oy)/q/K,0,source.h)];};
-  let ancien=null;
-  av.addEventListener('pointerdown',ev=>{av.setPointerCapture(ev.pointerId);dep=pt(ev);ancien=g.cadre;});
-  av.addEventListener('pointermove',ev=>{if(!dep)return;const q=pt(ev);g.cadre={x0:Math.round(Math.min(dep[0],q[0])),y0:Math.round(Math.min(dep[1],q[1])),x1:Math.round(Math.max(dep[0],q[0])),y1:Math.round(Math.max(dep[1],q[1]))};peindreAv();});
-  const fin=()=>{if(!dep)return;dep=null;const c=g.cadre;if(c.x1-c.x0<source.l*0.03||c.y1-c.y0<source.h*0.03)g.cadre=ancien;peindreAv();plusTard();};
+  let ancien=null,prise=null;const entiere=()=>g.cadre.x0<=0&&g.cadre.y0<=0&&g.cadre.x1>=source.l&&g.cadre.y1>=source.h;
+  av.addEventListener('pointerdown',ev=>{
+    av.setPointerCapture(ev.pointerId);const q=dep=pt(ev),c=ancien=g.cadre,u=1/(echAv()*K),w=c.x1-c.x0,h=c.y1-c.y0;let m=entiere()?14*u:Math.min(26*u,Math.max(10*u,Math.min(w,h)*0.4));prise=null;
+    for(const [i,j] of POIGNEES){const d=Math.hypot(c.x0+w*i-q[0],c.y0+h*j-q[1]);if(d<m){m=d;prise=[i,j];}}
+    // Sur un trait, entre deux poignées : on prend ce côté
+    if(!prise&&!entiere()){const t=14*u,X=q[0]>c.x0&&q[0]<c.x1,Y=q[1]>c.y0&&q[1]<c.y1;prise=Y&&Math.abs(q[0]-c.x0)<t?[0,0.5]:Y&&Math.abs(q[0]-c.x1)<t?[1,0.5]:X&&Math.abs(q[1]-c.y0)<t?[0.5,0]:X&&Math.abs(q[1]-c.y1)<t?[0.5,1]:X&&Y?'tout':null;}
+  });
+  av.addEventListener('pointermove',ev=>{
+    if(!dep)return;const q=pt(ev),c=ancien,dx=q[0]-dep[0],dy=q[1]-dep[1],mx=source.l*0.03,my=source.h*0.03;
+    // Image entière : un geste en diagonale depuis un côté trace un nouveau rectangle
+    if(prise&&prise!=='tout'&&prise.includes(0.5)&&c.x0<=0&&c.y0<=0&&c.x1>=source.l&&c.y1>=source.h&&Math.abs(prise[0]===0.5?dx:dy)*echAv()*K>20)prise=null;
+    if(prise==='tout'){const x=borner(dx,-c.x0,source.l-c.x1),y=borner(dy,-c.y0,source.h-c.y1);g.cadre={x0:c.x0+x,y0:c.y0+y,x1:c.x1+x,y1:c.y1+y};}
+    else if(prise){const n={...c},[i,j]=prise;if(i===0)n.x0=borner(c.x0+dx,0,c.x1-mx);if(i===1)n.x1=borner(c.x1+dx,c.x0+mx,source.l);if(j===0)n.y0=borner(c.y0+dy,0,c.y1-my);if(j===1)n.y1=borner(c.y1+dy,c.y0+my,source.h);g.cadre=n;}
+    else g.cadre={x0:Math.min(dep[0],q[0]),y0:Math.min(dep[1],q[1]),x1:Math.max(dep[0],q[0]),y1:Math.max(dep[1],q[1])};
+    peindreAv();
+  });
+  const fin=()=>{if(!dep)return;dep=null;const c=g.cadre;if(c===ancien)return;if(c.x1-c.x0<source.l*0.029||c.y1-c.y0<source.h*0.029)g.cadre=ancien;peindreAv();plusTard();};
   av.addEventListener('pointerup',fin);av.addEventListener('pointercancel',fin);
+  // Effacer un morceau : on le touche dans l'image de droite
+  const remettre=bouton('Remettre les morceaux effacés',()=>{g.effaces=[];calcul();majEfface();}),majEfface=()=>{remettre.hidden=!g.effaces.length;};
+  ap.style.cursor='pointer';
+  ap.addEventListener('click',ev=>{
+    calcul();const b=ap.getBoundingClientRect(),q=Math.min(b.width/ap.width,b.height/ap.height),e=q*ap.width/v.l,X=Math.floor((ev.clientX-b.left-(b.width-ap.width*q)/2)/e),Y=Math.floor((ev.clientY-b.top-(b.height-ap.height*q)/2)/e);
+    // Le point de bois le plus proche du doigt
+    let m=null;const R=Math.ceil(12/e);for(let y=Math.max(0,Y-R);y<=Math.min(v.h-1,Y+R);y++)for(let x=Math.max(0,X-R);x<=Math.min(v.l-1,X+R);x++)if(v.f[y*v.l+x]<=0){const d=(x-X)**2+(y-Y)**2;if(d<=R*R&&(!m||d<m.d))m={d,x,y};}
+    if(!m){informer('Touche un morceau beige pour l’effacer.');return;}
+    const c=g.cadre;g.effaces.push([c.x0+(m.x+0.5)*(c.x1-c.x0)/v.l,c.y0+(m.y+0.5)*(c.y1-c.y0)/v.h]);calcul();majEfface();informer('Morceau effacé.');
+  });
+  const ajuster=()=>{
+    // Deux fois : le second passage est plus précis, l'image recadrée étant agrandie
+    const garde=g.cadre;let c=cadreAjuste(source,g);if(!c)return informer('Aucun dessin trouvé dans le cadre.');
+    const mx=(c.x1-c.x0)*0.02+2,my=(c.y1-c.y0)*0.02+2,s0=g.seuil;g.seuil=+seuil.value;g.cadre={x0:Math.max(garde.x0,c.x0-mx),y0:Math.max(garde.y0,c.y0-my),x1:Math.min(garde.x1,c.x1+mx),y1:Math.min(garde.y1,c.y1+my)};c=cadreAjuste(source,g)||c;
+    g.seuil=s0;g.cadre=c;peindreAv();calcul();informer('Cadre collé au dessin.');
+  };
+  majEfface();
   peindreAv();calcul();
-  fenetre(n?`Régler l’image de la case ${n}`:'Régler l’image',[el('p',{className:'aide'},'Trace un rectangle avec ton doigt sur l’image de gauche pour garder seulement cette partie. Si elle a déjà un cadre, reste à l’intérieur : le panneau fait son propre cadre. À droite : le bois en beige, les vides en blanc.'),
+  fenetre(n?`Régler l’image de la case ${n}`:'Régler l’image',[el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
     el('div',{className:'avap'},el('figure',{},el('figcaption',{},'Avant'),av),el('figure',{},el('figcaption',{},'Après'),ap)),
-    el('div',{className:'boutons'},bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();})),
-    el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},inv,'Inverser : le blanc devient du bois'))))),lSeuil,lNet,lLisse,etatI],()=>{
+    el('div',{className:'boutons'},bouton('Coller au dessin',ajuster,true),remettre,bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();})),
+    el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},inv,'Inverser : le blanc devient du bois'))))),lSeuil,lNet,lLisse,el('p',{className:'aide'},'« Coller au dessin » serre le cadre sur les bords du dessin. Si l’image a déjà un cadre ou un fond, trace d’abord un rectangle à l’intérieur, ou efface-les.'),etatI],()=>{
     calcul();
     if(!v.c.length){informer('Rien à découper avec ces réglages.');return false;}
     if(v.points>60000){informer('Dessin trop détaillé : augmente le lissage ou le nettoyage.');return false;}
@@ -9721,6 +9783,7 @@ function reglerImage(n=0){
     if(n)poserCase(n,{cadrage:imageDe(etat,n)?.cadrage||etat.image.cadrage,...d});else{Object.assign(etat.image,d);etat.ponts.plus=[];etat.ponts.moins=[];}
     etat.motif.type='image';mode='matiere';valider(true);
   },'large');
+  requestAnimationFrame(peindreAv);
 }
 
 /* ---------- 10 ter. Une image par case ---------- */

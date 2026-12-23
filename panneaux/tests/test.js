@@ -348,6 +348,27 @@ if(!PARTIE){
   test('pont automatique enlevé',await p.evaluate(()=>res.ponts.length)===n0-1&&await p.evaluate(()=>etat.ponts.moins.length)===1);
   await p.click('#annuler');await p.waitForTimeout(400);test('annuler un pont',await p.evaluate(()=>res.ponts.length)===n0);
   if(CAP)await p.screenshot({path:CAP+'/ponts.png'});
+  // Cadre à poignées, effacement d'un morceau et cadre collé au dessin (fond gris, feuille blanche, dessin, ombre)
+  await p.evaluate(()=>{window.garde=JSON.stringify(etat);});
+  await p.setInputFiles('#fichierImage',{name:'cadre.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#6b746d"/><rect x="20" y="20" width="160" height="160" fill="#fff"/><path d="M60 50h70v60l20 10-40 20-60-10z"/><rect x="70" y="160" width="60" height="6"/></svg>')});await p.waitForTimeout(500);
+  const Av=p.getByLabel('Image d’origine, à recadrer'),Ap=p.getByLabel('Résultat, touche un morceau pour l’effacer'),lieu=(l,x,y)=>l.evaluate((c,[x,y])=>{c.scrollIntoView({block:'nearest'});const b=c.getBoundingClientRect(),q=Math.min(b.width/c.width,b.height/c.height);return [b.left+(b.width-c.width*q)/2+x*c.width*q,b.top+(b.height-c.height*q)/2+y*c.height*q];},[x,y]);
+  const tirer=async(x0,y0,x1,y1)=>{const A=await lieu(Av,x0,y0),B=await lieu(Av,x1,y1);await p.mouse.move(...A);await p.mouse.down();await p.mouse.move((A[0]+B[0])/2,(A[1]+B[1])/2);await p.mouse.move(...B);await p.mouse.up();await p.waitForTimeout(350);};
+  const cadreVu=()=>Av.evaluate(c=>{const x=c.getContext('2d'),d=x.getImageData(0,0,c.width,c.height).data,o=(X,Y)=>{const i=4*(Y*c.width+X);return d[i]>200&&d[i+1]>90&&d[i+1]<160&&d[i+2]<60;};let a=c.width,b=c.height,e=0,f=0;for(let y=0;y<c.height;y++){let n=0;for(let X=0;X<c.width;X++)if(o(X,y))n++;if(n>c.width*0.12){b=Math.min(b,y);f=Math.max(f,y);}}for(let X=0;X<c.width;X++){let n=0;for(let y=0;y<c.height;y++)if(o(X,y))n++;if(n>c.height*0.12){a=Math.min(a,X);e=Math.max(e,X);}}return [a/c.width,b/c.height,(e+1)/c.width,(f+1)/c.height];});
+  const pres=(a,b,t=0.015)=>a.every((v,i)=>Math.abs(v-b[i])<t);
+  await tirer(.12,.12,.88,.88);const k1=await cadreVu();test('cadre tracé',pres(k1,[.12,.12,.88,.88]),k1);
+  await tirer(.88,.5,.8,.5);const k2=await cadreVu();test('cadre : poignée de côté',pres(k2,[.12,.12,.8,.88]),k2);
+  await tirer(.12,.12,.15,.16);const k3=await cadreVu();test('cadre : poignée de coin',pres(k3,[.15,.16,.8,.88]),k3);
+  await tirer(.4,.6,.45,.58);const k4=await cadreVu();test('cadre : déplacé',pres(k4,[.2,.14,.85,.86]),k4);
+  await tirer(.2,.3,.13,.3);const k5=await cadreVu();test('cadre : côté pris hors poignée',pres(k5,[.13,.14,.85,.86]),k5);
+  const versAp=(x,y)=>lieu(Ap,(x-k5[0])/(k5[2]-k5[0]),(y-k5[1])/(k5[3]-k5[1]));
+  await p.mouse.click(...await versAp(.5,.815));await p.waitForTimeout(300);test('morceau effacé',await p.getByRole('button',{name:'Remettre les morceaux effacés'}).isVisible());
+  await p.getByRole('button',{name:'Coller au dessin'}).click();await p.waitForTimeout(400);if(CAP)await p.screenshot({path:CAP+'/cadre.png'});
+  await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(400);
+  const co=await p.evaluate(()=>{const c=source.reglages.cadre;return [c.x0/source.l,c.y0/source.h,c.x1/source.l,c.y1/source.h];});test('cadre collé au dessin',pres(co,[.25,.25,.75,.7],0.0012),co);
+  await p.evaluate(()=>reglerImage());await p.waitForTimeout(300);await p.getByRole('button',{name:'Remettre les morceaux effacés'}).click();await p.getByRole('button',{name:'Reprendre toute l’image'}).click();await p.waitForTimeout(200);await tirer(.12,.12,.88,.88);
+  await p.getByRole('button',{name:'Coller au dessin'}).click();await p.waitForTimeout(300);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(400);
+  const c2=await p.evaluate(()=>{const c=source.reglages.cadre;return [c.x0/source.l,c.y0/source.h,c.x1/source.l,c.y1/source.h,source.reglages.effaces.length];});test('cadre collé, morceau remis',pres(c2.slice(0,4),[.25,.25,.75,.83],0.0012)&&c2[4]===0,c2);
+  await p.evaluate(()=>{etat=normaliser(JSON.parse(window.garde));source=null;valider(true);});await p.waitForTimeout(400);
   // Images des cases, au doigt
   await p.click('#modePonts');await p.evaluate(()=>{window.garde=JSON.stringify(etat);});
   await p.evaluate(()=>{etat.panneau.h=780;etat.barres.nh=1;valider(true);});await p.waitForTimeout(500);
