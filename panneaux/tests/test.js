@@ -348,6 +348,32 @@ if(!PARTIE){
   test('pont automatique enlevé',await p.evaluate(()=>res.ponts.length)===n0-1&&await p.evaluate(()=>etat.ponts.moins.length)===1);
   await p.click('#annuler');await p.waitForTimeout(400);test('annuler un pont',await p.evaluate(()=>res.ponts.length)===n0);
   if(CAP)await p.screenshot({path:CAP+'/ponts.png'});
+  // Fusion de deux images : placement, devant / derrière, espace, reprise, et dans une case
+  await p.evaluate(()=>{window.garde=JSON.stringify(etat);});
+  {const im=(nom,x)=>({name:nom+'.svg',mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/>${x}</svg>`)}),carre=im('carre','<path d="M10 10h80v80h-80z"/>'),bague=im('bague','<path d="M20 20h60v60h-60z"/><path d="M40 40h20v20h-20z" fill="#fff"/>');
+   const bt=n=>p.getByRole('button',{name:n}).last(),ok=async()=>{await bt('✓ Valider').click();await p.waitForTimeout(400);},second=async(b,f)=>{const [fc]=await Promise.all([p.waitForEvent('filechooser'),bt(b).click()]);await fc.setFiles(f);await p.waitForTimeout(400);},regle=(n,v)=>p.getByRole('slider',{name:n}).fill(String(v));
+   // Surfaces de bois et nombre de morceaux du dessin obtenu, rapportés au grand côté
+   const bilan=()=>p.evaluate(()=>{const i=etat.image,v=vectoriser(source,source.reglages),M=morceauxImage(v.f,v.l,v.h).L.filter(m=>m&&m.aire>50),g=Math.max(...['x','y'].map(k=>Math.max(...M.map(m=>m[k+'1']))-Math.min(...M.map(m=>m[k+'0']))+1));return {nom:i.nom,n:M.length,aire:M.reduce((s,m)=>s+m.aire,0)/g/g,L:(Math.max(...M.map(m=>m.x1))-Math.min(...M.map(m=>m.x0))+1)/g,H:(Math.max(...M.map(m=>m.y1))-Math.min(...M.map(m=>m.y0))+1)/g,c:i.c.length};});
+   await p.setInputFiles('#fichierImage',carre);await p.waitForTimeout(400);await second('Ajouter une autre image',bague);await ok();
+   const z=await p.locator('.compo').boundingBox(),q=Math.min(z.width,z.height),X=z.x+z.width/2,Y=z.y+z.height/2;
+   await ok();await ok();const f1=await bilan();   // côte à côte : 0,9 de large chacun, centres à 0,7
+   test('fusion : deux dessins en un',/carre \+ bague/.test(f1.nom)&&f1.n===1&&Math.abs(f1.L-1)<0.01&&Math.abs(f1.H-0.9/1.6)<0.01,JSON.stringify(f1));
+   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await bt('Centrer sur l’autre').click();await regle('Taille',45);await ok();await ok();const f2=await bilan();
+   test('fusion : devant, soudé, le vide reste ouvert',f2.n===1&&Math.abs(f2.aire-(1-(0.5/3)**2))<0.006&&f2.c===3,JSON.stringify(f2));
+   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await regle('Espace autour de l’image de devant',10);if(CAP)await p.screenshot({path:CAP+'/fusion.png'});await ok();await ok();const f3=await bilan();
+   test('fusion : espace autour',f3.n===2&&f3.aire<f2.aire-0.03&&f3.aire>f2.aire-0.06,JSON.stringify(f3));
+   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await regle('Espace autour de l’image de devant',0);await p.getByLabel('L’image de devant cache').uncheck();await ok();await ok();const f4=await bilan();
+   test('fusion : transparence',f4.n===1&&Math.abs(f4.aire-1)<0.006,JSON.stringify(f4));
+   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await p.mouse.move(X,Y);await p.mouse.down();await p.mouse.move(X+q*.2,Y-q*.3,{steps:4});await p.mouse.up();await p.waitForTimeout(200);await ok();await ok();const f5=await bilan();
+   test('fusion : glissé au doigt',f5.H>f5.L+0.01||f5.L<0.999||f5.aire<0.95,JSON.stringify(f5));
+   await second('Fusionner avec une autre image',carre);await ok();await ok();await ok();const f6=await bilan();test('fusion : une troisième image',(f6.nom.match(/\+/g)||[]).length===2&&f6.c>0,f6.nom);
+   // Dans une case, sans toucher à l'image principale
+   const nomP=await p.evaluate(()=>{etat.panneau.l=390;etat.panneau.h=780;Object.assign(etat.barres,{nh:1,nv:0,passage:'tableaux'});poserCase(2,{cadrage:'contenir',...etat.image});valider(true);calculMaintenant();ouvrirCase(2);return etat.image.nom;});
+   await second('Fusionner avec une autre image',bague);await ok();await ok();await ok();const f7=await p.evaluate(()=>[etat.image.nom,etat.images[0].nom,etat.images.length]);test('fusion dans une case',f7[0]===nomP&&/bague$/.test(f7[1])&&f7[2]===1,f7);
+   // Choix de fichier abandonné : retour au réglage
+   await p.setInputFiles('#fichierImage',carre);await p.waitForTimeout(300);await Promise.all([p.waitForEvent('filechooser'),bt('Ajouter une autre image').click()]);await p.evaluate(()=>$('fichierImage').dispatchEvent(new Event('cancel')));await p.waitForTimeout(300);
+   test('fusion abandonnée : la première image revient',await p.getByRole('heading',{name:'Régler l’image'}).count()===1&&await p.evaluate(()=>baseFusion===null));await p.getByRole('button',{name:'Annuler et fermer'}).last().click();
+   await p.evaluate(()=>{etat=normaliser(JSON.parse(window.garde));source=null;sourcesCases.clear();valider(true);});await p.waitForTimeout(400);}
   // Cadre à poignées, effacement d'un morceau et cadre collé au dessin (fond gris, feuille blanche, dessin, ombre)
   await p.evaluate(()=>{window.garde=JSON.stringify(etat);});
   await p.setInputFiles('#fichierImage',{name:'cadre.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200"><rect width="200" height="200" fill="#6b746d"/><rect x="20" y="20" width="160" height="160" fill="#fff"/><path d="M60 50h70v60l20 10-40 20-60-10z"/><rect x="70" y="160" width="60" height="6"/></svg>')});await p.waitForTimeout(500);

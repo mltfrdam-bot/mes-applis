@@ -77,6 +77,7 @@ p.aide{margin:0;padding:8px 12px}
 .avap{display:flex;gap:8px;margin-bottom:8px}.avap figure{flex:1;min-width:0;margin:0}.avap figcaption{font-size:13px;color:var(--doux);padding-bottom:3px}
 .avap canvas{position:static;width:100%;height:auto;max-height:46vh;object-fit:contain;border:1px solid var(--trait);display:block;touch-action:none;cursor:crosshair}
 .glisse{display:block;margin:0 0 6px}.glisse input{width:100%;height:36px;accent-color:var(--vert);display:block}.glisse small{color:var(--doux);display:block}
+.compo{position:static;display:block;width:100%;height:auto;max-height:50vh;object-fit:contain;border:1px solid var(--trait);background:#fff;touch-action:none;cursor:move;margin:0 0 8px}.boutons button[aria-pressed=true]{background:#ffe9b8;font-weight:700;border-color:#a86f00}
 .dcorps .boutons{padding:0 0 8px}dialog.large{width:min(860px,96vw)}
 #modePonts{position:absolute;left:8px;top:60px}#modePonts[aria-pressed=true]{background:#ffe9b8;font-weight:700;border-color:#a86f00}
 #faceVue{position:absolute;left:8px;top:112px}#modePonts[hidden]+#faceVue{top:60px}#faceVue[aria-pressed=true]{background:#dbe7f7;font-weight:700;border-color:#1557b0}
@@ -7841,7 +7842,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.6';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '4.7';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9223,6 +9224,7 @@ function construire(){
     genre('hexagones',...N('hexagones.taille','hexagones.matiere','hexagones.arrondi')),
     genre('vagues',...N('vagues.largeur','vagues.longueur','vagues.matiere','vagues.bouts','vagues.hauteur','vagues.onde'),ligneCoche('vagues.decale')),
     siVisible(el('div',{},nomImage,outil('Importer une image ou un SVG',choisir,'JPG, PNG ou SVG. Le mieux : un dessin noir sur fond blanc, net, avec des formes pleines.',true),outil('Régler l’image',()=>reglerImage(),'Recadrage, seuil noir et blanc, nettoyage, lissage et inversion.'),
+      outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),
       outil('Adapter le panneau à l’image',()=>{
         const i=etat.image,p=etat.panneau;if(!i.c.length)return informer('Importe d’abord une image.');
         const ga=i.ecart/100*i.l,L=i.nx*i.l+(i.nx-1)*ga,H=i.ny*i.h+(i.ny-1)*ga,h=arrondir((p.l-p.mg-p.md)*H/L+p.mh+p.mb,0);
@@ -9389,7 +9391,8 @@ function construire(){
   imp.addEventListener('change',()=>{const f=imp.files[0];imp.value='';if(f)importer(f);});
 
   const impImage=el('input',{type:'file',id:'fichierImage',accept:'image/png,image/jpeg,image/svg+xml,image/webp,.svg',hidden:true});
-  impImage.addEventListener('change',()=>{const f=impImage.files[0];impImage.value='';if(f)importerImage(f,cibleImage);});
+  impImage.addEventListener('change',()=>{const f=impImage.files[0];impImage.value='';const n=cibleImage;cibleImage=0;if(f)importerImage(f,n);});
+  impImage.addEventListener('cancel',()=>{const b=baseFusion;baseFusion=null;if(b&&b.retour)reglerImage(cibleImage);});
   const lignesMesures=el('tbody');
   majs.push(()=>{
     const m=res.mesures,d=etat.decoupe,q=[
@@ -9584,7 +9587,8 @@ function nouveau(){
    L'image (ou le SVG, dessiné en grand) est transformée en gris, floutée légèrement,
    puis on suit la ligne où le gris passe le seuil : cela donne des contours lisses. */
 const sourcesCases=new Map();let cibleImage=0;   // même chose par case ; case qui attend un fichier (0 = image principale)
-function choisirImage(n){cibleImage=n;$('fichierImage').click();}
+let baseFusion=null;   // premier dessin d'une fusion, pendant qu'on choisit le second
+function choisirImage(n,base=null){cibleImage=n;baseFusion=base;$('fichierImage').click();}
 let source=null;                  // {nom, dessin, l, h, svg, reglages} : gardé seulement pendant la séance
 function flouter(g,w,h,r){
   if(r<1)return g;
@@ -9692,9 +9696,80 @@ async function lireImage(f){
   }finally{URL.revokeObjectURL(u);}
 }
 async function importerImage(f,n=0){
-  let s;try{s=await lireImage(f);}catch(_){return refuser('Import impossible','Ce fichier n’est pas une image lisible. Utilise un JPG, un PNG ou un SVG.');}
-  if(n)sourcesCases.set(n,s);else source=s;
-  reglerImage(n);
+  const base=baseFusion;baseFusion=null;let s;try{s=await lireImage(f);}catch(_){return refuser('Import impossible','Ce fichier n’est pas une image lisible. Utilise un JPG, un PNG ou un SVG.');}
+  if(base)return reglerImage(n,{source:s,suite:v=>composer(n,[base,{nom:s.nom,...v}].map(pieceFusion))});
+  garderSource(n,s);reglerImage(n);
+}
+const garderSource=(n,s)=>{if(n)sourcesCases.set(n,s);else source=s;};
+/* ---------- Fusion de deux dessins ----------
+   Chaque dessin devient un calque transparent où seul le bois est peint, plus sa silhouette pleine (sans ses vides intérieurs). */
+function pieceFusion(v){
+  const k=Math.min(1,1600/Math.max(v.l,v.h)),w=Math.max(1,Math.round(v.l*k)),h=Math.max(1,Math.round(v.h*k)),dessin=el('canvas',{width:w,height:h}),x=dessin.getContext('2d',{willReadFrequently:true});
+  x.beginPath();x.rect(0,0,w,h);for(const c of v.c){for(let i=0;i<c.length;i+=2){const X=(c[i]+0.5)*k,Y=(v.h-0.5-c[i+1])*k;i?x.lineTo(X,Y):x.moveTo(X,Y);}x.closePath();}
+  x.fill('evenodd');for(const q of [[0,0,w,2],[0,h-2,w,2],[0,0,2,h],[w-2,0,2,h]])x.clearRect(...q);   // trait parasite au bord
+  // Le vide relié au bord est le fond ; tout le reste fait partie de la silhouette
+  const d=x.getImageData(0,0,w,h),a=d.data,fond=new Uint8Array(w*h),pile=[],voir=o=>{if(!fond[o]&&a[4*o+3]<128){fond[o]=1;pile.push(o);}};
+  for(let i=0;i<w;i++){voir(i);voir((h-1)*w+i);}for(let j=0;j<h;j++){voir(j*w);voir(j*w+w-1);}
+  while(pile.length){const o=pile.pop(),X=o%w;if(X)voir(o-1);if(X<w-1)voir(o+1);if(o>=w)voir(o-w);if(o<(h-1)*w)voir(o+w);}
+  let x0=w,y0=h,x1=0,y1=0;for(let o=0;o<fond.length;o++){if(!fond[o]){const X=o%w,Y=(o-X)/w;if(X<x0)x0=X;if(X>x1)x1=X;if(Y<y0)y0=Y;if(Y>y1)y1=Y;}a[4*o]=a[4*o+1]=a[4*o+2]=0;a[4*o+3]=fond[o]?0:255;}
+  if(x1<x0){x0=y0=0;x1=w-1;y1=h-1;}
+  const L=x1-x0+1,H=y1-y0+1,coupe=(src,m)=>{const q=Math.min(1,m/Math.max(L,H)),c=el('canvas',{width:Math.max(1,Math.round(L*q)),height:Math.max(1,Math.round(H*q))});c.getContext('2d').drawImage(src,x0,y0,L,H,0,0,c.width,c.height);return c;};
+  const plein=el('canvas',{width:w,height:h});plein.getContext('2d').putImageData(d,0,0);
+  // Deux tailles : une légère pour l'écran, une fine pour le résultat. l, h : taille quand le grand côté vaut 1
+  const g=Math.max(L,H);return {nom:v.nom,l:L/g,h:H/g,net:{dessin:coupe(dessin,1600),plein:coupe(plein,1600)},vite:{dessin:coupe(dessin,500),plein:coupe(plein,500)},x:0,y:0,t:1,r:0,m:1};
+}
+/* Peint les dessins, du fond vers l'avant. cote : points par unité. Renvoie un calque transparent. */
+function peindreFusion(P,o,cote,ox,oy,w,h,fin){
+  const c=el('canvas',{width:w,height:h}),x=c.getContext('2d');
+  P.forEach((p,i)=>{
+    const q=fin?p.net:p.vite,poser=(im,dx=0,dy=0)=>{x.setTransform(1,0,0,1,ox+p.x*cote+dx,oy+p.y*cote+dy);x.rotate(p.r*Math.PI/180);x.scale(p.m,1);x.drawImage(im,-p.l*p.t*cote/2,-p.h*p.t*cote/2,p.l*p.t*cote,p.h*p.t*cote);};
+    if(i&&(o.cache||o.espace)){
+      x.globalCompositeOperation='destination-out';const im=o.cache?q.plein:q.dessin,e=o.espace*cote;poser(im);
+      if(e>0)for(const u of e>8?[1,0.5]:[1])for(let j=0;j<32;j++)poser(im,u*e*Math.cos(j*Math.PI/16),u*e*Math.sin(j*Math.PI/16));
+      x.globalCompositeOperation='source-over';
+    }
+    poser(q.dessin);
+  });
+  return c;
+}
+/* Fenêtre de placement : un doigt déplace, deux doigts agrandissent */
+function composer(n,P,regl){
+  const o=regl||{cache:true,espace:0},T=900,V=2;   // la vue montre 2 fois la taille d'un dessin
+  if(!regl){P[0].x=-0.35;P[1].x=0.35;P[0].t=P[1].t=0.9;}
+  P=P.map(p=>({...p}));const reg={...o};let choix=P[1],demande=false;
+  const c=el('canvas',{className:'compo',width:T,height:T,ariaLabel:'Placement des deux images'}),cote=T/V;
+  const coins=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{const X=i*p.l*p.t/2,Y=j*p.h*p.t/2,a=p.r*Math.PI/180;return [p.x+X*Math.cos(a)-Y*Math.sin(a),p.y+X*Math.sin(a)+Y*Math.cos(a)];});
+  const dansBoite=(p,q)=>{const a=-p.r*Math.PI/180,X=q[0]-p.x,Y=q[1]-p.y,u=X*Math.cos(a)-Y*Math.sin(a),v=X*Math.sin(a)+Y*Math.cos(a);return Math.abs(u)<=p.l*p.t/2&&Math.abs(v)<=p.h*p.t/2;};
+  const peindre=()=>{demande=false;const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,T,T);
+    const f=peindreFusion(P,reg,cote,T/2,T/2,T,T,false),y=f.getContext('2d');y.setTransform(1,0,0,1,0,0);y.globalCompositeOperation='source-in';y.fillStyle='#d9b27c';y.fillRect(0,0,T,T);x.drawImage(f,0,0);
+    x.strokeStyle='#1557b0';x.lineWidth=3;x.setLineDash([12,8]);x.beginPath();coins(choix).forEach(([X,Y],i)=>x[i?'lineTo':'moveTo'](T/2+X*cote,T/2+Y*cote));x.closePath();x.stroke();x.setLineDash([]);};
+  const plusTard=()=>{if(!demande){demande=true;requestAnimationFrame(peindre);}};
+  const glisse=(t,min,max,pas,lire,ecrire,a)=>{const i=el('input',{type:'range',min,max,step:pas,ariaLabel:t});i.addEventListener('input',()=>{ecrire(+i.value);plusTard();});return {maj:()=>{i.value=lire();},l:el('label',{className:'glisse'},t,i,el('small',{className:'aide'},a))};};
+  const G=[glisse('Taille',10,250,1,()=>Math.round(choix.t*100),v=>{choix.t=v/100;},'Agrandit ou réduit l’image choisie. Deux doigts sur le dessin font la même chose.'),
+    glisse('Rotation',-180,180,1,()=>choix.r,v=>{choix.r=v;},'Fait tourner l’image choisie.'),
+    glisse('Espace autour de l’image de devant',0,40,1,()=>Math.round(reg.espace*500),v=>{reg.espace=v/500;},'Laisse un vide entre les deux dessins quand ils se chevauchent, pour bien les distinguer. 0 = ils se soudent.')];
+  const B=P.map((p,i)=>bouton(`Image ${i+1}`,()=>{choix=p;maj();})),maj=()=>{B.forEach((b,i)=>b.setAttribute('aria-pressed',B[i].p===choix));G.forEach(g=>g.maj());plusTard();};B.forEach((b,i)=>{b.p=P[i];});
+  const cache=el('input',{type:'checkbox',checked:reg.cache});cache.addEventListener('change',()=>{reg.cache=cache.checked;plusTard();});
+  const D=new Map(),pt=ev=>{const b=c.getBoundingClientRect(),q=Math.min(b.width,b.height);return [((ev.clientX-b.left-b.width/2)/q)*V,((ev.clientY-b.top-b.height/2)/q)*V];};
+  c.addEventListener('pointerdown',ev=>{c.setPointerCapture(ev.pointerId);const q=pt(ev);D.set(ev.pointerId,q);if(D.size===1&&!dansBoite(choix,q)){const p=P.slice().reverse().find(p=>dansBoite(p,q));if(p){choix=p;maj();}}});
+  c.addEventListener('pointermove',ev=>{
+    const a=D.get(ev.pointerId);if(!a)return;const q=pt(ev);
+    if(D.size===1){choix.x=borner(choix.x+q[0]-a[0],-V/2,V/2);choix.y=borner(choix.y+q[1]-a[1],-V/2,V/2);}
+    else if(D.size===2){let z;for(const [i,b] of D)if(i!==ev.pointerId)z=b;const d0=Math.hypot(a[0]-z[0],a[1]-z[1]),d1=Math.hypot(q[0]-z[0],q[1]-z[1]);if(d0>0.03)choix.t=borner(choix.t*d1/d0,0.1,2.5);choix.x=borner(choix.x+(q[0]-a[0])/2,-V/2,V/2);choix.y=borner(choix.y+(q[1]-a[1])/2,-V/2,V/2);G[0].maj();}
+    D.set(ev.pointerId,q);plusTard();
+  });
+  for(const t of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(t,ev=>D.delete(ev.pointerId));
+  const autre=()=>P.find(p=>p!==choix);
+  fenetre('Fusionner deux images',[el('p',{className:'aide'},'Glisse une image avec le doigt pour la déplacer, écarte deux doigts pour l’agrandir. Le cadre bleu montre l’image choisie.'),c,
+    el('div',{className:'boutons'},...B,bouton('Centrer sur l’autre',()=>{choix.x=autre().x;choix.y=autre().y;plusTard();}),bouton('Aligner en bas',()=>{const bas=p=>Math.max(...coins(p).map(q=>q[1]));choix.y+=bas(autre())-bas(choix);plusTard();}),bouton('Passer devant',()=>{P.sort((a,b)=>(a===choix)-(b===choix));plusTard();}),bouton('Miroir',()=>{choix.m*=-1;plusTard();})),
+    ...G.map(g=>g.l),el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},cache,'L’image de devant cache celle de derrière'))))),el('p',{className:'aide'},'Décoché : on voit l’image de derrière à travers les vides de celle de devant.')],()=>{
+    // Résultat net, noir sur blanc, avec un petit bord blanc autour
+    const E=P.flatMap(coins),x0=Math.min(...E.map(q=>q[0])),x1=Math.max(...E.map(q=>q[0])),y0=Math.min(...E.map(q=>q[1])),y1=Math.max(...E.map(q=>q[1])),k=2000/Math.max(x1-x0,y1-y0),b=40,w=Math.round((x1-x0)*k)+2*b,h=Math.round((y1-y0)*k)+2*b;
+    const r=el('canvas',{width:w,height:h}),x=r.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(peindreFusion(P,reg,k,b-x0*k,b-y0*k,w,h,true),0,0);
+    garderSource(n,{nom:P.map(p=>p.nom.replace(/\.\w+$/,'').slice(0,35)).join(' + '),dessin:r,l:w,h,svg:false,fusion:{P,reg},reglages:{cadre:{x0:0,y0:0,x1:w,y1:h},seuil:null,inverse:false,lissage:1,points:3}});
+    reglerImage(n);
+  },'large');
+  maj();
 }
 /* Cadre collé au dessin, en points de l'image d'origine. Ce qui touche le bord du cadre actuel est un fond ou un reste : on l'ignore,
    sauf s'il n'y a rien d'autre. Renvoie null s'il n'y a pas de dessin. */
@@ -9706,8 +9781,8 @@ function cadreAjuste(src,g){
 }
 /* Fenêtre avant / après, avec recadrage au doigt */
 const sourcePrincipale=()=>source;
-function reglerImage(n=0){
-  const source=n?sourcesCases.get(n):sourcePrincipale();
+function reglerImage(n=0,pour=null){
+  const source=pour?pour.source:n?sourcesCases.get(n):sourcePrincipale();
   if(!source)return refuser('Image absente','L’image d’origine n’est plus en mémoire. Importe-la de nouveau pour changer ses réglages.');
   const g={effaces:[],...JSON.parse(JSON.stringify(source.reglages))},K=Math.min(1,700/Math.max(source.l,source.h));let v=null,att;
   const av=el('canvas',{width:Math.round(source.l*K),height:Math.round(source.h*K),ariaLabel:'Image d’origine, à recadrer'}),ap=el('canvas',{ariaLabel:'Résultat, touche un morceau pour l’effacer'}),etatI=el('p',{});
@@ -9772,13 +9847,15 @@ function reglerImage(n=0){
   };
   majEfface();
   peindreAv();calcul();
-  fenetre(n?`Régler l’image de la case ${n}`:'Régler l’image',[el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
+  fenetre(pour?'Régler la deuxième image':n?`Régler l’image de la case ${n}`:'Régler l’image',[el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
     el('div',{className:'avap'},el('figure',{},el('figcaption',{},'Avant'),av),el('figure',{},el('figcaption',{},'Après'),ap)),
-    el('div',{className:'boutons'},bouton('Coller au dessin',ajuster,true),remettre,bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();})),
+    el('div',{className:'boutons'},bouton('Coller au dessin',ajuster,true),remettre,...(pour?[]:[bouton('Ajouter une autre image',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();choisirImage(n,{nom:source.nom,l:v.l,h:v.h,c:v.c,retour:true});}),
+      ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();})),
     el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},inv,'Inverser : le blanc devient du bois'))))),lSeuil,lNet,lLisse,el('p',{className:'aide'},'« Coller au dessin » serre le cadre sur les bords du dessin. Si l’image a déjà un cadre ou un fond, trace d’abord un rectangle à l’intérieur, ou efface-les.'),etatI],()=>{
     calcul();
     if(!v.c.length){informer('Rien à découper avec ces réglages.');return false;}
     if(v.points>60000){informer('Dessin trop détaillé : augmente le lissage ou le nettoyage.');return false;}
+    if(pour)return void pour.suite(v);
     source.reglages=g;const d={nom:source.nom.slice(0,80),l:v.l,h:v.h,c:v.c,ronds:[]};
     if(n)poserCase(n,{cadrage:imageDe(etat,n)?.cadrage||etat.image.cadrage,...d});else{Object.assign(etat.image,d);etat.ponts.plus=[];etat.ponts.moins=[];}
     etat.motif.type='image';mode='matiere';valider(true);
@@ -9796,6 +9873,7 @@ function ouvrirCase(n){
   const aideCadre=el('p',{className:'aide'},'Cadrage : « Image entière » montre tout le dessin, « Remplir » coupe ce qui dépasse, « Étirer » le déforme.'),ligneCadre=el('tr',{},el('th',{},'Cadrage'),el('td',{},cadre)),voir=()=>{ligneCadre.hidden=aideCadre.hidden=quoi.value==='0';};quoi.addEventListener('change',voir);voir();
   fenetre(`Case ${n}`,[el('p',{className:'aide'},'Choisis l’image de cette case. Les autres cases ne changent pas.'),
     b('Importer une image pour cette case',()=>choisirImage(n),true),...(sourcesCases.has(n)&&q?[b('Régler cette image',()=>reglerImage(n))]:[]),
+    ...(q?[b('Fusionner avec une autre image',()=>choisirImage(n,{nom:q.nom,l:q.l,h:q.h,c:videsRonds(q,1,0)}))]:[]),
     el('p',{className:'aide'},'Ou reprends une image déjà dans le projet :'),
     el('table',{},el('tbody',{},el('tr',{},el('th',{},'Image'),el('td',{},quoi)),ligneCadre)),
     aideCadre],()=>{
