@@ -300,6 +300,35 @@ if(!PARTIE){
   for(const [n,o] of Object.entries(rondA)){test('cercle refait '+n,o.n===1&&!o.d.length&&!o.hz,JSON.stringify(o));if('f' in o)test('cercle parfait '+n,o.f===0&&o.bras,JSON.stringify(o));}
   test('cercle : ponts inutiles enlevés, les autres gardés',rondA.simple.plus===1&&rondA.simple.garde,JSON.stringify(rondA.simple));test('cercle : retour au dessin, et refus sans cercle',rondA.simple.retire===0&&rondA.simple.rate===0);
   await p.evaluate(()=>{etat=normaliser(JSON.parse(window.garde));valider(true);});await p.waitForTimeout(400);
+  // Une image par case
+  const ci=await p.evaluate(()=>{const car=(a,b)=>[a,a,b,a,b,b,a,b],D={l:100,h:100},A={...D,nom:'A',c:[car(10,90),car(40,60)]},B={...D,nom:'B',c:[car(20,80)]},C={...D,nom:'C',c:[car(5,45),car(55,95)]};
+    const mk=(g=()=>{})=>{const e=etatDepart();e.panneau.l=400;e.panneau.trous=true;e.motif.type='image';e.motif.finesse=0;Object.assign(e.barres,{nh:3,largeur:20,marge:5,passage:'tableaux'});Object.assign(e.image,{...A,ronds:[]});e.panneau.h=hauteurCases(e);g(e);return e;};
+    const own=(n,q,x={})=>({n,cadrage:'contenir',ronds:[],plus:[],moins:[],...q,...x});
+    const f=(e,face)=>{const r=calculer(e,face);return {t:r.tableaux.sort((a,b)=>a.n-b.n).map(({n,r:b})=>[n,r.trous.filter(t=>t.type==='motif'&&t.b.x0>=b[0]-1&&t.b.x1<=b[2]+1&&t.b.y0>=b[1]-1&&t.b.y1<=b[3]+1).map(t=>Math.round(t.aire)).sort((x,y)=>x-y).join('+')]),y:r.tableaux.map(t=>t.r[1]),d:r.positions.flatMap((q,i)=>fichierPosition(e,r,i,'coupe').defauts),pos:r.positions.length,tb:r.tombent.length,al:r.alertes.map(a=>a.texte).join(),pt:r.ponts.length};};
+    const base=f(mk()),m=mk(e=>{e.images=[own(2,B),own(4,C)];}),mix=f(m),R={base,mix};
+    {const u=normaliser(JSON.parse(JSON.stringify(m))).images;R.garde=u.length===2&&u.every((q,i)=>['n','cadrage','nom','l','h','c','ronds','plus','moins'].every(k=>JSON.stringify(q[k])===JSON.stringify(m.images[i][k])));}
+    R.sale=normaliser({images:[{n:0,...B},{n:2,l:1,h:1,c:'x'},null,{n:3,...B,cadrage:'zut',plus:[[1,2]],moins:3},{n:3,...C}]}).images;
+    R.sans=f(mk(e=>{e.image.c=[];e.images=[own(1,B)];}));
+    R.seul=f(mk(e=>{e.barres.passage='ecartee';e.images=[own(2,B)];}));R.seul0=f(mk(e=>{e.barres.passage='ecartee';}));
+    R.cadre=f(mk(e=>{e.images=[own(2,B,{cadrage:'etirer'})];}));
+    R.grille=f(mk(e=>{e.barres.nv=1;e.images=[own(2,B),own(3,C)];}));
+    R.dev=f(mk(e=>{e.structure.actif=true;e.images=[own(2,B),own(4,C)];}));R.dos=f(mk(e=>{e.structure.actif=true;e.images=[own(2,B),own(4,C)];}),'arriere');
+    // Ponts : chacun reste avec son image
+    const e=mk(e=>{e.images=[own(2,A)];e.ponts.auto=false;}),r=calculer(e),milieu=n=>{const b=r.tableaux.find(t=>t.n===n).r;return [(b[0]+b[2])/2,(b[1]+b[3])/2];},sv=etat;
+    etat=e;valider(true);calculMaintenant();const c2=milieu(2),c1=milieu(1);toucherPont([c2[0]-70,c2[1]]);calculMaintenant();R.p2=[etat.images[0].plus.length,etat.ponts.plus.length,res.ponts.length,res.tombent.length];
+    toucherPont([c1[0]-70,c1[1]]);calculMaintenant();R.p1=[etat.images[0].plus.length,etat.ponts.plus.length,res.ponts.length,res.tombent.length];
+    toucherPont([c2[0]-70,c2[1]]);calculMaintenant();R.p0=[etat.images[0].plus.length,etat.ponts.plus.length,res.ponts.length,res.tombent.length];
+    etat=normaliser(JSON.parse(window.garde));valider(true);calculMaintenant();return R;});
+  const cz=k=>ci[k].t.map(q=>q[1]);
+  test('cases : chacune son image',cz('mix')[0]===cz('base')[0]&&cz('mix')[2]===cz('base')[2]&&cz('mix')[1]!==cz('base')[1]&&cz('mix')[3]!==cz('base')[3]&&cz('mix')[3].split('+').length===2&&cz('mix')[1].split('+').length===1,JSON.stringify(ci.mix));
+  test('cases : fichiers justes',Object.values(ci).every(q=>!q.d||!q.d.length)&&ci.mix.pos===4&&ci.mix.tb===0,JSON.stringify(ci).slice(0,900));
+  test('cases : numéros du haut vers le bas',ci.mix.y.every((v,i,l)=>!i||v<l[i-1])&&ci.grille.t.length===8);
+  test('cases : sauvegarde relue et nettoyée',ci.garde&&ci.sale.length===1&&ci.sale[0].n===3&&ci.sale[0].cadrage==='contenir'&&!ci.sale[0].plus.length,JSON.stringify(ci.sale));
+  test('cases : case vide signalée',/Case 2, 3, 4 : pas d’image/.test(ci.sans.al)&&cz('sans')[0]!==''&&cz('sans')[1]==='',ci.sans.al);
+  test('cases : sans effet hors des tableaux',JSON.stringify(ci.seul)===JSON.stringify(ci.seul0));
+  test('cases : cadrage propre',cz('cadre')[1]!==cz('mix')[1]&&cz('cadre')[0]===cz('mix')[0]);
+  test('cases : au dos, mêmes images',JSON.stringify(ci.dev.t)===JSON.stringify(ci.dos.t),JSON.stringify([ci.dev.t,ci.dos.t]));
+  test('cases : ponts gardés avec leur image',ci.p2.join()==='1,0,1,3'&&ci.p1.join()==='1,1,4,0'&&ci.p0.join()==='0,1,3,1',JSON.stringify([ci.p2,ci.p1,ci.p0]));
   const gp=await morceauxBois({ponts:{graver:true}});test('ponts gravés',gp.grav>=6&&!gp.defauts.length&&/S150 F6000/.test(gp.nc[0]),gp.grav);
   for(const passage of ['gravure','cachee','ecartee'])for(const cadrage of ['contenir','couvrir','etirer']){
     const v=await morceauxBois({barres:{nv:1,nh:1,passage},image:{cadrage},panneau:{h:380}});test(`barres et image ${passage} ${cadrage}`,!v.hz&&!v.defauts.length&&v.tailles.length===1&&v.tombent===0,[v.hz,v.defauts,v.tailles]);}
@@ -319,6 +348,19 @@ if(!PARTIE){
   test('pont automatique enlevé',await p.evaluate(()=>res.ponts.length)===n0-1&&await p.evaluate(()=>etat.ponts.moins.length)===1);
   await p.click('#annuler');await p.waitForTimeout(400);test('annuler un pont',await p.evaluate(()=>res.ponts.length)===n0);
   if(CAP)await p.screenshot({path:CAP+'/ponts.png'});
+  // Images des cases, au doigt
+  await p.click('#modePonts');await p.evaluate(()=>{window.garde=JSON.stringify(etat);});
+  await p.evaluate(()=>{etat.panneau.h=780;etat.barres.nh=1;valider(true);});await p.waitForTimeout(500);
+  await p.click('#modeCases');await p.waitForTimeout(500);
+  const ouvrir=async n=>{const z=await p.evaluate(n=>{const q=res.tableaux.find(t=>t.n===n).r;return [(q[0]+q[2])/2,(q[1]+q[3])/2];},n);await toucher(z);};
+  await ouvrir(2);const [fc]=await Promise.all([p.waitForEvent('filechooser'),p.getByRole('button',{name:'Importer une image pour cette case'}).click()]);
+  await fc.setFiles({name:'carre.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path d="M20 20h60v60h-60z"/></svg>')});
+  await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(600);
+  const im1=await p.evaluate(()=>[etat.images.map(q=>q.n+q.nom).join(),etat.image.nom,etat.barres.passage]);test('case : image importée au doigt',im1[0]==='2carre.svg'&&im1[1]!=='carre.svg'&&im1[2]==='tableaux',im1);
+  await ouvrir(2);test('case : image à régler',await p.getByRole('button',{name:'Régler cette image'}).count()===1);await p.getByLabel('Image de cette case').selectOption('0');await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(500);
+  test('case : retour à l’image principale',await p.evaluate(()=>etat.images.length)===0);await p.click('#annuler');await p.waitForTimeout(400);test('case : annuler',await p.evaluate(()=>etat.images.length)===1);
+  if(CAP)await p.screenshot({path:CAP+'/cases.png'});
+  await p.click('#modeCases');await p.evaluate(()=>{etat=normaliser(JSON.parse(window.garde));valider(true);});await p.waitForTimeout(500);
   await p.reload();await p.waitForTimeout(400);test('image gardée après fermeture',await p.evaluate(()=>etat.motif.type==='image'&&etat.image.c.length>5&&res.trous.length>5));
   await p.evaluate(()=>{etat.panneau.l=300;valider();});await p.getByRole('button',{name:'Adapter le panneau à l’image'}).click();await p.waitForTimeout(400);test('panneau adapté',await p.evaluate(()=>etat.panneau.h)===300);
   // Recadrage et inversion
