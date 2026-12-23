@@ -7842,7 +7842,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '5.0';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '5.1';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9489,7 +9489,8 @@ function construire(){
   const imp=el('input',{type:'file',id:'fichier',accept:'.json,application/json',hidden:true});
   imp.addEventListener('change',()=>{const f=imp.files[0];imp.value='';if(f)importer(f);});
 
-  const impImage=el('input',{type:'file',id:'fichierImage',accept:'image/png,image/jpeg,image/svg+xml,image/webp,.svg',hidden:true});
+  // Pas de filtre « images » : Android ouvrirait sa galerie, sans les dossiers ni les SVG. Le fichier est vérifié à la lecture.
+  const impImage=el('input',{type:'file',id:'fichierImage',hidden:true});
   impImage.addEventListener('change',()=>{const f=impImage.files[0];impImage.value='';const n=cibleImage;cibleImage=0;if(f)importerImage(f,n);});
   impImage.addEventListener('cancel',()=>{const b=baseFusion;baseFusion=null;if(b&&b.retour)reglerImage(cibleImage);});
   const lignesMesures=el('tbody');
@@ -9780,6 +9781,7 @@ async function lireImage(f){
   if(svg){
     const d=new DOMParser().parseFromString(await f.text(),'image/svg+xml'),n=d.documentElement;
     if(n.nodeName.toLowerCase()!=='svg'||d.querySelector('parsererror'))throw new Error('svg');
+    for(const q of [...d.getElementsByTagName('*')].filter(q=>/^(foreignObject|script)$/i.test(q.localName)))q.remove();   // blocs d'Illustrator : ils bloquent la lecture de l'image
     // Taille en pixels : on agrandit pour garder la précision
     const v=(n.getAttribute('viewBox')||'').trim().split(/[\s,]+/).map(Number),l=v.length===4&&v[2]>0?v[2]:parseFloat(n.getAttribute('width'))||300,h=v.length===4&&v[3]>0?v[3]:parseFloat(n.getAttribute('height'))||150,k=2200/Math.max(l,h);
     if(v.length!==4||!(v[2]>0))n.setAttribute('viewBox',`0 0 ${l} ${h}`);
@@ -9791,7 +9793,7 @@ async function lireImage(f){
     const i=new Image();i.src=u;await i.decode();
     // Copie réduite : une photo de téléphone prendrait trop de mémoire
     const k=Math.min(1,3000/Math.max(i.naturalWidth,i.naturalHeight)),c=el('canvas',{width:Math.max(1,Math.round(i.naturalWidth*k)),height:Math.max(1,Math.round(i.naturalHeight*k))}),x=c.getContext('2d');
-    x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);
+    x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);x.getImageData(0,0,1,1);   // refus clair si l'image n'est pas lisible
     return {nom:f.name,dessin:c,l:c.width,h:c.height,svg,reglages:{cadre:{x0:0,y0:0,x1:c.width,y1:c.height},seuil:null,inverse:false,lissage:1,points:6}};
   }finally{URL.revokeObjectURL(u);}
 }
