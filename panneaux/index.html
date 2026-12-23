@@ -7855,7 +7855,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '5.5';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '5.6';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7886,7 +7886,8 @@ function etatDepart(){
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
     image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,anneau:0,nom:'',l:0,h:0,c:[],ronds:[]},
     plaques:{actif:false,l:400,h:400,nx:1,ny:6},   // plusieurs plaques découpées à part, posées bord à bord
-    lightbox:{actif:false,feuille:'30x30',fl:300,fh:300,n:4,par:4,cadre:10,entre:1,marge:5,ecart:4},   // couches superposées, plusieurs par feuille
+    lightbox:{actif:false,feuille:'30x30',fl:300,fh:300,n:4,par:4,cadre:10,entre:1,marge:5,ecart:4,
+      montage:'cadres',crans:8,pas:10,jeu:0.1,haut:20,fond:false,egal:true,c1:1,c2:2,c3:3,c4:4,c5:5,c6:6,c7:7},   // couches superposées, plusieurs par feuille
     images:[],   // « Tableaux » : images propres à une case, {n, cadrage, nom, l, h, c, ronds, plus, moins}
     ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,epouser:true,plus:[],moins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
@@ -7927,7 +7928,7 @@ const CHAMPS = {
   'vagues.bouts':['Matière entre bouts','mm',0.5,500,1,1,'Bois laissé entre deux fentes qui se suivent.'],
   'vagues.hauteur':['Hauteur de vague','mm',0,300,1,1,'Du creux à la crête. 0 = fentes droites.'],
   'vagues.onde':['Longueur de vague','mm',10,2000,5,1,'Distance entre deux crêtes.'],
-  'decoupe.epaisseur':['Épaisseur','mm',0.05,30,0.5,2,'Épaisseur de la feuille. Sert seulement à estimer le poids.'],
+  'decoupe.epaisseur':['Épaisseur','mm',0.05,30,0.5,2,'Épaisseur de la feuille. Sert au poids et à la largeur des encoches de la lightbox : mesure-la au pied à coulisse.'],
   'decoupe.densite':['Densité','kg/m³',50,2500,10,0,'Poids d’un mètre cube de matière. Sert à estimer le poids.'],
   'decoupe.puissance':['Puissance','%',1,100,5,0,'Force du laser. Trop faible, il ne traverse pas ; trop forte, les bords brûlent.'],
   'decoupe.vitesse':['Vitesse de coupe','mm/min',10,20000,50,0,'Plus c’est lent, plus le laser coupe profond et noircit.'],
@@ -7978,6 +7979,10 @@ const CHAMPS = {
   'lightbox.fh':['Hauteur de la feuille','mm',60,1000,10,0,'L’autre côté peut aller jusqu’au double de la zone : on tourne alors la feuille.'],
   'lightbox.cadre':['Largeur des cadres','mm',4,100,1,0,'Bord des cadres d’écartement. Ils restent cachés si les marges sont plus grandes.'],
   'lightbox.entre':['Cadres entre deux couches','',0,5,1,0,'Ils écartent les couches pour laisser passer la lumière. Plus il y en a, plus l’effet de profondeur est fort.'],
+  'lightbox.crans':['Nombre de crans','',2,20,1,0,'Encoches de chaque peigne. Plus il y en a que de couches, plus tu as de places pour les décaler.'],
+  'lightbox.pas':['Écart entre deux crans','mm',4,60,1,1,'Du milieu d’une encoche au milieu de la suivante.'],
+  'lightbox.jeu':['Jeu des encoches','mm',0,1,0.05,2,'Ajouté à l’épaisseur du bois. Plus grand : ça glisse mieux. Plus petit : ça serre. Découpe d’abord la pièce d’essai.'],
+  'lightbox.haut':['Hauteur des peignes','mm',10,60,2,0,'Plus c’est haut, plus les couches tiennent droit. La marge du bas grandit avec.'],
   'lightbox.marge':['Bord perdu de la feuille','mm',1,50,1,0,'Bande laissée tout autour de la feuille.'],
   'lightbox.ecart':['Espace entre les pièces','mm',1,50,1,0,'Bois laissé entre deux pièces sur la feuille.'],
   'grille.pmin':['Puissance la plus faible','%',1,100,5,0,'Première colonne de carrés, à gauche.'],
@@ -7988,6 +7993,8 @@ const CHAMPS = {
   'grille.nv':['Nombre de vitesses','',1,10,1,0,'Nombre de rangées.'],
   'grille.taille':['Taille des carrés','mm',5,40,1,0,'Côté de chaque carré découpé.']
 };
+const COUCHES_7=[1,2,3,4,5,6,7];
+for(const i of COUCHES_7)CHAMPS['lightbox.c'+i]=[`Couche ${i} : cran`,'',1,20,1,0,'Encoche où tu places cette couche. Le cran 1 est devant.'];
 const BARRES_V=[1,2,3,4,5,6],BARRES_H=[1,2,3,4,5,6,7,8,9,10];
 for(const i of BARRES_V)CHAMPS['barres.v'+i]=[`Barre verticale ${i}`,'mm',0,3000,5,1,'Du bord gauche de la feuille au milieu de la barre.'];
 for(const i of BARRES_H)CHAMPS['barres.h'+i]=[`Barre horizontale ${i}`,'mm',0,3000,5,1,'Du bord avant de la feuille au milieu de la barre.'];
@@ -7995,6 +8002,7 @@ for(const i of BARRES_H)CHAMPS['barres.h'+i]=[`Barre horizontale ${i}`,'mm',0,30
 const CHOIX = {
   'motif.type':['Motif',[['lames','Lames et fentes'],['hexagones','Hexagones'],['vagues','Vagues (fentes ondulées)'],['image','Image importée']],'Le dessin répété sur le panneau.'],
   'image.cadrage':['Cadrage',[['contenir','Image entière'],['couvrir','Remplir le panneau'],['etirer','Étirer']],'Entière : tout le dessin est visible. Remplir : les bords qui dépassent sont coupés. Étirer : le dessin est déformé.'],
+  'lightbox.montage':['Montage',[['cadres','1. Fermée : cadres vissés'],['peignes','2. Ouverte : deux peignes'],['pince','3. Ouverte : peignes en bas et en haut'],['plateau','4. Ouverte : peignes sur un socle'],['socle','5. Ouverte : socle à fentes']],'Comment les couches tiennent ensemble. Dans les montages ouverts, chaque couche se déplace d’un cran à l’autre.'],
   'lightbox.feuille':['Feuille à découper',[['30x30','30 x 30 cm'],['a4','A4 (21 x 29,7 cm)'],['a3','A3 (29,7 x 42 cm)'],['perso','Autre taille']],'La feuille que tu poses dans la machine. Les pièces y sont rangées toutes seules, au plus grand.'],
   'machine.origine':['Origine',[['coin','Coin avant gauche'],['centre','Centre']],'Le point où tu places la tête avant de lancer. Panneau d’une seule pièce : coin ou centre du panneau. Reprises : coin ou centre de la zone de la machine.'],
   'machine.mode':['Mode laser',[['M4','M4 (puissance adaptée)'],['M3','M3 (puissance constante)']],'M4 baisse la puissance dans les virages et évite de brûler les angles. Garde M4 sauf problème.'],
@@ -8009,6 +8017,8 @@ const CHOIX = {
 };
 /* chemin : [libellé, explication] */
 const COCHES = {
+  'lightbox.fond':['Ajouter une plaque de fond','Une plaque pleine dans le dernier cran, pour coller un ruban de LED.'],
+  'lightbox.egal':['Couches réparties régulièrement','Décoche pour choisir le cran de chaque couche. Ça change l’aperçu, pas la découpe.'],
   'lightbox.actif':['Monter en lightbox','Des couches posées l’une derrière l’autre, avec la lumière au fond.'],
   'plaques.actif':['Plaques séparées','Un fichier de découpe par plaque. L’aperçu les montre posées bord à bord.'],
   'panneau.liees':['Marges liées','Les quatre marges changent ensemble.'],
@@ -8457,7 +8467,7 @@ function accorder(e){
 /* Projet d'une seule plaque. Numéros comme les cases : de gauche à droite, en partant du haut. */
 function plaqueDe(e,n){
   const q=e.plaques,propre=imageDe(e,n),P=propre||e.ponts;
-  return {...e,nom:`${e.nom} plaque ${n}`,plaque:n,plaques:{...q,actif:false},panneau:{...e.panneau,l:q.l,h:q.h},barres:{...e.barres,nv:0,nh:0},
+  return {...e,nom:`${e.nom} plaque ${n}`,plaque:n,plaques:{...q,actif:false},panneau:{...margesBoite(e),l:q.l,h:q.h},barres:{...e.barres,nv:0,nh:0},
     image:propre?{...e.image,nx:1,ny:1,ecart:0,...propre}:e.image,images:[],ponts:{...e.ponts,plus:P.plus,moins:P.moins}};
 }
 /* Vis d'une plaque : aux coins, et tous les tant de mm s'il y a un tube derrière */
@@ -8507,9 +8517,19 @@ function assembler(e,face){
   R.versDessin=z=>{const t=ici(z);return t.r.versDessin([z[0]-t.X,z[1]-t.Y]);};
   R.versDessin.k=z=>{const t=z?ici(z):plaques[0];return t.r.versDessin.k?t.r.versDessin.k(z&&[z[0]-t.X,z[1]-t.Y]):1;};R.versDessin.n=z=>{const t=ici(z);return imageDe(e,t.n)?t.n:0;};
   if(e.lightbox.actif){
-    const B=e.lightbox;R.feuilles=feuillesLightbox(e,plaques);for(const a of R.alertes)a.texte=a.texte.replace(/^Plaque /,'Couche ');
+    const B=e.lightbox,ouvre=ouverte(e),o=boiteOuverte(e);
+    if(ouvre){const c=contourCouche(e,q.l,q.h).contour;R.contours=plaques.map(t=>{t.r.contour=c;return c.map(z=>[z[0]+t.X,z[1]+t.Y]);});}
+    R.feuilles=feuillesLightbox(e,plaques);for(const a of R.alertes)a.texte=a.texte.replace(/^Plaque /,'Couche ');
     if(!R.feuilles){R.feuilles=[];R.bloque=true;R.alertes.push({niveau:'rouge',texte:'Feuille impossible : trop de dessins pour cette taille, ou feuille plus grande que la machine.'});}
-    else{m.duree=R.feuilles.flatMap(f=>f.passes).reduce((a,q)=>a+q.duree,0);if(B.entre&&Math.min(p.mh,p.mb,p.mg,p.md)<B.cadre)R.alertes.push({niveau:'orange',texte:`Les cadres d’écartement (${fr(B.cadre)} mm) sont plus larges que les marges : ils peuvent se voir derrière le dessin.`});}
+    else if(!R.feuilles.length){R.bloque=true;R.alertes.push({niveau:'rouge',texte:`Le montage (${fr(o.L)} mm de profondeur) est trop grand pour ces couches : mets moins de crans ou réduis leur écart.`});}
+    else{m.duree=R.feuilles.flatMap(f=>f.passes).reduce((a,q)=>a+q.duree,0);if(!ouvre&&B.entre&&Math.min(p.mh,p.mb,p.mg,p.md)<B.cadre)R.alertes.push({niveau:'orange',texte:`Les cadres d’écartement (${fr(B.cadre)} mm) sont plus larges que les marges : ils peuvent se voir derrière le dessin.`});}
+    if(ouvre){
+      const Z=cransCouches(e),bloquer=t=>{R.bloque=true;R.alertes.push({niveau:'rouge',texte:t});};
+      if(o.ep<1.5)bloquer('Matière trop fine pour un montage à peignes : prends au moins 1,5 mm, ou le montage « Fermée ».');
+      if(B.pas-o.w<Math.max(2,o.ep*0.8))bloquer('Crans trop serrés : le bois casserait entre deux encoches. Augmente l’écart entre deux crans.');
+      if(Z.some((z,i)=>Z.indexOf(z)!==i))R.alertes.push({niveau:'orange',texte:'Deux couches sont dans le même cran : change le cran de l’une d’elles.'});
+      else if(Z.some((z,i)=>i&&z<Z[i-1]))R.alertes.push({niveau:'orange',texte:'Les crans ne suivent pas l’ordre des couches : une couche passe devant une autre.'});
+    }
   }
   R.mesures=m;R.cle=['plaques',q.nx,q.ny,...plaques.map(t=>`${t.r.trous.length}/${t.r.mesures.coupe.toFixed(0)}/${t.r.positions.length}`),un.cle].join('|').slice(0,200);
   return R;
@@ -8517,9 +8537,78 @@ function assembler(e,face){
 /* ---------- Lightbox ----------
    Chaque couche est une plaque. Les couches et les cadres d'écartement sont rangés à plusieurs sur la même feuille. */
 const TAILLES_FEUILLE={'30x30':[300,300],a4:[210,297],a3:[297,420]};
+/* ----- Montages ouverts : peignes et socles -----
+   x : de gauche à droite, y : vers le haut, z : de l'avant vers le fond (le long des peignes). */
+const ouverte=e=>e.lightbox.actif&&e.lightbox.montage!=='cadres';
+function boiteOuverte(e){
+  const b=e.lightbox,ep=e.decoupe.epaisseur,w=ep+b.jeu,n=Math.max(b.crans,b.n+(b.fond?1:0)),pied=Math.max(10,ep*3),H=b.haut,m=b.montage;
+  return {m,ep,w,n,pied,H,mi:H/2,pas:b.pas,L:2*pied+(n-1)*b.pas,z:i=>pied+i*b.pas,ten:m==='socle'?2*ep:0,haut:m==='pince',rails:m==='socle'?0:m==='pince'?3:2,X:l=>[l*0.2,l*0.8],larg:l=>Math.max(10,Math.round(l*0.16))};
+}
+/* Le dessin laisse la place aux encoches et aux tenons */
+function margesBoite(e){
+  const p=e.panneau;if(!ouverte(e))return p;const o=boiteOuverte(e),bas=o.m==='socle'?o.ten+6:o.mi+4;
+  return {...p,trous:false,mb:Math.max(p.mb,bas),mh:o.haut?Math.max(p.mh,o.mi+4):p.mh};
+}
+const pave=(x,y,l,h)=>versCl([[x,y],[x+l,y],[x+l,y+h],[x,y+h]]);
+/* Contour fini et trajet du laser d'une pièce */
+const pieceDe=(cl,k)=>({contour:versMm(cl),coupe:versMm(k>0?decaler([cl],k)[0]:cl)}),grande=l=>l.slice().sort((a,b)=>Math.abs(aireCl(b))-Math.abs(aireCl(a)))[0];
+function contourCouche(e,l,h){
+  const k=e.decoupe.kerf/2,base=versCl(rectangle(l,h,Math.min(e.panneau.rayon,l/2,h/2)));if(!ouverte(e))return pieceDe(base,k);
+  const o=boiteOuverte(e),X=o.X(l),t=o.larg(l),D=CL.ClipType.ctDifference;let c=[base];
+  if(o.m==='socle')c=booleen(D,c,[pave(-1,-1,X[0]-t/2+1,o.ten+1),pave(X[0]+t/2,-1,X[1]-X[0]-t,o.ten+1),pave(X[1]+t/2,-1,l,o.ten+1)]);
+  else c=booleen(D,c,[...X.map(x=>pave(x-o.w/2,-1,o.w,o.mi+1.2)),...(o.haut?[pave(l/2-o.w/2,h-o.mi-0.2,o.w,o.mi+2)]:[])]);
+  return pieceDe(grande(c),k);
+}
+/* Peignes, socles et fond. Chaque pièce : nom, l, h, contour, coupe, trous */
+function piecesMontage(e,l,h){
+  const b=e.lightbox,k=e.decoupe.kerf/2,o=boiteOuverte(e),D=CL.ClipType.ctDifference,P=[],X=o.X(l),t=o.larg(l);
+  const fente=(x,y,a,c)=>{const q=pave(x,y,a,c);return {type:'motif',nominal:versMm(q),iles:[],coupe:decaler([q],-k).map(versMm),aire:a*c};};
+  for(let i=0;i<o.rails;i++){
+    // Le peigne « sur socle » a deux tenons en dessous
+    const y0=o.m==='plateau'?o.ep:0,d=Math.max(8,o.L*0.15);let c=[pave(0,y0,o.L,o.H)];
+    c=booleen(D,c,Array.from({length:o.n},(_,j)=>pave(o.z(j)-o.w/2,y0+o.H-o.mi-0.2,o.w,o.mi+2)));
+    if(y0)c=booleen(CL.ClipType.ctUnion,c,[0.2,0.8].map(f=>pave(o.L*f-d/2,0,d,y0+0.01)));
+    P.push({nom:i===2?'Peigne haut':'Peigne',l:o.L,h:y0+o.H,...pieceDe(grande(c),k),trous:[]});
+  }
+  if(o.m==='plateau'){const d=Math.max(8,o.L*0.15);P.push({nom:'Socle',l,h:o.L,...pieceDe(pave(0,0,l,o.L),k),trous:X.flatMap(x=>[0.2,0.8].map(f=>fente(x-o.w/2,o.L*f-(d+b.jeu)/2,o.w,d+b.jeu)))});}
+  if(o.m==='socle')for(const [nom,plein] of [['Socle dessus',0],['Socle milieu',0],['Socle dessous',1]])P.push({nom,l,h:o.L,...pieceDe(pave(0,0,l,o.L),k),trous:plein?[]:X.flatMap(x=>Array.from({length:o.n},(_,j)=>fente(x-(t+b.jeu)/2,o.z(j)-o.w/2,t+b.jeu,o.w)))});
+  if(b.fond)P.push({nom:'Fond',l,h,...contourCouche(e,l,h),trous:[]});
+  return P;
+}
+/* Range les petites pièces dans des cases de la taille d'une couche. Renvoie null si l'une d'elles est trop grande. */
+function grouper(P,l,h,g){
+  const C=[];
+  for(let q of P){
+    if(q.l>l+1e-6||q.h>h+1e-6){
+      if(q.h>l+1e-6||q.l>h+1e-6)return null;
+      const H=q.h,T=c=>c.map(z=>[H-z[1],z[0]]);q={...q,l:q.h,h:q.l,contour:T(q.contour),coupe:T(q.coupe),trous:q.trous.map(t=>({...t,nominal:T(t.nominal),coupe:t.coupe.map(T)}))};
+    }
+    let pose=false;
+    for(const c of C){
+      for(const s of c.S)if(!pose&&s.x+q.l<=l+1e-6&&q.h<=s.h+1e-6){c.P.push({...q,x:s.x,y:s.y});s.x+=q.l+g;pose=true;}
+      if(!pose&&c.y+q.h<=h+1e-6){c.P.push({...q,x:0,y:c.y});c.S.push({x:q.l+g,y:c.y,h:q.h});c.y+=q.h+g;pose=true;}
+      if(pose)break;
+    }
+    if(!pose)C.push({P:[{...q,x:0,y:0}],S:[{x:q.l+g,y:0,h:q.h}],y:q.h+g});
+  }
+  return C.map(c=>c.P);
+}
+/* Cran de chaque couche (0 = devant), fond compris */
+function cransCouches(e){
+  const b=e.lightbox,o=boiteOuverte(e),N=b.n+(b.fond?1:0);
+  if(b.egal)return Array.from({length:N},(_,i)=>N>1?Math.round(i*(o.n-1)/(N-1)):0);
+  return [...COUCHES_7.slice(0,b.n).map(i=>Math.min(o.n,b['c'+i])-1),...(b.fond?[o.n-1]:[])];
+}
+/* Petite pièce avec 5 encoches de plus en plus larges */
+function pieceEssai(e){
+  const ep=e.decoupe.epaisseur,k=e.decoupe.kerf/2,p=ep+9,l=5*p+6,c=booleen(CL.ClipType.ctDifference,[pave(0,0,l,24)],[...[0,1,2,3,4].map(i=>{const w=ep+i*0.1;return pave(6+p*i+(p-6-w)/2+0.5,12,w,14);}),versCl([[-1,-1],[7,-1],[-1,7]])]),q=pieceDe(grande(c),k);
+  const e2={...e,nom:e.nom+' piece essai',plaques:{...e.plaques,actif:false},lightbox:{...e.lightbox,actif:false},panneau:{...e.panneau,l:l+4,h:28},machine:{...e.machine,origine:'coin',bords:true}},pos=position(e2,0,0,0),bord=rectangle(l+4,28,0);
+  pos.elements=[{type:'contour',pts:q.coupe.map(z=>[z[0]+2,z[1]+2])}];pos.ordre=ordonner(pos.elements,pos.zero);
+  return {e:e2,l:l+4,r:{positions:[pos],reprises:false,double:false,face:'avant',lieu:'Coin avant gauche de la chute',contour:bord,contourCoupe:bord}};
+}
 /* Meilleur rangement : celui qui donne les plus grands dessins. Renvoie null si rien ne va. */
 function rangerFeuille(e){
-  const b=e.lightbox,mc=e.machine,p=e.panneau,im=e.images.find(q=>q.l>0)||(e.image.l>0?e.image:{l:1,h:1}),[a,c]=TAILLES_FEUILLE[b.feuille]||[b.fl,b.fh],m=b.marge,g=b.ecart,k=e.decoupe.kerf/2;let best=null;
+  const b=e.lightbox,mc=e.machine,p=margesBoite(e),im=e.images.find(q=>q.l>0)||(e.image.l>0?e.image:{l:1,h:1}),[a,c]=TAILLES_FEUILLE[b.feuille]||[b.fl,b.fh],m=b.marge,g=b.ecart,k=e.decoupe.kerf/2;let best=null;
   for(const [L,H] of a===c?[[a,c]]:[[Math.min(a,c),Math.max(a,c)],[Math.max(a,c),Math.min(a,c)]]){
     if(L>mc.zx+1e-6)continue;
     for(let nx=1;nx<=b.par;nx++){
@@ -8537,17 +8626,18 @@ function cadreEcart(e,l,h,percages){
   return [...percages,...regions(CL.ClipType.ctDifference,vide,vis).map(g=>({type:'motif',nominal:versMm(g.cl),iles:[],coupe:decaler([g.cl],-k).map(versMm),aire:Math.abs(aireCl(g.cl))}))];
 }
 function feuillesLightbox(e,plaques){
-  const d=rangerFeuille(e);if(!d)return null;const b=e.lightbox,mc=e.machine,k=e.decoupe.kerf/2,{l,h}=d,N=plaques.length;
-  const P=plaques.map(t=>({nom:`Couche ${t.n}`,trous:t.r.trous,gravures:t.r.gravures})),cadre=b.entre?cadreEcart(e,l,h,plaques[0].r.trous.filter(t=>t.type==='percage')):null;
-  for(let i=0;i<b.entre*(N-1);i++)P.push({nom:'Cadre',cadre:true,trous:cadre,gravures:[]});
+  const d=rangerFeuille(e);if(!d)return null;const b=e.lightbox,mc=e.machine,{l,h}=d,N=plaques.length;
+  const forme=contourCouche(e,l,h),P=plaques.map(t=>[{nom:`Couche ${t.n}`,trous:t.r.trous,gravures:t.r.gravures,l,h,x:0,y:0,...forme}]),ouvre=ouverte(e),cadre=b.entre&&!ouvre?cadreEcart(e,l,h,plaques[0].r.trous.filter(t=>t.type==='percage')):null;
+  if(ouvre){const G=grouper(piecesMontage(e,l,h),l,h,b.ecart);if(!G)return [];P.push(...G.map(c=>c.map(q=>({...q,cadre:true,gravures:[]}))));}
+  else for(let i=0;i<b.entre*(N-1);i++)P.push([{nom:'Cadre',cadre:true,trous:cadre,gravures:[],l,h,x:0,y:0,...forme}]);
   const F=[];
   for(let i=0;i<P.length;i+=b.par){
-    const no=F.length+1,pieces=P.slice(i,i+b.par).map((q,j)=>{const y=Math.floor(j/d.nx);return {...q,X:b.marge+(j%d.nx)*(l+b.ecart),Y:b.marge+y*(h+b.ecart),tour:d.tour[y]};}),deux=pieces.some(q=>q.tour);
+    const no=F.length+1,pieces=P.slice(i,i+b.par).flatMap((c,j)=>{const y=Math.floor(j/d.nx);return c.map(q=>({...q,X:b.marge+(j%d.nx)*(l+b.ecart)+q.x,Y:b.marge+y*(h+b.ecart)+q.y,tour:d.tour[y]}));}),deux=pieces.some(q=>q.tour),fin=(a,m)=>Math.min(d[a],Math.ceil(Math.max(...pieces.map(m))+b.marge)),besoin=!deux&&pieces.every(q=>q.cadre)?[fin('L',q=>q.X+q.l),fin('H',q=>q.Y+q.h)]:[d.L,d.H],chute=besoin[0]*besoin[1]<0.8*d.L*d.H;
     const passes=[false,true].filter(t=>pieces.some(q=>q.tour===t)).map(tour=>{
-      const nom=`${e.nom} feuille ${no}`+(deux?tour?' cote B':' cote A':''),e2={...e,nom,plaques:{...e.plaques,actif:false},panneau:{...e.panneau,l:d.L,h:d.H},machine:{...mc,origine:'coin',bords:true}},q=position(e2,0,0,0),H=Math.min(d.H,mc.zy),bord=rectangle(d.L,H,0);
+      const nom=`${e.nom} feuille ${no}`+(deux?tour?' cote B':' cote A':''),e2={...e,nom,plaques:{...e.plaques,actif:false},panneau:{...e.panneau,l:d.L,h:d.H},machine:{...mc,origine:'coin',bords:true}},q=position(e2,0,0,0),bord=rectangle(besoin[0],Math.min(besoin[1],mc.zy),0);
       // Après le demi-tour, la feuille est posée dans l'autre sens : le zéro reste son coin avant gauche
-      for(const t of pieces.filter(t=>t.tour===tour)){const X=tour?d.L-t.X-l:t.X,Y=tour?d.H-t.Y-h:t.Y,g=c=>c.map(z=>[z[0]+X,z[1]+Y]);
-        for(const u of elementsPlaque({machine:{bords:false}},{...t,contourCoupe:rectangle(l,h,Math.min(e.panneau.rayon,l/2,h/2),k)}))q.elements.push({...u,pts:g(u.pts),...(u.traits?{traits:u.traits.map(g)}:{})});}
+      for(const t of pieces.filter(t=>t.tour===tour)){const X=tour?d.L-t.X-t.l:t.X,Y=tour?d.H-t.Y-t.h:t.Y,g=c=>c.map(z=>[z[0]+X,z[1]+Y]);
+        for(const u of elementsPlaque({machine:{bords:false}},{...t,contourCoupe:t.coupe}))q.elements.push({...u,pts:g(u.pts),...(u.traits?{traits:u.traits.map(g)}:{})});}
       q.ordre=ordonner(q.elements,q.zero);let lu=0,vide=0,pos=q.zero;
       for(const t of q.ordre){lu+=t.traits?t.traits.reduce((a,u)=>a+longueurTrace({pts:u,ouvert:true}),0)/(e.barres.vitesse/60):longueurTrace(t)*e.decoupe.passes/(e.decoupe.vitesse/60);vide+=Math.hypot(t.pts[0][0]-pos[0],t.pts[0][1]-pos[1]);pos=finTrace(t);}
       q.duree=lu+vide/(mc.vide/60)+q.ordre.length*0.15;
@@ -8555,9 +8645,9 @@ function feuillesLightbox(e,plaques){
     });
     // Dessin de la feuille entière, pour l'aperçu, le DXF et le SVG
     const trous=[],contours=[],coupes=[],grav=[];
-    for(const t of pieces){const g=c=>c.map(z=>[z[0]+t.X,z[1]+t.Y]),ray=Math.min(e.panneau.rayon,l/2,h/2);contours.push(g(rectangle(l,h,ray)));coupes.push(g(rectangle(l,h,ray,k)));
+    for(const t of pieces){const g=c=>c.map(z=>[z[0]+t.X,z[1]+t.Y]);contours.push(g(t.contour));coupes.push(g(t.coupe));
       for(const u of t.trous)trous.push({...u,nominal:g(u.nominal),iles:(u.iles||[]).map(g),coupe:u.coupe.map(g),...(u.type==='percage'?{cx:u.cx+t.X,cy:u.cy+t.Y}:{})});for(const u of t.gravures)grav.push({...u,nominal:g(u.nominal),iles:u.iles.map(g),traits:u.traits.map(g)});}
-    F.push({no,L:d.L,H:d.H,l,h,pieces,passes,e:{...e,nom:`${e.nom} feuille ${no}`,panneau:{...e.panneau,l:d.L,h:d.H},machine:{...mc,bords:false}},r:{trous,contours,contoursCoupe:coupes,gravures:grav,ordre:[],double:false}});
+    F.push({no,besoin,chute,L:d.L,H:d.H,l,h,pieces,passes,e:{...e,nom:`${e.nom} feuille ${no}`,panneau:{...e.panneau,l:d.L,h:d.H},machine:{...mc,bords:false}},r:{trous,contours,contoursCoupe:coupes,gravures:grav,ordre:[],double:false}});
   }
   return F;
 }
@@ -9446,17 +9536,27 @@ function construire(){
   const enBoite=()=>etat.lightbox.actif,infoBoite=note(''),listeCouches=el('div'),listeFeuilles=el('div');
   majs.push(()=>{
     if(!enBoite()||!res.feuilles)return;const F=res.feuilles,b=etat.lightbox,q=etat.plaques,N=q.nx,ep=etat.decoupe.epaisseur;
-    infoBoite.textContent=F.length?`${F.length} feuille(s) de ${fr(F[0].L/10)} x ${fr(F[0].H/10)} cm. Chaque couche : ${fr(q.l)} x ${fr(q.h)} mm. Épaisseur montée : ${fr(ep*(N+b.entre*(N-1)))} mm, sans la lumière.`:'';
+    infoBoite.textContent=F.length?`${F.length} feuille(s) de ${fr(F[0].L/10)} x ${fr(F[0].H/10)} cm. Chaque couche : ${fr(q.l)} x ${fr(q.h)} mm. ${ouverte(etat)?`Profondeur du montage : ${fr(boiteOuverte(etat).L)} mm, ${boiteOuverte(etat).n} crans.`:`Épaisseur montée : ${fr(ep*(N+b.entre*(N-1)))} mm, sans la lumière.`}`:'';
     listeCouches.replaceChildren(el('table',{},el('tbody',{},...Array.from({length:N},(_,i)=>{const n=i+1,im=imageDe(etat,n),fl=(t,nom,d)=>{const x=bouton(t,()=>echangerCouches(n,n+d));x.ariaLabel=nom;x.disabled=n+d<1||n+d>N;x.style.minWidth='46px';return x;},z=el('div',{className:'couche'},bouton(im?im.nom:etat.image.c.length?'Image principale':'Choisir une image',()=>ouvrirCase(n)),fl('▲',`Avancer la couche ${n}`,-1),fl('▼',`Reculer la couche ${n}`,1));
       return el('tr',{},el('th',{},n===1?'1, devant':n===N?`${n}, au fond`:String(n)),el('td',{className:'choix'},z));}))));
     listeFeuilles.replaceChildren(...F.flatMap((f,i)=>f.passes.map((t,j)=>{const noms=f.pieces.filter(q=>q.tour===t.tour),c=noms.filter(q=>!q.cadre).map(q=>q.nom.slice(7)),k=noms.length-c.length;
-      return el('div',{className:'outil'},el('p',{},el('b',{},`Feuille ${f.no}`+(t.deux?t.tour?', côté B':', côté A':'')),` : ${[c.length?`couche ${c.join(', ')}`:'',k?`${k} cadre(s)`:''].filter(Boolean).join(' et ')}, ${duree(t.duree)}.`+(t.deux&&t.tour?' Tourne la feuille d’un demi-tour, belle face toujours dessus.':'')),
+      return el('div',{className:'outil'},el('p',{},el('b',{},`Feuille ${f.no}`+(t.deux?t.tour?', côté B':', côté A':'')),` : ${[c.length?`couche ${c.join(', ')}`:'',k?ouverte(etat)?noms.filter(q=>q.cadre).map(q=>q.nom.toLowerCase()).join(', '):`${k} cadre(s)`:''].filter(Boolean).join(' et ')}, ${duree(t.duree)}.`+(t.deux&&t.tour?' Tourne la feuille d’un demi-tour, belle face toujours dessus.':'')+(f.chute?` Une chute de ${fr(f.besoin[0])} x ${fr(f.besoin[1])} mm suffit.`:'')),
         el('div',{className:'boutons'},bouton('Découpe',()=>exporterFeuille(i,j,'coupe'),true),bouton('Contour à vide',()=>exporterFeuille(i,j,'vide'))));})));
   });
+  let dernierMontage=etat.lightbox.montage;majs.push(()=>{const m=etat.lightbox.montage;if(m!==dernierMontage){dernierMontage=m;ecartVue=m==='cadres'?0:VUE_OUVERTE;if(enBoite())mode='lightbox';vue.libre=false;}});
+  const peigne=()=>etat.lightbox.montage!=='cadres',M=(...l)=>()=>l.includes(etat.lightbox.montage),aideMontage=(t,...l)=>siVisible(aide(t),M(...l));
   const boite=Object.assign(section('Lightbox',false,aide('Un tableau lumineux : plusieurs couches de bois ou de papier, l’une derrière l’autre, et une lumière au fond.'),
     tableau(ligneCoche('lightbox.actif',()=>{const b=enBoite();etat.lightbox.actif=false;if(b)activerLightbox(Math.max(0,...etat.images.map(x=>x.n)));else quitterLightbox();})),
-    siVisible(el('div',{},tableau(ligneChoix('lightbox.feuille')),siVisible(tableau(...N('lightbox.fl','lightbox.fh')),()=>etat.lightbox.feuille==='perso'),
-      tableau(...N('lightbox.par','lightbox.n','lightbox.entre','lightbox.cadre')),infoBoite,
+    siVisible(el('div',{},tableau(ligneChoix('lightbox.montage'),ligneChoix('lightbox.feuille')),siVisible(tableau(...N('lightbox.fl','lightbox.fh')),()=>etat.lightbox.feuille==='perso'),
+      tableau(...N('lightbox.par','lightbox.n')),siVisible(tableau(...N('lightbox.entre','lightbox.cadre')),()=>!peigne()),
+      siVisible(el('div',{},tableau(...N('lightbox.crans','lightbox.pas','lightbox.jeu')),siVisible(tableau(...N('lightbox.haut')),M('peignes','pince','plateau')),
+        tableau(ligneCoche('lightbox.fond'),ligneCoche('lightbox.egal',()=>{if(!etat.lightbox.egal){etat.lightbox.egal=true;const Z=cransCouches(etat);etat.lightbox.egal=false;COUCHES_7.slice(0,etat.lightbox.n).forEach((c,i)=>{etat.lightbox['c'+c]=Z[i]+1;});}})),
+        ...COUCHES_7.map(i=>siVisible(tableau(ligneNombre('lightbox.c'+i)),()=>!etat.lightbox.egal&&etat.lightbox.n>=i)),
+        aideMontage('Montage : pose les deux peignes debout, encoches vers le haut. Chaque couche a deux encoches en bas : enfile-la dans le cran que tu veux, tout se retrouve à plat sur la table.','peignes'),
+        aideMontage('Montage : deux peignes en bas, encoches vers le haut. Le troisième se clipse au milieu, en haut, encoches vers le bas : les couches restent bien droites.','pince'),
+        aideMontage('Montage : colle les tenons des deux peignes dans le socle, encoches vers le haut. Enfile ensuite les couches, sans colle.','plateau'),
+        aideMontage('Montage : colle les trois plaques du socle, les deux à fentes au-dessus. Chaque couche a deux pattes qui se plantent dans les fentes.','socle'),
+        outil('Pièce d’essai des encoches',()=>exporterEssai(),'Cinq encoches de plus en plus larges, à découper dans une chute. Essaie ton bois dedans pour trouver le bon jeu.')),peigne),infoBoite,
       aide('Les couches, de l’avant vers le fond. ▲ avance une couche, ▼ la recule. Touche un nom pour changer son image.'),listeCouches,
       aide('« Découpe » coupe les dessins, puis le tour de chaque pièce. Tête sur le coin avant gauche de la feuille. L’onglet « Feuilles » montre le rangement.'),listeFeuilles,
       outil('Tous les fichiers des feuilles',()=>exporterFeuilles(),'Un fichier par feuille. Chrome peut demander l’autorisation d’envoyer plusieurs fichiers : accepte.',true),
@@ -9739,11 +9839,17 @@ function exporterGrille(){
   fenetre('Grille de test',[recap([['Fichier',f.nom],['Taille',`${fr(f.g.l)} x ${fr(f.g.h)} mm`],['Point zéro',etat.machine.origine==='centre'?'Centre de la grille':'Coin avant gauche de la grille'],['Je vise avec',texteVisee()],['Passes',String(etat.decoupe.passes)]]),
     el('p',{},'Reste à côté de la machine : les réglages lents et forts peuvent faire des flammes.')],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
 }
+function exporterEssai(){
+  const t=pieceEssai(etat),x=fichierPosition(t.e,t.r,0,'coupe'),ep=etat.decoupe.epaisseur;if(x.defauts.length)return refusRelecture(x.nom,x.defauts);
+  fenetre('Pièce d’essai',[recap([['Fichier',x.nom],['Chute nécessaire',`${fr(Math.ceil(t.l))} x 28 mm`],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],['Matière',texteMatiere()]]),
+    el('p',{},'Pose la pièce avec le coin coupé en bas à gauche. De gauche à droite, le jeu est de :'),recap([0,1,2,3,4].map(i=>[`Encoche ${i+1}`,`${fr(i*0.1)} mm (largeur ${fr(ep+i*0.1,2)} mm)`])),
+    el('p',{},'Garde l’encoche où ton bois entre à la main et tient sans tomber, puis mets son jeu dans « Jeu des encoches ».')],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
+}
 /* Fichiers de la lightbox : une feuille entière à la fois */
 function exporterFeuille(i,j,genre){
   if(!exportPossible())return;const f=res.feuilles[i],t=f&&f.passes[j];if(!t)return;
   const x=fichierPosition(t.e,t.r,0,genre);if(x.defauts.length)return refusRelecture(x.nom,x.defauts);const d=etat.decoupe;
-  fenetre(genre==='vide'?'Contour à vide':'G-code de découpe',[recap([['Fichier',x.nom],['Feuille',`${f.no} sur ${res.feuilles.length}, ${fr(f.L)} mm de large, ${fr(f.H)} mm vers le fond`],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],...(genre==='vide'?[['Laser','Éteint']]:[['Matière',texteMatiere()],['Réglage',`${d.puissance} %, ${d.vitesse} mm/min, ${d.passes} passe(s)`],['Pièces',String(f.pieces.filter(q=>q.tour===t.tour).length)],['Durée estimée',duree(t.duree)]])]),
+  fenetre(genre==='vide'?'Contour à vide':'G-code de découpe',[recap([['Fichier',x.nom],['Feuille',`${f.no} sur ${res.feuilles.length}, `+(f.chute?`une chute de ${fr(f.besoin[0])} mm de large et ${fr(f.besoin[1])} mm vers le fond suffit`:`${fr(f.L)} mm de large, ${fr(f.H)} mm vers le fond`)],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],...(genre==='vide'?[['Laser','Éteint']]:[['Matière',texteMatiere()],['Réglage',`${d.puissance} %, ${d.vitesse} mm/min, ${d.passes} passe(s)`],['Pièces',String(f.pieces.filter(q=>q.tour===t.tour).length)],['Durée estimée',duree(t.duree)]])]),
     ...(t.deux?[el('p',{className:'alerte orange'},t.tour?'Côté B : quand le côté A est découpé, tourne la feuille d’un demi-tour à plat, puis remets la tête sur le nouveau coin avant gauche.':'Côté A : la feuille est plus longue que la machine. Elle dépasse au fond, le côté B se fera après un demi-tour.')]:[]),
     ...(genre==='vide'?[]:[el('p',{},'Lance d’abord le « Contour à vide ». Les pièces se détachent : pose la feuille bien à plat et tenue par ses bords.'),...avertir()])],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
 }
@@ -9760,7 +9866,7 @@ function activerLightbox(n=0){
     avantLightbox=JSON.stringify({panneau:e.panneau,plaques:e.plaques,barres:e.barres,structure:e.structure,motif:e.motif,ponts:{largeur:e.ponts.largeur,ignorer:e.ponts.ignorer},reprises:{mini:e.reprises.mini}});
     Object.assign(q,{rayon:0,trous:true,diametre:3,retrait:5,garde:2,liees:true,mh:b.cadre+2,mb:b.cadre+2,mg:b.cadre+2,md:b.cadre+2});e.motif.type='image';e.motif.finesse=1;e.ponts.largeur=Math.min(e.ponts.largeur,2);e.ponts.ignorer=Math.min(e.ponts.ignorer,4);e.reprises.mini=Math.min(e.reprises.mini,3);
   }
-  if(n)b.n=borner(n,2,7);b.actif=true;mode='lightbox';lumiere=false;ecartVue=0;vue.libre=false;setTimeout(()=>{vue.libre=false;recentrer();const d=$('sectionLightbox');d.open=true;d.scrollIntoView();},150);
+  if(n)b.n=borner(n,2,7);b.actif=true;mode='lightbox';lumiere=false;ecartVue=b.montage==='cadres'?0:VUE_OUVERTE;vue.libre=false;setTimeout(()=>{vue.libre=false;recentrer();const d=$('sectionLightbox');d.open=true;d.scrollIntoView();},150);
 }
 function quitterLightbox(){
   etat.lightbox.actif=false;if(avantLightbox){const a=JSON.parse(avantLightbox);for(const k in a)Object.assign(etat[k],a[k]);etat.motif.type='image';avantLightbox=null;}
@@ -10483,7 +10589,7 @@ function ouvrirCase(n){
 /* ---------- 11. Aperçu ---------- */
 const toile=$('dessin'),ctx=toile.getContext('2d');
 const vue={k:1,x:0,y:0,libre:false};   // écran = (x + k*X, y - k*Y)
-let lumiere=false,ecartVue=0;   // aperçu Lightbox : lumière allumée, couches écartées (0 à 100)
+const VUE_OUVERTE=45;let lumiere=false,ecartVue=0;   // aperçu Lightbox : lumière allumée, couches écartées (0 à 100)
 let mode='matiere',traces=null,demande=false,rang=1/0,posVue=0;   // posVue : 0 = toutes les positions
 const COUL={motif:'#1557b0',ile:'#7b2cbf',percage:'#0a7d33',contour:'#c62828',repere:'#111',gravure:'#8a4b1c'};
 const TEINTES=['#1557b0','#b34700','#0a7d33','#7b2cbf'];   // une couleur par position, à tour de rôle
@@ -10491,7 +10597,7 @@ const enEntier=()=>mode==='matiere'||mode==='structure';   // aperçus sans la m
 function recentrer(){
   const w=toile.clientWidth,h=toile.clientHeight,p=etat.panneau;if(!w||!h)return;
   let b={x0:0,y0:0,x1:p.l,y1:p.h};
-  if(mode==='lightbox'&&res.feuilles){const [x,y]=pasCouche();b={x0:0,y0:0,x1:etat.plaques.l+x*(etat.plaques.nx-1),y1:etat.plaques.h+y*(etat.plaques.nx-1)};}
+  if(mode==='lightbox'&&res.feuilles){const V=vueCouches(),f=V[V.length-1];b={x0:0,y0:ouverte(etat)?-8:0,x1:etat.plaques.l+f[0],y1:etat.plaques.h+f[1]};}
   else if(mode==='feuilles'&&res.feuilles&&res.feuilles.length){const F=res.feuilles;b={x0:0,y0:0,x1:F.length*(F[0].L+ENTRE_FEUILLES)-ENTRE_FEUILLES,y1:F[0].H};}
   const seule=mode==='reprises'&&res.reprises&&posVue?res.positions[posVue-1].boite:null;
   if(seule)b=seule;
@@ -10516,28 +10622,57 @@ function preparerTraces(){
 }
 /* Lightbox : décalage d'une couche à la suivante quand on les écarte. À 100 %, elles sont côte à côte. */
 const ENTRE_FEUILLES=30,pasCouche=()=>{const s=ecartVue/100;return [s*1.08*etat.plaques.l,s*(1-s)*0.45*etat.plaques.h];};
+// Montage ouvert : le recul d'une couche dépend de son cran (en mm de l'avant vers le fond)
+const fuite=()=>[ecartVue/100*1.5,ecartVue/100*0.75];
+const vueCouches=()=>{const [x,y]=pasCouche();if(!ouverte(etat))return Array.from({length:etat.plaques.nx},(_,i)=>[i*x,i*y]);const o=boiteOuverte(etat),[a,b]=fuite();return [...cransCouches(etat).map(c=>[o.z(c)*a,o.z(c)*b]),[o.L*a,o.L*b]];};
 const melange=(a,b,t)=>'rgb('+[0,1,2].map(i=>Math.round(a[i]+(b[i]-a[i])*t)).join()+')';
 const cheminPiece=(contour,trous)=>{const p=new Path2D(),c=q=>{q.forEach((z,i)=>i?p.lineTo(z[0],z[1]):p.moveTo(z[0],z[1]));p.closePath();};c(contour);for(const t of trous){c(t.nominal);for(const i of t.iles||[])c(i);}return p;};
 function peindreLightbox(r,k){
-  const N=res.plaques.length,{l,h}=etat.plaques,[dx,dy]=pasCouche(),en=(i)=>ctx.setTransform(r*k,0,0,-r*k,r*(vue.x+k*i*dx),r*(vue.y-k*i*dy)),sans=()=>{ctx.shadowColor='transparent';ctx.shadowBlur=ctx.shadowOffsetX=ctx.shadowOffsetY=0;};
-  // Le fond : panneau lumineux ou bois sombre
-  en(N-1);if(lumiere){const g=ctx.createRadialGradient(l/2,h/2,0,l/2,h/2,Math.hypot(l,h)/2);g.addColorStop(0,'#fffdf0');g.addColorStop(0.6,'#ffe7a0');g.addColorStop(1,'#ffc452');ctx.fillStyle=g;}else ctx.fillStyle='#2a1d12';ctx.fillRect(0,0,l,h);
-  for(let i=N-1;i>=0;i--){
-    const t=N>1?i/(N-1):0,p=res.plaques[i];if(!p.vueBoite)p.vueBoite=cheminPiece(p.r.contour,p.r.trous);en(i);
-    ctx.fillStyle=lumiere?melange([48,28,14],[222,150,62],t):melange([240,214,168],[112,78,44],t);
-    ctx.shadowColor=lumiere?'rgba(60,25,0,.55)':'rgba(0,0,0,.65)';ctx.shadowBlur=r*Math.max(3,k*5);ctx.shadowOffsetX=r*k*(lumiere?0:1.6);ctx.shadowOffsetY=r*k*(lumiere?0:2.2);
-    ctx.fill(p.vueBoite,'evenodd');sans();ctx.strokeStyle=lumiere?'rgba(255,215,130,.55)':'rgba(70,42,16,.6)';ctx.lineWidth=0.8/k;ctx.stroke(p.vueBoite);
+  const {l,h}=etat.plaques,ouvre=ouverte(etat),o=ouvre?boiteOuverte(etat):null,V=vueCouches(),Z=ouvre?cransCouches(etat):V.map((_,i)=>i),N=res.plaques.length,M=Z.length,[fx,fy]=fuite();
+  const en=([x,y])=>ctx.setTransform(r*k,0,0,-r*k,r*(vue.x+k*x),r*(vue.y-k*y)),sans=()=>{ctx.shadowColor='transparent';ctx.shadowBlur=ctx.shadowOffsetX=ctx.shadowOffsetY=0;},ordre=Z.map((z,i)=>i).sort((a,b)=>Z[b]-Z[a]||b-a);
+  // Pièces du montage : faces vues de biais. q(x,y,z) donne le point à l'écran, en mm
+  const q=(x,y,z)=>[x+z*fx,y+z*fy],face=(P,c)=>{en([0,0]);ctx.beginPath();P.forEach((z,i)=>i?ctx.lineTo(z[0],z[1]):ctx.moveTo(z[0],z[1]));ctx.closePath();ctx.fillStyle=c;ctx.fill();ctx.strokeStyle='rgba(50,28,8,.75)';ctx.lineWidth=0.8/k;ctx.stroke();};
+  const C=lumiere?{cote:'#5d3a1c',dessus:'#8a5a2b',sol:'#6d4522'}:{cote:'#b98d57',dessus:'#ecd0a0',sol:'#dcb981'};
+  /* Morceau de peigne entre deux profondeurs, avec ses encoches vides */
+  const tronc=(x,z0,z1,haut)=>{
+    if(z1-z0<0.01)return;const y0=haut?h:0,s=haut?-1:1,yT=y0+s*o.H,yF=y0+s*o.mi,T=[],pleins=[];let a=z0;
+    for(let i=0;i<o.n;i++){const u=o.z(i)-o.w/2,v=u+o.w;if(v<=z0+0.01||u>=z1-0.01)continue;const u1=Math.max(u,z0),v1=Math.min(v,z1);T.push(q(x,yT,a),q(x,yT,u1),q(x,yF,u1),q(x,yF,v1));if(u1-a>0.05)pleins.push([a,u1]);a=v1;}
+    T.push(q(x,yT,a),q(x,yT,z1));if(z1-a>0.05)pleins.push([a,z1]);
+    face([q(x,y0,z0),...T,q(x,y0,z1)],C.cote);
+    if(haut)face([q(x,h,z0),q(x+o.ep,h,z0),q(x+o.ep,h,z1),q(x,h,z1)],C.dessus);else for(const [u,v] of pleins)face([q(x,yT,u),q(x+o.ep,yT,u),q(x+o.ep,yT,v),q(x,yT,v)],C.dessus);
+  };
+  const troncs=(z0,z1)=>{if(!ouvre||!o.rails||ecartVue<3)return;for(const x of o.X(l))tronc(x-o.ep/2,z0,z1,false);if(o.haut)tronc(l/2-o.ep/2,z0,z1,true);};
+  if(ouvre&&ecartVue>=3&&(o.m==='plateau'||o.m==='socle')){
+    const y=o.ten,e=o.m==='socle'?3*o.ep:o.ep;face([q(0,y,0),q(l,y,0),q(l,y,o.L),q(0,y,o.L)],C.sol);
+    if(o.m==='socle')for(const x of o.X(l))for(let i=0;i<o.n;i++){const t=o.larg(l)/2,a=o.z(i)-o.w/2;face([q(x-t,y,a),q(x+t,y,a),q(x+t,y,a+o.w),q(x-t,y,a+o.w)],'#3a2412');}
+    face([q(l,y,0),q(l,y,o.L),q(l,y-e,o.L),q(l,y-e,0)],C.cote);face([q(0,y,0),q(l,y,0),q(l,y-e,0),q(0,y-e,0)],C.dessus);
   }
+  let zp=ouvre?o.L:0;
+  ordre.forEach((i,rang)=>{
+    if(ouvre){const z=o.z(Z[i]);troncs(z,zp);zp=z;}
+    const fond=i>=N;
+    if(!rang&&(!ouvre||lumiere||ecartVue<3)){ // la lumière, juste derrière la dernière couche
+      en(V[i]);if(lumiere){const g=ctx.createRadialGradient(l/2,h/2,0,l/2,h/2,Math.hypot(l,h)/2);g.addColorStop(0,'#fffdf0');g.addColorStop(0.6,'#ffe7a0');g.addColorStop(1,'#ffc452');ctx.fillStyle=g;}else ctx.fillStyle='#2a1d12';
+      const y=ouvre?Math.max(o.ten,o.m==='socle'?0:o.H):0;ctx.fillRect(1,y,l-2,h-y-1-(ouvre&&o.haut?o.H:0));if(fond&&lumiere)return;
+    }
+    const t=M>1?rang/(M-1):1,p=fond?{r:{contour:res.plaques[0].r.contour,trous:[]}}:res.plaques[i];if(!p.vueBoite)p.vueBoite=cheminPiece(p.r.contour,p.r.trous);en(V[i]);
+    ctx.fillStyle=lumiere?melange([222,150,62],[48,28,14],t):melange([112,78,44],[240,214,168],t);
+    ctx.shadowColor=lumiere?'rgba(60,25,0,.55)':'rgba(0,0,0,.65)';ctx.shadowBlur=r*Math.max(3,k*5);ctx.shadowOffsetX=r*k*(lumiere?0:1.6);ctx.shadowOffsetY=r*k*(lumiere?0:2.2);
+    ctx.save();if(ouvre&&o.ten&&ecartVue>=3){ctx.beginPath();ctx.rect(-l,o.ten,3*l,2*h);ctx.clip();}   // les pattes sont dans le socle
+    ctx.fill(p.vueBoite,'evenodd');sans();ctx.strokeStyle=lumiere?'rgba(255,215,130,.55)':'rgba(70,42,16,.6)';ctx.lineWidth=0.8/k;ctx.stroke(p.vueBoite);ctx.restore();
+  });
+  if(ouvre)troncs(0,zp);
   if(ecartVue>=25){ctx.setTransform(r,0,0,r,0,0);ctx.font='700 14px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
-    for(let i=0;i<N;i++){const X=vue.x+k*(i*dx)+16,Y=vue.y-k*(i*dy)-16;ctx.beginPath();ctx.arc(X,Y,12,0,7);ctx.fillStyle='#1557b0';ctx.fill();ctx.fillStyle='#fff';ctx.fillText(i+1,X,Y+1);}}
+    for(let i=0;i<N;i++){const X=vue.x+k*(V[i][0]+(ouvre?l:0))+(ouvre?-13:16),Y=vue.y-k*(V[i][1]+(ouvre?h:0))+(ouvre?14:-16);ctx.beginPath();ctx.arc(X,Y,ouvre?9:12,0,7);ctx.fillStyle='#1557b0';ctx.fill();ctx.fillStyle='#fff';ctx.fillText(i+1,X,Y+1);}}
 }
 function peindreFeuilles(r,k){
   res.feuilles.forEach((f,i)=>{
     const ox=i*(f.L+ENTRE_FEUILLES);ctx.setTransform(r*k,0,0,-r*k,r*(vue.x+k*ox),r*vue.y);ctx.fillStyle='#f3e6cd';ctx.fillRect(0,0,f.L,f.H);ctx.strokeStyle='#7a5628';ctx.lineWidth=1.5/k;ctx.strokeRect(0,0,f.L,f.H);
+    if(f.chute){ctx.setLineDash([6/k,4/k]);ctx.lineWidth=1.2/k;ctx.strokeRect(0,0,...f.besoin);ctx.setLineDash([]);}
     if(!f.vue)f.vue=f.r.contours.map((c,j)=>{const q=f.pieces[j];return cheminPiece(c,q.trous.map(t=>({nominal:t.nominal.map(z=>[z[0]+q.X,z[1]+q.Y]),iles:(t.iles||[]).map(u=>u.map(z=>[z[0]+q.X,z[1]+q.Y]))})));});
     f.vue.forEach((p,j)=>{ctx.fillStyle=f.pieces[j].cadre?'#cfe0d3':'#d9b27c';ctx.fill(p,'evenodd');ctx.strokeStyle=f.pieces[j].tour?'#b34700':'#1557b0';ctx.lineWidth=1.4/k;ctx.stroke(p);});
     ctx.setTransform(r,0,0,r,0,0);ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 13px system-ui,sans-serif';
-    f.pieces.forEach(q=>{const t=q.nom,X=vue.x+k*(ox+q.X+f.l/2),Y=vue.y-k*q.Y-11,w=ctx.measureText(t).width+10;if(k*f.l<w)return;ctx.fillStyle='rgba(255,255,255,.88)';ctx.fillRect(X-w/2,Y-9,w,18);ctx.fillStyle='#1f2421';ctx.fillText(t,X,Y);});
+    f.pieces.forEach(q=>{const t=q.nom,X=vue.x+k*(ox+q.X+q.l/2),Y=vue.y-k*q.Y-11,w=ctx.measureText(t).width+10;if(k*q.l<w)return;ctx.fillStyle='rgba(255,255,255,.88)';ctx.fillRect(X-w/2,Y-9,w,18);ctx.fillStyle='#1f2421';ctx.fillText(t,X,Y);});
     ctx.fillStyle='#5b645f';ctx.font='13px system-ui,sans-serif';ctx.fillText(`Feuille ${f.no}`,vue.x+k*(ox+f.L/2),vue.y+14);
   });
 }
@@ -10788,13 +10923,13 @@ function majVue(){
   $('aideVue').textContent={matiere:'Le panneau fini : le bois en beige, les vides en blanc'+(res.gravures.length?', la gravure en brun.':'.'),usinage:'Le trajet du laser. Glisse le curseur pour voir l’ordre de découpe.',reprises:res.reprises?'Glisse le curseur pour voir une position à la fois.':'Les positions de la feuille quand elle est plus longue que la machine.',structure:'Les tubes en gris derrière la feuille'+(res.double?', l’autre feuille en brun dans les trous.':'.')}[mode];
   const boite=!!res.feuilles,surBoite=boite&&mode==='lightbox';for(const b of $('onglets').children)if(b.id!=='ongletStructure'&&b.dataset.vue!=='matiere')b.hidden=['lightbox','feuilles'].includes(b.dataset.vue)!==boite;
   $('lumiere').hidden=!surBoite;$('lumiere').setAttribute('aria-pressed',lumiere);
-  if(mode==='lightbox')$('aideVue').textContent='Les couches posées l’une sur l’autre, vues de face. Glisse le curseur pour les écarter. « Lumière » allume le fond.';if(mode==='feuilles')$('aideVue').textContent='Le rangement des pièces sur chaque feuille.'+(boite&&res.feuilles.some(f=>f.passes.length>1)?' En bleu : côté A. En orange : côté B, après un demi-tour de la feuille.':' En vert : les cadres d’écartement.');
+  if(mode==='lightbox')$('aideVue').textContent='Les couches posées l’une sur l’autre, vues de face. Glisse le curseur pour les écarter. « Lumière » allume le fond.'.replace('pour les écarter',ouverte(etat)?'pour voir le montage de côté':'pour les écarter');if(mode==='feuilles')$('aideVue').textContent='Le rangement des pièces sur chaque feuille.'+(boite&&res.feuilles.some(f=>f.passes.length>1)?' En bleu : côté A. En orange : côté B, après un demi-tour de la feuille.':' En vert : les pièces du montage.');
   $('ongletStructure').hidden=!etat.structure.actif;$('faceVue').hidden=!res.double;$('faceVue').textContent=`Face ${NOM_FACE[face]}`;$('faceVue').setAttribute('aria-pressed',face==='arriere');
   $('modePonts').hidden=mode!=='matiere';$('modeRond').hidden=mode!=='matiere'||etat.motif.type!=='image'||!etat.image.c.length&&!etat.images.length;$('modeCases').hidden=mode!=='matiere'||etat.motif.type!=='image'||!etat.barres.nh&&!etat.barres.nv;if(modeCases&&!res.tableaux.length){modeCases=false;$('modeCases').setAttribute('aria-pressed',false);}
   $('ordre').hidden=!(surBoite||mode==='usinage'||(mode==='reprises'&&res.reprises));
   const surPos=mode==='reprises',maxi=surPos?res.positions.length:n,val=surPos?posVue:Math.min(rang,n);
   $('nomCurseur').textContent=surPos?'Position':'Ordre';$('curseur').max=maxi;$('curseur').value=val;$('rang').textContent=surPos&&!val?'toutes':`${val} / ${maxi}`;
-  if(surBoite){$('nomCurseur').textContent='Écarter';$('curseur').max=100;$('curseur').value=ecartVue;$('rang').textContent=ecartVue+' %';}
+  if(surBoite){$('nomCurseur').textContent=ouverte(etat)?'De côté':'Écarter';$('curseur').max=100;$('curseur').value=ecartVue;$('rang').textContent=ecartVue+' %';}
   const b=$('bandeau');
   if(mode==='lightbox'||mode==='feuilles')b.textContent=boite&&res.feuilles.length?`${res.plaques.length} couches de ${fr(etat.plaques.l)} x ${fr(etat.plaques.h)} mm · ${res.feuilles.length} feuille(s) · ${duree(m.duree)}`:'Feuille impossible';
   else if(mode==='structure')b.textContent=`${res.tubes.length} tubes · ${fr(res.tubes.reduce((a,t)=>a+t.l,0)/1000,2)} m · épaisseur ${fr(epaisseurFinie())} mm`;
@@ -10806,7 +10941,7 @@ function majVue(){
     const s=el('span',{className:'legende'});s.style.background=c;return [s,t];}));
 }
 
-charger();res=calculer(etat);construire();
+charger();if(ouverte(etat))ecartVue=VUE_OUVERTE;res=calculer(etat);construire();
 $('annuler').onclick=()=>voyager(passe,futur);
 $('refaire').onclick=()=>voyager(futur,passe);
 $('recentrer').onclick=recentrer;

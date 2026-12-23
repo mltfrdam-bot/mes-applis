@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -687,6 +687,49 @@ if(!PARTIE){
     await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
     const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
     await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
+  }
+  // Lightbox ouverte : peignes et socles. On relit les fichiers et on vérifie que tout s'emboîte.
+  if(PARTIE==='montages'){
+    const bt=n=>p.getByRole('button',{name:n}).last();
+    await p.evaluate(()=>{etat.motif.type='image';for(let i=0;i<5;i++)poserCase(i+1,{cadrage:'etirer',nom:'c'+(i+1),l:100,h:100,c:[[0,0,0,99,99,99,99,0]]});activerLightbox(4);valider(true);calculMaintenant();});
+    // Croisements d'un tracé avec une ligne horizontale (ou verticale) : largeurs successives bois, vide, bois…
+    const coupe=(P,v,k=1)=>{const X=[];P.forEach((a,i)=>{const b=P[(i+1)%P.length];if((a[k]>v)!==(b[k]>v))X.push(a[1-k]+(b[1-k]-a[1-k])*(v-a[k])/(b[k]-a[k]));});return X.sort((a,b)=>a-b);},vides=X=>X.slice(1,-1).reduce((l,x,i)=>(i%2||l.push([x,X[i+2]]),l),[]);
+    for(const montage of ['peignes','pince','plateau','socle'])for(const [feuille,n,crans,pas,jeu,ep,fond] of [['30x30',4,8,10,0.1,3,false],['a4',4,6,12,0.2,3,true],['a3',5,12,9,0,3.2,true]]){
+      const q=await p.evaluate(([montage,feuille,n,crans,pas,jeu,ep,fond])=>{Object.assign(etat.lightbox,{montage,feuille,n,crans,pas,jeu,fond,egal:true});etat.decoupe.epaisseur=ep;valider(true);calculMaintenant();
+        return {bloque:res.bloque,l:etat.plaques.l,h:etat.plaques.h,k:etat.decoupe.kerf,H:etat.lightbox.haut,Z:cransCouches(etat),vis:res.trous.filter(t=>t.type==='percage').length,mot:res.plaques.map(t=>etendue(t.r.trous.map(x=>x.nominal).flat().length?t.r.trous.map(x=>x.nominal):[[[0,0]]])),
+          F:res.feuilles.map(f=>({P:f.pieces.map(x=>({nom:x.nom,X:x.X,Y:x.Y,l:x.l,h:x.h,tour:x.tour,c:x.contour,t:x.trous.length})),L:f.L,H:f.H,besoin:f.besoin,T:f.passes.map(t=>({tour:t.tour,...fichierPosition(t.e,t.r,0,'coupe'),vide:fichierPosition(t.e,t.r,0,'vide').defauts}))}))};},[montage,feuille,n,crans,pas,jeu,ep,fond]);
+      const nom=`montage ${montage} ${feuille} ${ep} mm`,P=q.F.flatMap(f=>f.P),w=ep+jeu,nb=x=>P.filter(z=>z.nom===x).length,C=P.filter(z=>/^Couche|^Fond/.test(z.nom)),R=P.filter(z=>/^Peigne/.test(z.nom)),pres=(a,b,t=0.02)=>Math.abs(a-b)<t;
+      test(nom+' : pièces',!q.bloque&&C.length===n+(fond?1:0)&&R.length===({peignes:2,pince:3,plateau:2,socle:0})[montage]&&nb('Socle')===(montage==='plateau'?1:0)&&P.filter(z=>/^Socle /.test(z.nom)).length===(montage==='socle'?3:0)&&q.vis===0,P.map(z=>z.nom));
+      // Encoches des couches et des peignes : largeur du bois plus le jeu, profondeurs qui se complètent
+      let encoches=[];if(montage!=='socle'){
+        encoches=C.map(z=>vides(coupe(z.c,2)));test(nom+' : deux encoches par couche',encoches.every(v=>v.length===2&&v.every(([a,b])=>pres(b-a,w))&&pres((v[0][0]+v[0][1])/2,q.l*0.2)&&pres((v[1][0]+v[1][1])/2,q.l*0.8)),JSON.stringify(encoches[0]));
+        const y0=montage==='plateau'?ep:0,N=Math.max(crans,n+(fond?1:0)),profil=z=>z.l>z.h?z.c:z.c.map(a=>[a[1],z.l-a[0]]);
+        test(nom+' : crans du peigne',R.every(z=>{const v=vides(coupe(profil(z),y0+q.H-2));return v.length===N&&v.every(([a,b],i)=>pres(b-a,w)&&(!i||pres(a-v[i-1][0],pas)));}));
+        const pr=z=>Math.min(...profil(z).filter(a=>a[1]>y0+1&&a[1]<y0+q.H-1).map(a=>a[1]))-y0,pc=z=>Math.max(...z.c.filter(a=>a[1]<q.h/2&&a[1]>1).map(a=>a[1]));
+        test(nom+' : posé à plat',R.every(z=>pr(z)<=q.H/2)&&C.every(z=>pc(z)>=q.H/2&&pc(z)-pr(R[0])<0.6),[pr(R[0]),pc(C[0])]);
+        if(montage==='pince')test(nom+' : encoche du haut',C.every(z=>{const v=vides(coupe(z.c,q.h-2));return v.length===1&&pres(v[0][1]-v[0][0],w)&&pres((v[0][0]+v[0][1])/2,q.l/2);}));
+        if(montage==='plateau')test(nom+' : tenons du peigne',R.every(z=>{const v=coupe(profil(z),ep/2),d=Math.max(8,Math.max(z.l,z.h)*0.15);return v.length===4&&pres(v[1]-v[0],d)&&pres(v[3]-v[2],d);})&&P.find(z=>z.nom==='Socle').t===4);
+      }else{const t=C.map(z=>coupe(z.c,ep));test(nom+' : pattes et fentes',t.every(v=>v.length===4&&pres(v[1]-v[0],v[3]-v[2])&&pres((v[0]+v[1])/2,q.l*0.2))&&P.filter(z=>z.t===2*Math.max(crans,n+(fond?1:0))).length===2&&P.filter(z=>/^Socle /.test(z.nom)&&!z.t).length===1,JSON.stringify(t[0]));}
+      const bas=montage==='socle'?2*ep+6:q.H/2+4;test(nom+' : dessin loin des encoches',q.mot.every((b,i)=>i>=n||b.y0>=bas-0.05)&&(montage!=='pince'||q.mot.every((b,i)=>i>=n||b.y1<=q.h-q.H/2-3.9)),JSON.stringify(q.mot[0]));
+      // Fichiers : chaque pièce entière, compensée du trait, dans la machine, sans toucher sa voisine
+      let bon=true,vus=0,ecart=1/0;
+      for(const f of q.F){for(const t of f.T){if(t.defauts.length||t.vide.length)bon=false;const B=lireNc(t.texte).boucles.map(boite),E=[];
+        for(const z of f.P.filter(z=>z.tour===t.tour)){const X=z.tour?f.L-z.X-z.l:z.X,Y=z.tour?f.H-z.Y-z.h:z.Y,i=B.findIndex(b=>pres(b[0],X-q.k/2,0.03)&&pres(b[1],Y-q.k/2,0.03)&&pres(b[2],X+z.l+q.k/2,0.03)&&pres(b[3],Y+z.h+q.k/2,0.03));if(i<0)bon=false;else{vus++;E.push(B[i]);}}
+        for(let i=0;i<E.length;i++)for(let j=0;j<i;j++)ecart=Math.min(ecart,Math.max(E[i][0]-E[j][2],E[j][0]-E[i][2],E[i][1]-E[j][3],E[j][1]-E[i][3]));}
+        if(f.P.some(z=>z.X+z.l>f.besoin[0]||z.Y+z.h>f.besoin[1]))bon=false;}
+      test(nom+' : fichiers',bon&&vus===P.length,[vus,P.length]);test(nom+' : pièces écartées',ecart>3.7,ecart);test(nom+' : crans montrés',q.Z[0]===0&&new Set(q.Z).size===q.Z.length&&q.Z[q.Z.length-1]===Math.max(crans,q.Z.length)-1,q.Z);
+    }
+    // Alertes
+    const al=o=>p.evaluate(o=>{Object.assign(etat.lightbox,{montage:'peignes',feuille:'30x30',n:4,crans:8,pas:10,jeu:0.1,fond:false,egal:true},o.lb);etat.decoupe.epaisseur=o.ep||3;valider(true);calculMaintenant();return res.bloque+' '+res.alertes.map(a=>a.texte).join(' | ');},o);
+    test('montage : crans trop serrés',/^true.*trop serrés/.test(await al({lb:{pas:5}})));test('montage : matière trop fine',/^true.*trop fine/.test(await al({lb:{},ep:0.2})));test('montage : trop profond',/^true.*trop grand/.test(await al({lb:{crans:20,pas:20}})));
+    test('montage : même cran',/^false.*même cran/.test(await al({lb:{egal:false,c1:1,c2:1,c3:4,c4:6}})));test('montage : ordre des crans',/^false.*passe devant/.test(await al({lb:{egal:false,c1:5,c2:1,c3:6,c4:7}})));test('montage : sans alerte de montage',!/cran|Matière|montage/.test(await al({lb:{}})));
+    // Écran : choix du montage, crans à la main, vue de côté, pièce d'essai
+    await p.waitForTimeout(400);await p.getByLabel('Montage',{exact:true}).selectOption('plateau');await p.waitForTimeout(400);test('montage : vue de côté',await p.evaluate(()=>mode==='lightbox'&&ecartVue===45)&&/De côté/.test(await p.locator('#nomCurseur').textContent()));
+    test('montage : réglages utiles',await p.getByText('Nombre de crans',{exact:true}).isVisible()&&!await p.getByText('Cadres entre deux couches',{exact:true}).isVisible()&&!await p.getByText('Couche 1 : cran',{exact:true}).isVisible());
+    await p.getByLabel('Couches réparties régulièrement').uncheck();await p.waitForTimeout(300);test('montage : crans à la main',await p.getByText('Couche 4 : cran',{exact:true}).isVisible()&&!await p.getByText('Couche 5 : cran',{exact:true}).isVisible()&&await p.evaluate(()=>[1,2,3,4].map(i=>etat.lightbox['c'+i]).join())==='1,3,6,8');if(CAP)await p.screenshot({path:CAP+'/montage.png'});
+    const cle=()=>p.evaluate(()=>res.feuilles.map(f=>f.passes.map(t=>fichierPosition(t.e,t.r,0,'coupe').texte)).join()),a=await cle();await p.evaluate(()=>{etat.lightbox.c2=2;valider();calculMaintenant();});test('montage : changer de cran ne change pas la découpe',await cle()===a);
+    const [d]=await Promise.all([p.waitForEvent('download'),(async()=>{await bt('Pièce d’essai des encoches').click();await bt('✓ Valider').click();})()]),t=fs.readFileSync(await d.path(),'utf8'),b=lireNc(t).boucles;
+    const e=vides(coupe(b[0].slice(0,-1),20)),k=await p.evaluate(()=>etat.decoupe.kerf);test('pièce d’essai : cinq encoches',b.length===1&&e.length===5&&e.every(([x,y],i)=>Math.abs(y-x-(3+i*0.1-k))<0.02),JSON.stringify(e));
   }
   // Plaques séparées : chaque fichier est celui d'une vraie petite plaque, et l'ensemble est leur assemblage
   if(PARTIE==='plaques'){
