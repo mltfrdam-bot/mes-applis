@@ -241,6 +241,12 @@ if(!PARTIE){
   bl.forEach((a,i)=>bl.forEach((b,j)=>{if(a[0]>b[0]&&a[1]>b[1]&&a[2]<b[2]&&a[3]<b[3]&&i<j)ordreOk++;}));test('morceaux libres coupés en premier',ordreOk===3,ordreOk);
   const un=await morceauxBois({ponts:{nombre:1}});test('un pont par morceau',un.ponts===3&&un.tailles.length===1,un.ponts);
   const ep=await morceauxBois({image:{epaissir:3}});test('épaissir enlève le trait fin',ep.mince.length===0&&ep.aire<lib.aire,ep.mince.length);
+  // Grand morceau libre : attaché des deux côtés sur toute sa longueur
+  const gm=await p.evaluate(()=>{const f=(g)=>{const e=etatDepart();e.panneau.l=400;e.panneau.h=1500;e.panneau.trous=false;e.motif.type='image';e.motif.finesse=0;Object.assign(e.image,{l:360,h:1460,c:[[0,0,360,0,360,1460,0,1460],[60,60,290,60,290,1400,60,1400]]});g(e);const r=calculer(e);
+      return {y:r.ponts.map(q=>[q.s[0][0]<200?0:1,(q.s[0][1]+q.s[1][1])/2]),t:r.tombent.length,al:r.alertes.map(a=>a.texte).join(),d:r.positions.flatMap((q,i)=>fichierPosition(e,r,i,'coupe').defauts)};};
+    return {a:f(()=>{}),c:f(e=>{e.ponts.auto=false;const r=calculer(e);e.ponts.plus=[[...r.versDessin([20,700]),...r.versDessin([80,700])]];}),s:f(e=>{e.ponts.tous=1000;})};});
+  test('grand morceau attaché partout',!gm.a.t&&!gm.a.d.length&&[0,1].every(c=>{const y=gm.a.y.filter(q=>q[0]===c).map(q=>q[1]).sort((u,v)=>u-v);return y.length>=6&&y[0]<330&&y[y.length-1]>1170&&y.every((v,i)=>!i||v-y[i-1]<330);})&&!/un seul pont/.test(gm.a.al),JSON.stringify(gm.a));
+  test('un seul pont signalé',!gm.c.t&&/un seul pont/.test(gm.c.al),JSON.stringify(gm.c));test('écart réglable',gm.s.y.length<gm.a.y.length);
   const gp=await morceauxBois({ponts:{graver:true}});test('ponts gravés',gp.grav>=6&&!gp.defauts.length&&/S150 F6000/.test(gp.nc[0]),gp.grav);
   for(const passage of ['gravure','cachee','ecartee'])for(const cadrage of ['contenir','couvrir','etirer']){
     const v=await morceauxBois({barres:{nv:1,nh:1,passage},image:{cadrage},panneau:{h:380}});test(`barres et image ${passage} ${cadrage}`,!v.hz&&!v.defauts.length&&v.tailles.length===1&&v.tombent===0,[v.hz,v.defauts,v.tailles]);}

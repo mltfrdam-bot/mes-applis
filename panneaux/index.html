@@ -7837,7 +7837,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.0';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '4.1';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7867,7 +7867,7 @@ function etatDepart(){
     marche:{cle:'',faits:[]},marcheAr:{cle:'',faits:[]},
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
     image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,nom:'',l:0,h:0,c:[]},
-    ponts:{auto:true,largeur:4,nombre:2,ignorer:10,graver:false,plus:[],moins:[]},
+    ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,plus:[],moins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
       v1:100,v2:200,v3:300,v4:400,v5:500,v6:600,h1:300,h2:600,h3:900,h4:1200,h5:1500,h6:1800,h7:2000,h8:2100,h9:2200,h10:2300},
     grille:{pmin:50,pmax:100,np:5,vmin:200,vmax:800,nv:5,taille:10},
@@ -7931,6 +7931,7 @@ const CHAMPS = {
   'image.epaissir':['Épaissir les traits','mm',0,10,0.5,1,'Ajoute du bois tout autour du dessin, de chaque côté. Utile si des parties sont trop fines.'],
   'ponts.largeur':['Largeur des ponts','mm',0.5,30,0.5,1,'4 mm pour le contreplaqué de 3 mm, 1,5 mm pour le papier.'],
   'ponts.nombre':['Ponts par morceau','',1,2,1,0,'2 ponts tiennent mieux qu’un seul.'],
+  'ponts.tous':['Grands morceaux : un pont tous les','mm',50,1000,10,0,'Les grands morceaux sont attachés des deux côtés, régulièrement. Plus petit = plus solide, mais plus de ponts visibles.'],
   'ponts.ignorer':['Laisser tomber sous','mm²',0,500,5,0,'Les morceaux plus petits que cette surface sont enlevés, sans pont.'],
   'barres.nv':['Barres verticales','',0,6,1,0,'Nombre de tubes qui vont de l’avant vers le fond, sans compter le cadre.'],
   'barres.nh':['Barres horizontales','',0,10,1,0,'Nombre de tubes qui vont de gauche à droite, sans compter le cadre.'],
@@ -8229,7 +8230,7 @@ function semer(pts,pas){
   return r;
 }
 /* Relie toutes les îles d'un vide au plus court ; second pont du côté opposé si demandé */
-function reseau(t,nombre){
+function reseau(t,nombre,tous){
   const brut=[t.cl,...t.iles].map(versMm),total=brut.reduce((s,c)=>s+longueur(c),0),pas=Math.max(1,total/6000);
   const C=brut.map(c=>semer(c,pas)),proche=(A,B,ok)=>{let m=1/0,r=null;for(const a of A){if(ok&&!ok(a))continue;for(const b of B){const d=(a[0]-b[0])**2+(a[1]-b[1])**2;if(d<m){m=d;r=[a,b];}}}return r&&{d:m,s:r};};
   const n=C.length,mieux=Array(n).fill(null),lie=Array(n).fill(false),segs=[],premier=[];
@@ -8245,6 +8246,22 @@ function reseau(t,nombre){
     // Inutile si un pont passe déjà au même endroit, ou s'il serait démesuré
     if(m&&m.d<80*80&&!segs.some(s=>s.some(q=>Math.hypot(q[0]-m.s[0][0],q[1]-m.s[0][1])<3)))segs.push(m.s);
   }
+  // Grand morceau : des ponts des deux côtés, tout le long, là où le vide est le plus étroit
+  for(let i=1;i<n;i++){
+    const b=etendue([brut[i]]),k=b.y1-b.y0>=b.x1-b.x0?1:0,a0=k?b.y0:b.x0,D=k?b.y1-b.y0:b.x1-b.x0;if(D<tous/2)continue;
+    const N=Math.ceil(D/tous),coupes=(c,v)=>{const r=[];for(let j=0;j<c.length;j++){const p=c[j],q=c[(j+1)%c.length];if((p[k]>v)!==(q[k]>v))r.push(p[1-k]+(q[1-k]-p[1-k])*(v-p[k])/(q[k]-p[k]));}return r;};
+    for(let e=0;e<N;e++)for(const s of [-1,1]){
+      let m=null;
+      for(let f=-4;f<=4;f++){
+        const v=a0+D*(e+0.5+f*0.08)/N,ici=coupes(brut[i],v);if(!ici.length)continue;
+        const de=s*Math.max(...ici.map(x=>x*s));let l=1/0;
+        brut.forEach((c,j)=>{if(j!==i)for(const x of coupes(c,v)){const d=(x-de)*s;if(d>0&&d<l)l=d;}});
+        const cout=l*(1+Math.abs(f)*0.05);if(l<=150&&(!m||cout<m.cout))m={cout,s:[[de,v],[de+s*l,v]].map(q=>k?q:[q[1],q[0]])};
+      }
+      const mi=q=>[(q[0][0]+q[1][0])/2,(q[0][1]+q[1][1])/2];
+      if(m&&!segs.some(q=>Math.hypot(mi(q)[0]-mi(m.s)[0],mi(q)[1]-mi(m.s)[1])<Math.min(25,tous/4)))segs.push(m.s);
+    }
+  }
   return segs;
 }
 function rectanglePont([a,b],l){
@@ -8254,24 +8271,29 @@ function rectanglePont([a,b],l){
 }
 /* Pose les ponts dans les vides. Renvoie les vides restants, les ponts et les parties à graver. */
 function poserPonts(e,vides,versFeuille){
-  const p=e.ponts,l=p.largeur,ponts=[],dessus=[],sortie=[];
+  const p=e.ponts,l=p.largeur,ponts=[],dessus=[],sortie=[];let fragiles=0;
   const manuels=versFeuille.flatMap(v=>p.plus.map((s,i)=>({s:[v([s[0],s[1]]),v([s[2],s[3]])],i}))),enleves=versFeuille.flatMap(v=>p.moins.map(q=>v(q)));
   for(const m of manuels)ponts.push({s:m.s,i:m.i,auto:false});
   for(const t of vides){
     t.iles=(t.iles||[]).filter(c=>Math.abs(aireCl(c))>=p.ignorer);
     const ici=[];
-    if(p.auto&&t.iles.length)for(const s of reseau(t,p.nombre)){
+    if(p.auto&&t.iles.length)for(const s of reseau(t,p.nombre,p.tous)){
       const m=[(s[0][0]+s[1][0])/2,(s[0][1]+s[1][1])/2];
       if(enleves.some(q=>Math.hypot(q[0]-m[0],q[1]-m[1])<Math.max(3,l)))continue;
       ponts.push({s,auto:true});ici.push(s);
     }
     if(manuels.length){const b=etendue([versMm(t.cl)]);for(const {s} of manuels)if(Math.max(s[0][0],s[1][0])>=b.x0&&Math.min(s[0][0],s[1][0])<=b.x1&&Math.max(s[0][1],s[1][1])>=b.y0&&Math.min(s[0][1],s[1][1])<=b.y1)ici.push(s);}
+    // Un grand morceau tenu par un seul pont casserait
+    for(const c of t.iles){
+      const q=versMm(c),b=etendue([q]);if(Math.max(b.x1-b.x0,b.y1-b.y0)<p.tous/2)continue;
+      if(ici.filter(s=>s.some(z=>distancePoint(z,q)<1.5)).length===1)fragiles++;
+    }
     if(!ici.length){sortie.push(t);continue;}
     const R=ici.map(s=>rectanglePont(s,l));
     for(const g of regions(CL.ClipType.ctDifference,[t.cl,...t.iles],R))if(decaler([g.cl,...g.iles],-0.15).length)sortie.push({type:'motif',cl:g.cl,iles:g.iles});
     if(p.graver)for(let i=0;i<R.length;i++)for(const g of regions(CL.ClipType.ctIntersection,[t.cl,...t.iles],[R[i]]))dessus.push({g,s:ici[i]});
   }
-  return {vides:sortie,ponts,dessus};
+  return {vides:sortie,ponts,dessus,fragiles};
 }
 /* Contour gravé d'un pont : ses deux longs côtés sont déjà découpés */
 const bordPont=([a,b],l)=>(p,q)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,d=z=>((z[0]-a[0])*(b[1]-a[1])-(z[1]-a[1])*(b[0]-a[0]))/L;return Math.abs(Math.abs(d(p))-l/2)<0.01&&Math.abs(d(p)-d(q))<0.02;};
@@ -8486,6 +8508,7 @@ function calculer(e,face='avant'){
   const tombent=bons.flatMap(t=>t.iles||[]);
   if(m.type==='image'&&!pleine&&!e.image.c.length)orange('Aucune image : appuie sur « Importer une image » dans la section Motif.');
   if(tombent.length)rouge(`${tombent.length} morceau(x) de bois vont tomber (en rouge dans l’aperçu Matière). Active les ponts automatiques ou ajoute des ponts.`);
+  if(pose.fragiles)orange(`${pose.fragiles} grand(s) morceau(x) ne tiennent que par un seul pont : ajoutes-en avec le bouton « Ponts ».`);
   const r={face:arriere?'arriere':'avant',double:S.actif&&S.arriere!=='aucune',dec,tubes:os.tubes,visibles,ponts:pose.ponts,tombent,versDessin,contour,contourCoupe,trous:bons,gravures,barres:barresR,zone:zoneR,alertes,bloque,horsZone:null,ignores,reprises:false};
   r.horsZone=placerPositions(e,r,orange);
   if(r.horsZone)orange(r.horsZone);
@@ -9221,7 +9244,7 @@ function construire(){
   majs.push(()=>{const p=etat.ponts,t=res.tombent.length,n=res.minces?res.minces.length:0;
     infoPonts.textContent=`${res.ponts.length} pont(s). `+(t?`${t} morceau(x) vont tomber. `:'Aucun morceau ne tombera. ')+(n?`${n} endroit(s) trop fin(s).`:res.minces?'Aucun endroit trop fin.':'')+(p.plus.length+p.moins.length?` À la main : ${p.plus.length} ajouté(s), ${p.moins.length} enlevé(s).`:'');});
   const ponts=section('Ponts et solidité',true,aide('Un morceau de bois entouré de vide tombe à la découpe. Un pont est une petite attache qui le retient.'),infoPonts,
-    tableau(ligneCoche('ponts.auto'),...N('ponts.largeur','ponts.nombre','ponts.ignorer'),ligneCoche('ponts.graver'),...N('reprises.mini')),
+    tableau(ligneCoche('ponts.auto'),...N('ponts.largeur','ponts.nombre','ponts.tous','ponts.ignorer'),ligneCoche('ponts.graver'),...N('reprises.mini')),
     outil('Ajouter ou enlever un pont au doigt',()=>changerModePonts(!modePonts),'Touche un vide pour ajouter un pont, touche un pont pour l’enlever. Le bouton « Ponts » de l’aperçu fait la même chose.'),
     outil('Oublier mes changements',()=>{etat.ponts.plus=[];etat.ponts.moins=[];valider();},'Revient aux seuls ponts automatiques.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
@@ -9296,7 +9319,7 @@ function telecharger(nom,texte,type){
 }
 function refuser(titre,texte){fenetre(titre,[el('p',{className:'alerte rouge'},texte)],()=>{});}
 /* Vrai si l'export est possible ; sinon affiche pourquoi */
-const avertir=()=>res.alertes.filter(a=>/vont tomber|plus fin\(s\) que \d.*casse/.test(a.texte)).map(a=>el('p',{className:'alerte '+a.niveau},a.texte));
+const avertir=()=>res.alertes.filter(a=>/vont tomber|par un seul pont|plus fin\(s\) que \d.*casse/.test(a.texte)).map(a=>el('p',{className:'alerte '+a.niveau},a.texte));
 function exportPossible(){
   calculMaintenant();analyser();
   const t=res.horsZone||(res.bloque&&res.alertes.find(a=>a.niveau==='rouge').texte);
