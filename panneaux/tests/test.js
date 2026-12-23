@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -484,6 +484,8 @@ if(!PARTIE){
       test('couches : agrandies ensemble, '+grand,k.join()==='300,350,2,2'&&Math.abs((B[1][0]-B[0][0])*z-20)<1.5&&Math.abs(B[0][2]*z-60)<1.5,[k,JSON.stringify(B)]);
       const v=await p.evaluate(()=>res.plaques.map(({r})=>JSON.stringify(r.trous.filter(t=>t.type!=='motif').map(t=>t.nominal.map(q=>q.map(x=>Math.round(x*10)))))));test('couches : mêmes trous de vis',v[0]===v[1]&&v[0].length>20,v.map(x=>x.slice(0,80)));
     }
+    await ouvrir(couches);await bt('Découper moi-même').click();await geste([20,20],[220,220]);await bt('◤ Haut gauche').click();await geste([320,20],[320,20]);await p.getByLabel('Monter en lightbox (').check();test('planche en lightbox : réglages de plaque cachés',!await p.getByLabel('Une plaque séparée par image').isVisible()&&!await p.getByLabel('Largeur de chaque plaque').isVisible());await bt('✓ Valider').click();await p.waitForTimeout(700);
+    const lb=await p.evaluate(()=>[mode,etat.lightbox.actif,etat.lightbox.n,etat.images.length,res.feuilles.length,res.bloque]);test('planche en lightbox',lb.join()==='lightbox,true,2,2,1,false',lb);await p.evaluate(()=>{quitterLightbox();valider(true);});await p.waitForTimeout(300);
     await p.evaluate(()=>{etat.plaques.actif=false;etat.plaques.l=etat.plaques.h=400;etat.images=[];etat.barres.nh=etat.barres.nv=0;etat.panneau.l=400;valider(true);});
     // Fusion de cadres faits à la main, puis retour à la recherche automatique
     await ouvrir(six('#111','#fff','#111'));await bt('Découper moi-même').click();await geste([20,20],[210,210]);await bt('◤ Haut gauche').click();await geste([225,20],[225,20]);await geste([430,20],[430,20]);await bt('Fusionner des images').click();await geste([115,115],[115,115]);await geste([320,115],[320,115]);await bt('Placer les 2 images').click();await p.waitForTimeout(400);await bt('✓ Valider').click();await p.waitForTimeout(300);test('à la main : fusion',/3 image\(s\) gardée\(s\) : 2 case/.test(await texte()));
@@ -653,6 +655,38 @@ if(!PARTIE){
     await bt('Ma banque d’images').click();await p.setInputFiles('#fichierSauveBanque',{name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"app":"autre"}')});await p.getByRole('heading',{name:'Ouverture impossible'}).waitFor();await bt('Annuler et fermer').click();
     await p.setInputFiles('#fichierSauveBanque',{name:'y.json',mimeType:'application/json',buffer:Buffer.from('{"app":"atelier-panneaux-banque","images":[null,{"fichier":"zz"},{"nom":5,"svg":true,"fichier":"data:;base64,PHN2Zy8+","reglages":{"cadre":{"x0":"a"}}}]}')});await att(700);test('banque : fichier abîmé sans dégât',await p.evaluate(()=>banque.length>=5&&banque.every(f=>f.id>0&&typeof f.nom==='string')));
     test('banque : gros boutons',(await p.evaluate(()=>[...document.querySelectorAll('dialog button')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<43).map(b=>b.textContent))).length===0);await c.close();
+  }
+  // Lightbox : rangement sur les feuilles, fichiers relus, aperçus, ordre des couches
+  if(PARTIE==='lightbox'){
+    const bt=n=>p.getByRole('button',{name:n}).last(),trou=i=>[[20+i*5,20,20+i*5,180-i*20,80,180-i*20,80,20]];
+    await p.evaluate(L=>{etat.motif.type='image';L.forEach((c,i)=>poserCase(i+1,{cadrage:'contenir',nom:'c'+(i+1),l:100,h:200,c}));valider(true);calculMaintenant();window.garde=JSON.stringify(etat);activerLightbox(4);valider(true);calculMaintenant();},[0,1,2,3,4,5,6].map(trou));await p.waitForTimeout(400);
+    for(const [feuille,par,n,entre,fl,fh] of [['30x30',4,4,1],['a4',4,4,1],['a3',4,4,1],['a3',4,4,0],['30x30',1,3,2],['30x30',6,7,1],['a4',2,5,0],['perso',4,4,1,390,600],['perso',3,3,1,500,250]]){
+      const q=await p.evaluate(([feuille,par,n,entre,fl,fh])=>{Object.assign(etat.lightbox,{feuille,par,n,entre,fl:fl||300,fh:fh||300});valider(true);calculMaintenant();const F=t=>['coupe','vide'].map(g=>fichierPosition(t.e,t.r,0,g));
+        return {bloque:res.bloque,l:etat.plaques.l,h:etat.plaques.h,k:etat.decoupe.kerf,trous:res.plaques.map(t=>t.r.trous.length),F:res.feuilles.map(f=>({L:f.L,H:f.H,n:f.pieces.length,cadres:f.pieces.filter(x=>x.cadre).length,passes:f.passes.map(t=>({f:F(t),n:f.pieces.filter(x=>x.tour===t.tour).length,tour:t.tour})),dxf:(dxf(f.e,f.r).match(/POLYLINE\r\n8\r\nCONTOUR_EXT/g)||[]).length,svg:(svg(f.e,f.r).match(/<path/g)||[]).length}))};},[feuille,par,n,entre,fl,fh]);
+      const nom=`lightbox ${feuille} par ${par}, ${n} couches, ${entre} cadre(s)`,total=n+entre*(n-1);
+      test(nom+' : toutes les pièces',!q.bloque&&q.F.reduce((a,f)=>a+f.n,0)===total&&q.F.reduce((a,f)=>a+f.cadres,0)===entre*(n-1)&&q.F.every(f=>f.n<=par),JSON.stringify(q.F.map(f=>f.n)));
+      let vus=0,bon=true,dans=true,ecart=1/0,ordre=true,trous=0;
+      for(const f of q.F)for(const t of f.passes){const [c,v]=t.f;if(c.defauts.length||v.defauts.length)bon=false;const r=lireNc(c.texte),B=r.boucles.map(boite),ext=B.map((b,i)=>i).filter(i=>Math.abs(B[i][2]-B[i][0]-q.l-q.k)<0.02&&Math.abs(B[i][3]-B[i][1]-q.h-q.k)<0.02);
+        vus+=ext.length;trous+=B.length-ext.length;if(ext.length!==t.n)bon=false;ordre=ordre&&ext.every(i=>i>=B.length-ext.length);dans=dans&&B.every(b=>b[0]>=0&&b[1]>=0&&b[2]<=Math.min(f.L,390.3)&&b[3]<=390.3);
+        for(const i of ext)for(const j of ext)if(i<j)ecart=Math.min(ecart,Math.max(B[i][0]-B[j][2],B[j][0]-B[i][2],B[i][1]-B[j][3],B[j][1]-B[i][3]));
+        // chaque trou est dans une pièce
+        for(let i=0;i<B.length;i++)if(!ext.includes(i)&&!ext.some(j=>B[i][0]>B[j][0]+1&&B[i][1]>B[j][1]+1&&B[i][2]<B[j][2]-1&&B[i][3]<B[j][3]-1))bon=false;
+        test(nom+' : contour à vide éteint',lireNc(v.texte).pire===0&&!/S[1-9]/.test(v.texte));}
+      test(nom+' : tours découpés en dernier, à la bonne taille',bon&&ordre&&vus===total,[vus,total]);test(nom+' : dans la feuille et la machine',dans);test(nom+' : pièces écartées',ecart>3.7,ecart);
+      test(nom+' : 4 vis et un vide par pièce',trous===total*5&&q.trous.every(x=>x===5),[trous,total*5]);test(nom+' : DXF et SVG',q.F.every(f=>f.dxf===f.n&&f.svg===f.n*2),JSON.stringify(q.F.map(f=>[f.n,f.dxf,f.svg])));
+      test(nom+' : demi-tour',q.F.every(f=>f.H>390?f.passes.length===2||f.n<par:f.passes.length===1),JSON.stringify(q.F.map(f=>f.passes.length)));
+    }
+    const imp=await p.evaluate(()=>{Object.assign(etat.lightbox,{feuille:'perso',fl:500,fh:500,par:4,n:4,entre:1});valider(true);calculMaintenant();const a=[res.bloque,res.alertes[res.alertes.length-1].texte];Object.assign(etat.lightbox,{feuille:'30x30'});valider(true);calculMaintenant();return [...a,res.bloque];});test('lightbox : feuille trop grande refusée',imp[0]&&/Feuille impossible/.test(imp[1])&&!imp[2],imp);
+    // Écran
+    await p.locator('[data-vue=lightbox]').click();await p.waitForTimeout(200);const point=()=>p.evaluate(()=>{const b=$('dessin');return [...b.getContext('2d').getImageData(b.width/2,b.height/2,1,1).data];}),e0=await point();await bt('Lumière').click();await p.waitForTimeout(150);const e1=await point();
+    test('lightbox : lumière allumée',e1[0]+e1[1]>e0[0]+e0[1]+200,[e0,e1]);await p.locator('#curseur').evaluate(c=>{c.value=60;c.dispatchEvent(new Event('input'));});test('lightbox : couches écartées',await p.locator('#rang').textContent()==='60 %');if(CAP)await p.screenshot({path:CAP+'/lightbox.png'});
+    test('lightbox : onglets',await p.locator('#onglets button:visible').allTextContents().then(l=>l.join()==='Matière,Lightbox,Feuilles'));await p.locator('[data-vue=feuilles]').click();await p.waitForTimeout(150);if(CAP)await p.screenshot({path:CAP+'/feuilles.png'});
+    await bt('Reculer la couche 1').click();await p.waitForTimeout(200);test('lightbox : ordre des couches',await p.evaluate(()=>etat.images.map(q=>q.nom).join())==='c2,c1,c3,c4,c5,c6,c7');test('lightbox : bouts de liste',await bt('Avancer la couche 1').isDisabled()&&await bt('Reculer la couche 4').isDisabled());
+    const [d]=await Promise.all([p.waitForEvent('download'),(async()=>{await p.locator('#sectionLightbox').getByRole('button',{name:'Découpe'}).first().click();await bt('✓ Valider').click();})()]);test('lightbox : fichier envoyé',/feuille_1\.nc$/.test(d.suggestedFilename()),d.suggestedFilename());
+    // Gardée après rechargement, puis réglages d'avant retrouvés
+    await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
+    const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
+    await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
   }
   // Plaques séparées : chaque fichier est celui d'une vraie petite plaque, et l'ensemble est leur assemblage
   if(PARTIE==='plaques'){

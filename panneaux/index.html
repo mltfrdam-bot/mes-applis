@@ -83,6 +83,8 @@ p.aide{margin:0;padding:8px 12px}
 #faceVue{position:absolute;left:8px;top:112px}#modePonts[hidden]+#faceVue{top:60px}#faceVue[aria-pressed=true]{background:#dbe7f7;font-weight:700;border-color:#1557b0}
 #modeCases{position:absolute;right:8px;top:112px}#modeCases[aria-pressed=true]{background:#ffe9b8;font-weight:700;border-color:#a86f00}
 #modeRond{position:absolute;left:8px;top:164px}#faceVue[hidden]+#modeRond{top:112px}#modeRond[aria-pressed=true]{background:#ffe9b8;font-weight:700;border-color:#a86f00}
+#lumiere{position:absolute;left:8px;top:60px}#lumiere[aria-pressed=true]{background:#ffe9b8;font-weight:700;border-color:#a86f00}
+.couche{display:flex;gap:4px}.couche button:first-child{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #pieces td,#pieces th{padding:4px 6px;font-size:14px;width:auto}#pieces th{background:var(--tete);font-weight:600;height:38px}#pieces .l{width:44px;text-align:center;font-weight:700}#pieces .n{width:54px;text-align:center}
 #impression{display:none}
 @media print{html,body{height:auto;overflow:visible}#appli,#info,dialog{display:none!important}#impression{display:block}#impression svg{display:block;max-width:100%;height:auto;max-height:120mm;margin:4mm auto}#impression h1{font-size:18px}#impression table{margin-bottom:5mm}#impression td,#impression th{height:auto;padding:4px 6px;width:auto;border:1px solid #888}}
@@ -132,6 +134,8 @@ dialog::backdrop{background:rgba(20,30,24,.45)}
    <button type="button" data-vue="usinage">Usinage</button>
    <button type="button" data-vue="reprises">Reprises</button>
    <button type="button" data-vue="structure" id="ongletStructure" hidden>Structure</button>
+   <button type="button" data-vue="lightbox" hidden>Lightbox</button>
+   <button type="button" data-vue="feuilles" hidden>Feuilles</button>
   </div>
   <div id="aideVue" class="aide"></div>
   <div id="toile"><canvas id="dessin"></canvas>
@@ -139,6 +143,7 @@ dialog::backdrop{background:rgba(20,30,24,.45)}
    <button id="modePonts" type="button" aria-pressed="false">Ponts</button>
    <button id="faceVue" type="button" aria-pressed="false" hidden>Face avant</button>
    <button id="modeRond" type="button" aria-pressed="false">Rond</button>
+   <button id="lumiere" type="button" aria-pressed="false" hidden>Lumière</button>
    <button id="modeCases" type="button" aria-pressed="false">Images</button>
    <div id="zoom"><button type="button" id="plus" aria-label="Zoomer">+</button><button type="button" id="moins" aria-label="Dézoomer">−</button></div>
   </div>
@@ -7850,7 +7855,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '5.4';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '5.5';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7881,6 +7886,7 @@ function etatDepart(){
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
     image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,anneau:0,nom:'',l:0,h:0,c:[],ronds:[]},
     plaques:{actif:false,l:400,h:400,nx:1,ny:6},   // plusieurs plaques découpées à part, posées bord à bord
+    lightbox:{actif:false,feuille:'30x30',fl:300,fh:300,n:4,par:4,cadre:10,entre:1,marge:5,ecart:4},   // couches superposées, plusieurs par feuille
     images:[],   // « Tableaux » : images propres à une case, {n, cadrage, nom, l, h, c, ronds, plus, moins}
     ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,epouser:true,plus:[],moins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
@@ -7966,6 +7972,14 @@ const CHAMPS = {
   'plaques.h':['Hauteur d’une plaque','mm',50,3000,10,1,'Taille d’une seule plaque, de l’avant vers le fond.'],
   'plaques.nx':['Plaques en largeur','',1,7,1,0,'Nombre de plaques côte à côte.'],
   'plaques.ny':['Plaques en hauteur','',1,11,1,0,'Nombre de plaques l’une au-dessus de l’autre.'],
+  'lightbox.n':['Nombre de couches','',2,7,1,0,'La couche 1 est devant, la dernière au fond, contre la lumière.'],
+  'lightbox.par':['Dessins par feuille','',1,12,1,0,'Combien de pièces découper dans une même feuille. Moins il y en a, plus elles sont grandes.'],
+  'lightbox.fl':['Largeur de la feuille','mm',60,1000,10,0,'Un des deux côtés doit tenir dans la machine.'],
+  'lightbox.fh':['Hauteur de la feuille','mm',60,1000,10,0,'L’autre côté peut aller jusqu’au double de la zone : on tourne alors la feuille.'],
+  'lightbox.cadre':['Largeur des cadres','mm',4,100,1,0,'Bord des cadres d’écartement. Ils restent cachés si les marges sont plus grandes.'],
+  'lightbox.entre':['Cadres entre deux couches','',0,5,1,0,'Ils écartent les couches pour laisser passer la lumière. Plus il y en a, plus l’effet de profondeur est fort.'],
+  'lightbox.marge':['Bord perdu de la feuille','mm',1,50,1,0,'Bande laissée tout autour de la feuille.'],
+  'lightbox.ecart':['Espace entre les pièces','mm',1,50,1,0,'Bois laissé entre deux pièces sur la feuille.'],
   'grille.pmin':['Puissance la plus faible','%',1,100,5,0,'Première colonne de carrés, à gauche.'],
   'grille.pmax':['Puissance la plus forte','%',1,100,5,0,'Dernière colonne, à droite.'],
   'grille.np':['Nombre de puissances','',1,10,1,0,'Nombre de colonnes.'],
@@ -7981,6 +7995,7 @@ for(const i of BARRES_H)CHAMPS['barres.h'+i]=[`Barre horizontale ${i}`,'mm',0,30
 const CHOIX = {
   'motif.type':['Motif',[['lames','Lames et fentes'],['hexagones','Hexagones'],['vagues','Vagues (fentes ondulées)'],['image','Image importée']],'Le dessin répété sur le panneau.'],
   'image.cadrage':['Cadrage',[['contenir','Image entière'],['couvrir','Remplir le panneau'],['etirer','Étirer']],'Entière : tout le dessin est visible. Remplir : les bords qui dépassent sont coupés. Étirer : le dessin est déformé.'],
+  'lightbox.feuille':['Feuille à découper',[['30x30','30 x 30 cm'],['a4','A4 (21 x 29,7 cm)'],['a3','A3 (29,7 x 42 cm)'],['perso','Autre taille']],'La feuille que tu poses dans la machine. Les pièces y sont rangées toutes seules, au plus grand.'],
   'machine.origine':['Origine',[['coin','Coin avant gauche'],['centre','Centre']],'Le point où tu places la tête avant de lancer. Panneau d’une seule pièce : coin ou centre du panneau. Reprises : coin ou centre de la zone de la machine.'],
   'machine.mode':['Mode laser',[['M4','M4 (puissance adaptée)'],['M3','M3 (puissance constante)']],'M4 baisse la puissance dans les virages et évite de brûler les angles. Garde M4 sauf problème.'],
   'machine.viseur':['Je vise avec',[['laser','Le point du laser'],['croix','La croix lumineuse']],'Ce que tu regardes pour placer la tête. La croix n’est pas toujours au même endroit que le laser : mesure son décalage.'],
@@ -7994,6 +8009,7 @@ const CHOIX = {
 };
 /* chemin : [libellé, explication] */
 const COCHES = {
+  'lightbox.actif':['Monter en lightbox','Des couches posées l’une derrière l’autre, avec la lumière au fond.'],
   'plaques.actif':['Plaques séparées','Un fichier de découpe par plaque. L’aperçu les montre posées bord à bord.'],
   'panneau.liees':['Marges liées','Les quatre marges changent ensemble.'],
   'panneau.trous':['Trous de fixation','Un trou de vis dans chaque coin, ou le long des tubes (voir Structure).'],
@@ -8432,7 +8448,9 @@ const bordPont=({s:[a,b],f},l)=>f?(p,q)=>[p,q,[(p[0]+q[0])/2,(p[1]+q[1])/2]].eve
    Chaque plaque est un petit panneau à part entière, calculé seul. L'ensemble affiché est l'assemblage de ces calculs. */
 /* Accorde la taille de l'ensemble et les barres avec les plaques. Renvoie vrai si le nombre a dû être réduit. */
 function accorder(e){
-  const q=e.plaques,p=e.panneau,b=e.barres;if(!q.actif)return false;
+  const q=e.plaques,p=e.panneau,b=e.barres;
+  if(e.lightbox.actif){q.actif=true;q.nx=e.lightbox.n;q.ny=1;e.structure.actif=false;const d=rangerFeuille(e);if(d){q.l=d.l;q.h=d.h;}}
+  if(!q.actif)return false;
   const nx=Math.max(1,Math.min(q.nx,Math.floor(3000/q.l))),ny=Math.max(1,Math.min(q.ny,Math.floor(3000/q.h))),moins=nx<q.nx||ny<q.ny;q.nx=nx;q.ny=ny;
   p.l=arrondir(q.l*nx,1);p.h=arrondir(q.h*ny,1);b.nv=nx-1;b.nh=ny-1;b.passage='tableaux';b.egales=true;return moins;
 }
@@ -8488,8 +8506,60 @@ function assembler(e,face){
   const ici=z=>{let c=null,d=1/0;for(const t of plaques){const x=Math.max(t.X-z[0],z[0]-t.X-q.l,0)+Math.max(t.Y-z[1],z[1]-t.Y-q.h,0);if(x<d){d=x;c=t;}}return c;};
   R.versDessin=z=>{const t=ici(z);return t.r.versDessin([z[0]-t.X,z[1]-t.Y]);};
   R.versDessin.k=z=>{const t=z?ici(z):plaques[0];return t.r.versDessin.k?t.r.versDessin.k(z&&[z[0]-t.X,z[1]-t.Y]):1;};R.versDessin.n=z=>{const t=ici(z);return imageDe(e,t.n)?t.n:0;};
+  if(e.lightbox.actif){
+    const B=e.lightbox;R.feuilles=feuillesLightbox(e,plaques);for(const a of R.alertes)a.texte=a.texte.replace(/^Plaque /,'Couche ');
+    if(!R.feuilles){R.feuilles=[];R.bloque=true;R.alertes.push({niveau:'rouge',texte:'Feuille impossible : trop de dessins pour cette taille, ou feuille plus grande que la machine.'});}
+    else{m.duree=R.feuilles.flatMap(f=>f.passes).reduce((a,q)=>a+q.duree,0);if(B.entre&&Math.min(p.mh,p.mb,p.mg,p.md)<B.cadre)R.alertes.push({niveau:'orange',texte:`Les cadres d’écartement (${fr(B.cadre)} mm) sont plus larges que les marges : ils peuvent se voir derrière le dessin.`});}
+  }
   R.mesures=m;R.cle=['plaques',q.nx,q.ny,...plaques.map(t=>`${t.r.trous.length}/${t.r.mesures.coupe.toFixed(0)}/${t.r.positions.length}`),un.cle].join('|').slice(0,200);
   return R;
+}
+/* ---------- Lightbox ----------
+   Chaque couche est une plaque. Les couches et les cadres d'écartement sont rangés à plusieurs sur la même feuille. */
+const TAILLES_FEUILLE={'30x30':[300,300],a4:[210,297],a3:[297,420]};
+/* Meilleur rangement : celui qui donne les plus grands dessins. Renvoie null si rien ne va. */
+function rangerFeuille(e){
+  const b=e.lightbox,mc=e.machine,p=e.panneau,im=e.images.find(q=>q.l>0)||(e.image.l>0?e.image:{l:1,h:1}),[a,c]=TAILLES_FEUILLE[b.feuille]||[b.fl,b.fh],m=b.marge,g=b.ecart,k=e.decoupe.kerf/2;let best=null;
+  for(const [L,H] of a===c?[[a,c]]:[[Math.min(a,c),Math.max(a,c)],[Math.max(a,c),Math.min(a,c)]]){
+    if(L>mc.zx+1e-6)continue;
+    for(let nx=1;nx<=b.par;nx++){
+      const ny=Math.ceil(b.par/nx),l=Math.floor((L-2*m-(nx-1)*g)/nx),h=Math.floor((H-2*m-(ny-1)*g)/ny);if(l<50||h<50)continue;
+      // Feuille plus longue que la machine : les rangées du fond se découpent après un demi-tour
+      const tour=Array.from({length:ny},(_,j)=>{const y=m+j*(h+g);return y+h+k<=mc.zy?false:H-y+k<=mc.zy?true:null;});if(tour.includes(null))continue;
+      const note=Math.min((l-p.mg-p.md)/im.l,(h-p.mh-p.mb)/im.h)*(tour.includes(true)?0.98:1);if(!best||note>best.note+1e-9)best={L,H,nx,ny,l,h,tour,note};
+    }
+  }
+  return best;
+}
+/* Cadre d'écartement : les mêmes vis que les couches, et un grand vide au milieu */
+function cadreEcart(e,l,h,percages){
+  const c=e.lightbox.cadre,k=e.decoupe.kerf/2,vide=l-2*c>4&&h-2*c>4?glisser([versCl(rectangle(l-2*c,h-2*c,0))],c,c):[],vis=percages.map(t=>versCl(cercle(t.cx,t.cy,t.r+2.5)));
+  return [...percages,...regions(CL.ClipType.ctDifference,vide,vis).map(g=>({type:'motif',nominal:versMm(g.cl),iles:[],coupe:decaler([g.cl],-k).map(versMm),aire:Math.abs(aireCl(g.cl))}))];
+}
+function feuillesLightbox(e,plaques){
+  const d=rangerFeuille(e);if(!d)return null;const b=e.lightbox,mc=e.machine,k=e.decoupe.kerf/2,{l,h}=d,N=plaques.length;
+  const P=plaques.map(t=>({nom:`Couche ${t.n}`,trous:t.r.trous,gravures:t.r.gravures})),cadre=b.entre?cadreEcart(e,l,h,plaques[0].r.trous.filter(t=>t.type==='percage')):null;
+  for(let i=0;i<b.entre*(N-1);i++)P.push({nom:'Cadre',cadre:true,trous:cadre,gravures:[]});
+  const F=[];
+  for(let i=0;i<P.length;i+=b.par){
+    const no=F.length+1,pieces=P.slice(i,i+b.par).map((q,j)=>{const y=Math.floor(j/d.nx);return {...q,X:b.marge+(j%d.nx)*(l+b.ecart),Y:b.marge+y*(h+b.ecart),tour:d.tour[y]};}),deux=pieces.some(q=>q.tour);
+    const passes=[false,true].filter(t=>pieces.some(q=>q.tour===t)).map(tour=>{
+      const nom=`${e.nom} feuille ${no}`+(deux?tour?' cote B':' cote A':''),e2={...e,nom,plaques:{...e.plaques,actif:false},panneau:{...e.panneau,l:d.L,h:d.H},machine:{...mc,origine:'coin',bords:true}},q=position(e2,0,0,0),H=Math.min(d.H,mc.zy),bord=rectangle(d.L,H,0);
+      // Après le demi-tour, la feuille est posée dans l'autre sens : le zéro reste son coin avant gauche
+      for(const t of pieces.filter(t=>t.tour===tour)){const X=tour?d.L-t.X-l:t.X,Y=tour?d.H-t.Y-h:t.Y,g=c=>c.map(z=>[z[0]+X,z[1]+Y]);
+        for(const u of elementsPlaque({machine:{bords:false}},{...t,contourCoupe:rectangle(l,h,Math.min(e.panneau.rayon,l/2,h/2),k)}))q.elements.push({...u,pts:g(u.pts),...(u.traits?{traits:u.traits.map(g)}:{})});}
+      q.ordre=ordonner(q.elements,q.zero);let lu=0,vide=0,pos=q.zero;
+      for(const t of q.ordre){lu+=t.traits?t.traits.reduce((a,u)=>a+longueurTrace({pts:u,ouvert:true}),0)/(e.barres.vitesse/60):longueurTrace(t)*e.decoupe.passes/(e.decoupe.vitesse/60);vide+=Math.hypot(t.pts[0][0]-pos[0],t.pts[0][1]-pos[1]);pos=finTrace(t);}
+      q.duree=lu+vide/(mc.vide/60)+q.ordre.length*0.15;
+      return {nom,tour,deux,e:e2,duree:q.duree,r:{positions:[q],reprises:false,double:false,face:'avant',lieu:'Coin avant gauche de la feuille',contour:bord,contourCoupe:bord}};
+    });
+    // Dessin de la feuille entière, pour l'aperçu, le DXF et le SVG
+    const trous=[],contours=[],coupes=[],grav=[];
+    for(const t of pieces){const g=c=>c.map(z=>[z[0]+t.X,z[1]+t.Y]),ray=Math.min(e.panneau.rayon,l/2,h/2);contours.push(g(rectangle(l,h,ray)));coupes.push(g(rectangle(l,h,ray,k)));
+      for(const u of t.trous)trous.push({...u,nominal:g(u.nominal),iles:(u.iles||[]).map(g),coupe:u.coupe.map(g),...(u.type==='percage'?{cx:u.cx+t.X,cy:u.cy+t.Y}:{})});for(const u of t.gravures)grav.push({...u,nominal:g(u.nominal),iles:u.iles.map(g),traits:u.traits.map(g)});}
+    F.push({no,L:d.L,H:d.H,l,h,pieces,passes,e:{...e,nom:`${e.nom} feuille ${no}`,panneau:{...e.panneau,l:d.L,h:d.H},machine:{...mc,bords:false}},r:{trous,contours,contoursCoupe:coupes,gravures:grav,ordre:[],double:false}});
+  }
+  return F;
 }
 function calculer(e,face='avant'){
   if(e.plaques.actif&&!e.plaque)return assembler(e,face);
@@ -9046,7 +9116,7 @@ function entete(e,titre,lieu){
     'G21','G90','G94','M5 S0',`G92 X${nb(-v[0])} Y${nb(-v[1])}`];
 }
 const pied=e=>{const v=viseur(e);return ['M5 S0',`G0 X${nb(-v[0])} Y${nb(-v[1])} S0`,'G92.1','M5'];};
-const lieuZero=(e,r)=>(e.machine.origine==='centre'?'Centre':'Coin avant gauche')+(r.reprises?' de la zone de la machine':' du panneau');
+const lieuZero=(e,r)=>r.lieu||(e.machine.origine==='centre'?'Centre':'Coin avant gauche')+(r.reprises?' de la zone de la machine':' du panneau');
 /* Écrit les tracés d'une liste ordonnée. Chaque tracé peut avoir sa puissance (s, en %), sa vitesse et ses passes. */
 function tracer(e,ordre,zero){
   const d=e.decoupe,l=[],xy=q=>`X${nb(q[0]-zero[0])} Y${nb(q[1]-zero[1])}`;let n=0;
@@ -9173,7 +9243,7 @@ function dxf(e,r){
     for(const q of pts){a(0,'VERTEX');a(8,c);a(10,nb(q[0]));a(20,nb(q[1]));a(30,'0.0');}
     a(0,'SEQEND');a(8,c);
   };
-  if(!e.machine.bords)poly(kerf?r.contourCoupe:r.contour,'CONTOUR_EXT');
+  if(!e.machine.bords)for(const c of r.contours?kerf?r.contoursCoupe:r.contours:[kerf?r.contourCoupe:r.contour])poly(c,'CONTOUR_EXT');
   for(const t of r.trous){
     if(t.type==='percage'){a(0,'CIRCLE');a(8,'PERCAGES');a(10,nb(t.cx));a(20,nb(t.cy));a(30,'0.0');a(40,nb(t.r-(kerf?e.decoupe.kerf/2:0)));}
     else for(const c of kerf?t.coupe:[t.nominal,...t.iles])poly(c,'DECOUPES_INT');
@@ -9190,7 +9260,7 @@ function svg(e,r){
   const p=e.panneau,k=e.machine.dxfKerf,y=v=>nb(p.h-v),ch=pts=>`<path d="M${pts.map(q=>nb(q[0])+' '+y(q[1])).join('L')}Z"/>`;
   const calque=(n,c,t)=>`<g id="${n}" inkscape:groupmode="layer" inkscape:label="${n}" fill="none" stroke="${c}" stroke-width="0.1">\n${t.join('\n')}\n</g>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" width="${nb(p.l)}mm" height="${nb(p.h)}mm" viewBox="0 0 ${nb(p.l)} ${nb(p.h)}">\n`+[
-    calque('CONTOUR_EXT','#ff0000',e.machine.bords?[]:[ch(k?r.contourCoupe:r.contour)]),
+    calque('CONTOUR_EXT','#ff0000',e.machine.bords?[]:(r.contours?k?r.contoursCoupe:r.contours:[k?r.contourCoupe:r.contour]).map(ch)),
     calque('DECOUPES_INT','#0000ff',r.trous.filter(t=>t.type==='motif').flatMap(t=>(k?t.coupe:[t.nominal,...t.iles]).map(ch))),
     calque('GRAVURE_MOTIF','#a0522d',r.gravures.flatMap(g=>[g.nominal,...g.iles].map(ch))),
     calque('PERCAGES','#00a000',r.trous.filter(t=>t.type==='percage').map(t=>`<circle cx="${nb(t.cx)}" cy="${y(t.cy)}" r="${nb(t.r-(k?e.decoupe.kerf/2:0))}"/>`)),
@@ -9296,7 +9366,7 @@ function construire(){
     v=>{const f=FORMATS.find(x=>x[0]===v);if(f){p().l=f[1];p().h=f[2];}valider(true);},'Tailles toutes prêtes, largeur x hauteur en mm.');
   const enPlaques=()=>etat.plaques.actif;
   const panneau=section('Panneau',true,aide('La feuille à découper : sa taille, ses marges et ses trous de vis.'),siVisible(tableau(formats,...N('panneau.l','panneau.h')),()=>!enPlaques()),
-    siVisible(note('Plaques séparées : la taille se règle dans la section « Plaques séparées ». Les marges et les vis valent pour chaque plaque.'),enPlaques),tableau(
+    siVisible(note('Plaques séparées : la taille se règle dans la section « Plaques séparées ». Les marges et les vis valent pour chaque plaque.'),()=>enPlaques()&&!etat.lightbox.actif),siVisible(note('Lightbox : la taille des couches vient de la feuille choisie dans la section « Lightbox ». Les marges et les vis valent pour chaque couche.'),()=>etat.lightbox.actif),tableau(
     ligneCoche('panneau.liees',()=>{if(p().liees)p().mb=p().mg=p().md=p().mh;}),
     ...N('panneau.mh','panneau.mb','panneau.mg','panneau.md','panneau.rayon'),ligneCoche('panneau.trous')),
     siVisible(tableau(...N('panneau.diametre','panneau.garde')),()=>p().trous),siVisible(tableau(...N('panneau.retrait')),()=>p().trous&&(enPlaques()||!(etat.structure.actif&&etat.structure.fixation==='tubes'))));
@@ -9371,6 +9441,26 @@ function construire(){
     siVisible(tableau(...N('barres.puissance','barres.vitesse')),grave),siVisible(tableau(ligneCoche('barres.voir')),avec),siVisible(infoBarres,()=>avec()&&!enPlaques()),
     siVisible(aide('La gravure se fait sur le dessus : pose la belle face dessus. Un ruban de masquage limite les traces de fumée.'),grave),
     siVisible(aide('Le cadre du tour n’est pas compté ici : coche « Panneau double » dans Structure pour l’ajouter.'),()=>!actif()));
+
+  // Lightbox
+  const enBoite=()=>etat.lightbox.actif,infoBoite=note(''),listeCouches=el('div'),listeFeuilles=el('div');
+  majs.push(()=>{
+    if(!enBoite()||!res.feuilles)return;const F=res.feuilles,b=etat.lightbox,q=etat.plaques,N=q.nx,ep=etat.decoupe.epaisseur;
+    infoBoite.textContent=F.length?`${F.length} feuille(s) de ${fr(F[0].L/10)} x ${fr(F[0].H/10)} cm. Chaque couche : ${fr(q.l)} x ${fr(q.h)} mm. Épaisseur montée : ${fr(ep*(N+b.entre*(N-1)))} mm, sans la lumière.`:'';
+    listeCouches.replaceChildren(el('table',{},el('tbody',{},...Array.from({length:N},(_,i)=>{const n=i+1,im=imageDe(etat,n),fl=(t,nom,d)=>{const x=bouton(t,()=>echangerCouches(n,n+d));x.ariaLabel=nom;x.disabled=n+d<1||n+d>N;x.style.minWidth='46px';return x;},z=el('div',{className:'couche'},bouton(im?im.nom:etat.image.c.length?'Image principale':'Choisir une image',()=>ouvrirCase(n)),fl('▲',`Avancer la couche ${n}`,-1),fl('▼',`Reculer la couche ${n}`,1));
+      return el('tr',{},el('th',{},n===1?'1, devant':n===N?`${n}, au fond`:String(n)),el('td',{className:'choix'},z));}))));
+    listeFeuilles.replaceChildren(...F.flatMap((f,i)=>f.passes.map((t,j)=>{const noms=f.pieces.filter(q=>q.tour===t.tour),c=noms.filter(q=>!q.cadre).map(q=>q.nom.slice(7)),k=noms.length-c.length;
+      return el('div',{className:'outil'},el('p',{},el('b',{},`Feuille ${f.no}`+(t.deux?t.tour?', côté B':', côté A':'')),` : ${[c.length?`couche ${c.join(', ')}`:'',k?`${k} cadre(s)`:''].filter(Boolean).join(' et ')}, ${duree(t.duree)}.`+(t.deux&&t.tour?' Tourne la feuille d’un demi-tour, belle face toujours dessus.':'')),
+        el('div',{className:'boutons'},bouton('Découpe',()=>exporterFeuille(i,j,'coupe'),true),bouton('Contour à vide',()=>exporterFeuille(i,j,'vide'))));})));
+  });
+  const boite=Object.assign(section('Lightbox',false,aide('Un tableau lumineux : plusieurs couches de bois ou de papier, l’une derrière l’autre, et une lumière au fond.'),
+    tableau(ligneCoche('lightbox.actif',()=>{const b=enBoite();etat.lightbox.actif=false;if(b)activerLightbox(Math.max(0,...etat.images.map(x=>x.n)));else quitterLightbox();})),
+    siVisible(el('div',{},tableau(ligneChoix('lightbox.feuille')),siVisible(tableau(...N('lightbox.fl','lightbox.fh')),()=>etat.lightbox.feuille==='perso'),
+      tableau(...N('lightbox.par','lightbox.n','lightbox.entre','lightbox.cadre')),infoBoite,
+      aide('Les couches, de l’avant vers le fond. ▲ avance une couche, ▼ la recule. Touche un nom pour changer son image.'),listeCouches,
+      aide('« Découpe » coupe les dessins, puis le tour de chaque pièce. Tête sur le coin avant gauche de la feuille. L’onglet « Feuilles » montre le rangement.'),listeFeuilles,
+      outil('Tous les fichiers des feuilles',()=>exporterFeuilles(),'Un fichier par feuille. Chrome peut demander l’autorisation d’envoyer plusieurs fichiers : accepte.',true),
+      tableau(...N('lightbox.marge','lightbox.ecart'))),enBoite)),{id:'sectionLightbox'});
 
   // Plaques séparées
   const infoPlaques=note(''),Q=()=>etat.plaques;
@@ -9486,7 +9576,8 @@ function construire(){
     siVisible(outil('G-code découpe',()=>exporterPosition(0,'coupe'),'Le fichier .nc à envoyer à la machine pour découper.',true),plaque),
     siVisible(outil('Contour à vide',()=>exporterPosition(0,'vide'),'Laser éteint : la tête fait le tour du panneau pour vérifier la position.'),plaque),
     siVisible(note('Panneau en plusieurs positions : les fichiers G-code sont dans la section Reprises.'),()=>res.reprises&&!enPlaques()),
-    siVisible(outil('Tous les fichiers des plaques',()=>exporterTout(),'Un fichier G-code par plaque. Pour une seule plaque : section Reprises.',true),enPlaques),
+    siVisible(outil('Tous les fichiers des plaques',()=>exporterTout(),'Un fichier G-code par plaque. Pour une seule plaque : section Reprises.',true),()=>enPlaques()&&!enBoite()),
+    siVisible(note('Lightbox : les fichiers de découpe sont dans la section Lightbox. DXF et SVG : un fichier par feuille.'),enBoite),
     outil('DXF',exporterDxf,'Dessin pour un logiciel de CAO ou de découpe. 1 unité = 1 mm. Une face à la fois.'),
     outil('SVG',exporterSvg,'Le même dessin en mm, pour Inkscape ou LightBurn, avec les mêmes calques.'),
     tableau(ligneCoche('machine.dxfKerf')),
@@ -9508,11 +9599,11 @@ function construire(){
   const lignesMesures=el('tbody');
   majs.push(()=>{
     const m=res.mesures,d=etat.decoupe,q=[
-      ...(res.double?[['Face',NOM_FACE[res.face]]]:[]),['Dimensions',`${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm`],['Nombre de trous',fr(m.trous,0)],
+      ...(res.double?[['Face',NOM_FACE[res.face]]]:[]),res.feuilles?['Chaque couche',`${fr(etat.plaques.l)} x ${fr(etat.plaques.h)} mm`]:['Dimensions',`${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm`],['Nombre de trous',fr(m.trous,0)],
       ['Trous de bord ignorés',fr(res.ignores,0)],['Surface ajourée',fr(m.ajoure)+' %'],
       ...(m.matMini===null?[]:[['Matière entre trous',fr(m.matMini)+' mm']]),['Ponts',fr(res.ponts.length,0)],
       ['Longueur de coupe',fr(m.coupe/1000,2)+' m'+(d.passes>1?` x ${d.passes} passes`:'')],
-      ['Positions de feuille',fr(res.positions.length,0)],['Durée estimée',duree(m.duree)],...(m.gravure?[['dont gravure',duree(m.dureeG)]]:[]),['Poids estimé',m.poids<1000?fr(m.poids,0)+' g':fr(m.poids/1000,2)+' kg']];
+      res.feuilles?['Feuilles à découper',fr(res.feuilles.length,0)]:['Positions de feuille',fr(res.positions.length,0)],['Durée estimée',duree(m.duree)],...(m.gravure?[['dont gravure',duree(m.dureeG)]]:[]),['Poids estimé',m.poids<1000?fr(m.poids,0)+' g':fr(m.poids/1000,2)+' kg']];
     lignesMesures.replaceChildren(...q.map(([a,b])=>el('tr',{},el('th',{},a),el('td',{className:'mesure'},b))));
   });
   const infoPonts=note('');
@@ -9523,7 +9614,7 @@ function construire(){
     outil('Ajouter ou enlever un pont au doigt',()=>changerModePonts(!modePonts),'Touche un vide pour ajouter un pont, touche un pont pour l’enlever. Le bouton « Ponts » de l’aperçu fait la même chose.'),
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
-  $('regl').append(panneau,motif,separees,structure,barres,ponts,reprises,machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
+  $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
 }
 function duree(s){
   if(s<60)return Math.max(1,Math.round(s))+' s';
@@ -9648,12 +9739,43 @@ function exporterGrille(){
   fenetre('Grille de test',[recap([['Fichier',f.nom],['Taille',`${fr(f.g.l)} x ${fr(f.g.h)} mm`],['Point zéro',etat.machine.origine==='centre'?'Centre de la grille':'Coin avant gauche de la grille'],['Je vise avec',texteVisee()],['Passes',String(etat.decoupe.passes)]]),
     el('p',{},'Reste à côté de la machine : les réglages lents et forts peuvent faire des flammes.')],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
 }
-const dessins=(ext,f)=>(res.plaques||[{e:etat,r:res}]).map(t=>({nom:nomFichier(t.e,t.r)+ext,texte:f(t.e,t.r)})),envoyer=(L,type)=>L.forEach((f,i)=>i?setTimeout(()=>telecharger(f.nom,f.texte,type),i*500):telecharger(f.nom,f.texte,type));
+/* Fichiers de la lightbox : une feuille entière à la fois */
+function exporterFeuille(i,j,genre){
+  if(!exportPossible())return;const f=res.feuilles[i],t=f&&f.passes[j];if(!t)return;
+  const x=fichierPosition(t.e,t.r,0,genre);if(x.defauts.length)return refusRelecture(x.nom,x.defauts);const d=etat.decoupe;
+  fenetre(genre==='vide'?'Contour à vide':'G-code de découpe',[recap([['Fichier',x.nom],['Feuille',`${f.no} sur ${res.feuilles.length}, ${fr(f.L)} mm de large, ${fr(f.H)} mm vers le fond`],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],...(genre==='vide'?[['Laser','Éteint']]:[['Matière',texteMatiere()],['Réglage',`${d.puissance} %, ${d.vitesse} mm/min, ${d.passes} passe(s)`],['Pièces',String(f.pieces.filter(q=>q.tour===t.tour).length)],['Durée estimée',duree(t.duree)]])]),
+    ...(t.deux?[el('p',{className:'alerte orange'},t.tour?'Côté B : quand le côté A est découpé, tourne la feuille d’un demi-tour à plat, puis remets la tête sur le nouveau coin avant gauche.':'Côté A : la feuille est plus longue que la machine. Elle dépasse au fond, le côté B se fera après un demi-tour.')]:[]),
+    ...(genre==='vide'?[]:[el('p',{},'Lance d’abord le « Contour à vide ». Les pièces se détachent : pose la feuille bien à plat et tenue par ses bords.'),...avertir()])],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
+}
+function exporterFeuilles(){
+  if(!exportPossible())return;const T=res.feuilles.flatMap(f=>f.passes),l=[fichierPosition(T[0].e,T[0].r,0,'vide'),...T.map(t=>fichierPosition(t.e,t.r,0,'coupe'))],faux=l.find(f=>f.defauts.length);if(faux)return refusRelecture(faux.nom,faux.defauts);
+  fenetre('Tous les fichiers',[recap([['Feuilles',String(res.feuilles.length)],['Nombre de fichiers',String(l.length)],['Matière',texteMatiere()],['Point zéro',T[0].r.lieu],['Durée de découpe',duree(res.mesures.duree)]]),
+    el('p',{},'Le « contour à vide » vérifie la position, laser éteint. Ensuite, une découpe par feuille.'+(T.some(t=>t.deux)?' Côté B : même feuille, tournée d’un demi-tour à plat.':'')),...avertir()],()=>envoyer(l,'application/octet-stream'));
+}
+/* Réglages adaptés à de petites couches. Ceux d'avant reviennent quand on quitte la lightbox. */
+let avantLightbox=null;
+function activerLightbox(n=0){
+  const e=etat,q=e.panneau,b=e.lightbox;
+  if(!b.actif){
+    avantLightbox=JSON.stringify({panneau:e.panneau,plaques:e.plaques,barres:e.barres,structure:e.structure,motif:e.motif,ponts:{largeur:e.ponts.largeur,ignorer:e.ponts.ignorer},reprises:{mini:e.reprises.mini}});
+    Object.assign(q,{rayon:0,trous:true,diametre:3,retrait:5,garde:2,liees:true,mh:b.cadre+2,mb:b.cadre+2,mg:b.cadre+2,md:b.cadre+2});e.motif.type='image';e.motif.finesse=1;e.ponts.largeur=Math.min(e.ponts.largeur,2);e.ponts.ignorer=Math.min(e.ponts.ignorer,4);e.reprises.mini=Math.min(e.reprises.mini,3);
+  }
+  if(n)b.n=borner(n,2,7);b.actif=true;mode='lightbox';lumiere=false;ecartVue=0;vue.libre=false;setTimeout(()=>{vue.libre=false;recentrer();const d=$('sectionLightbox');d.open=true;d.scrollIntoView();},150);
+}
+function quitterLightbox(){
+  etat.lightbox.actif=false;if(avantLightbox){const a=JSON.parse(avantLightbox);for(const k in a)Object.assign(etat[k],a[k]);etat.motif.type='image';avantLightbox=null;}
+  mode='matiere';setTimeout(()=>{vue.libre=false;recentrer();},150);
+}
+function echangerCouches(a,b){
+  for(const q of etat.images)q.n=q.n===a?b:q.n===b?a:q.n;etat.images.sort((x,y)=>x.n-y.n);
+  const s=sourcesCases.get(a),t=sourcesCases.get(b);sourcesCases.delete(a);sourcesCases.delete(b);if(s)sourcesCases.set(b,s);if(t)sourcesCases.set(a,t);valider();informer(`Couches ${a} et ${b} échangées.`);
+}
+const dessins=(ext,f)=>(res.feuilles||res.plaques||[{e:etat,r:res}]).map(t=>({nom:nomFichier(t.e,t.r)+ext,texte:f(t.e,t.r)})),envoyer=(L,type)=>L.forEach((f,i)=>i?setTimeout(()=>telecharger(f.nom,f.texte,type),i*500):telecharger(f.nom,f.texte,type));
 function exporterSvg(){
   calculMaintenant();
   if(res.bloque)return refuser('Export refusé',res.alertes.find(a=>a.niveau==='rouge').texte);
   const nom=nomFichier(etat,res)+'.svg',L=dessins('.svg',svg);
-  fenetre('SVG',[recap([L.length>1?['Fichiers',`${L.length}, un par plaque`]:['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords?'Absent (bords déjà coupés)':'Présent']])],()=>envoyer(L,'image/svg+xml'));
+  fenetre('SVG',[recap([L.length>1?['Fichiers',`${L.length}, un par ${res.feuilles?'feuille':'plaque'}`]:['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords&&!res.feuilles?'Absent (bords déjà coupés)':'Présent']])],()=>envoyer(L,'image/svg+xml'));
 }
 function rapport(){
   const m=res.mesures,d=etatDepart(),l=[`RAPPORT ATELIER PANNEAUX ${EDITION}`,`Écran : ${innerWidth} x ${innerHeight}`,
@@ -9665,6 +9787,7 @@ function rapport(){
   for(const ch of [...Object.keys(CHAMPS),...Object.keys(CHOIX),...Object.keys(COCHES)])if(lire(etat,ch)!==lire(d,ch))l.push(`${ch} = ${lire(etat,ch)} (départ ${lire(d,ch)})`);
   l.push(`image = ${etat.image.nom||'-'} (${Math.round(etat.image.l)} x ${Math.round(etat.image.h)}, ${etat.image.c.length} contours), ponts = ${res.ponts.length}, tombent = ${res.tombent.length}, minces = ${(res.minces||[]).length}`);
   if(etat.structure.actif)l.push(`face affichée = ${res.face}, décalage arrière = ${decalageArriere(etat).join('/')}, tubes = ${res.tubes.map(t=>t.rep+':'+t.l).join(' ')}, cadre visible = ${res.visibles.length}`);
+  if(res.feuilles)l.push('feuilles = '+res.feuilles.map(f=>`${f.no}: ${f.L}x${f.H}, ${f.pieces.length} pièces de ${f.l}x${f.h}, ${f.passes.length} passe(s)`).join(' | '));
   l.push(`matière = ${etat.decoupe.matiere}`);
   return l.join('\n');
 }
@@ -9681,7 +9804,7 @@ function exporterDxf(){
   calculMaintenant();
   if(res.bloque)return refuser('Export refusé',res.alertes.find(a=>a.niveau==='rouge').texte);
   const nom=nomFichier(etat,res)+'.dxf',L=dessins('.dxf',dxf);
-  fenetre('DXF',[recap([L.length>1?['Fichiers',`${L.length}, un par plaque`]:['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords?'Absent (bords déjà coupés)':'Présent']])],
+  fenetre('DXF',[recap([L.length>1?['Fichiers',`${L.length}, un par ${res.feuilles?'feuille':'plaque'}`]:['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords&&!res.feuilles?'Absent (bords déjà coupés)':'Présent']])],
     ()=>envoyer(L,'application/dxf'));
 }
 async function importer(f){
@@ -10295,7 +10418,8 @@ function decouperPlanche(src){
     if(!t.pris&&cases().length>=MAX)return informer(`${MAX} images au plus sur une planche.`);t.pris=!t.pris;peindre();});
   const lig=(t,s)=>el('tr',{},el('th',{},t),el('td',{},s)),coche=(i,t)=>el('tr',{},el('td',{colSpan:2,className:'coche val'},el('label',{},i,t)));
   const sep=el('input',{type:'checkbox',checked:etat.plaques.actif}),mesure=(t,k)=>el('input',{type:'number',inputMode:'numeric',ariaLabel:t,value:etat.plaques[k],min:CHAMPS['plaques.'+k][2],max:CHAMPS['plaques.'+k][3],step:1});
-  const pl=mesure('Largeur de chaque plaque (mm)','l'),ph=mesure('Hauteur de chaque plaque (mm)','h'),lignesPl=[lig('Largeur de chaque plaque (mm)',pl),lig('Hauteur de chaque plaque (mm)',ph)],voirPl=()=>{for(const l of lignesPl)l.hidden=!sep.checked;};sep.addEventListener('change',voirPl);voirPl();
+  const boiteP=el('input',{type:'checkbox',checked:etat.lightbox.actif});
+  const pl=mesure('Largeur de chaque plaque (mm)','l'),ph=mesure('Hauteur de chaque plaque (mm)','h'),lignesPl=[lig('Largeur de chaque plaque (mm)',pl),lig('Hauteur de chaque plaque (mm)',ph)],voirPl=()=>{for(const l of lignesPl)l.hidden=!sep.checked||boiteP.checked;ligneSep.hidden=boiteP.checked;},ligneSep=coche(sep,'Une plaque séparée par image');sep.addEventListener('change',voirPl);boiteP.addEventListener('change',voirPl);voirPl();
   const ligneGrand=coche(grand,'Agrandir les dessins au maximum');
   const bGarder=bouton('Tout garder',()=>{for(const b of L)if(!b.pris&&cases().length<MAX)b.pris=true;peindre();}),ligneSans=coche(cadre,'Enlever le cadre de chaque image');
   auto();
@@ -10304,7 +10428,8 @@ function decouperPlanche(src){
     el('div',{className:'boutons'},bouton('Recherche automatique',auto),bGarder,bouton('Tout enlever',()=>{F=null;if(M){L=[];choix=null;}L.forEach(b=>{b.pris=false;delete b.g;});peindre();}),bFus,bSep),vues,
     el('p',{className:'aide'},'« Fusionner des images » : touche 2 ou 3 images, place-les avec le doigt, elles ne font plus qu’une case.'),
     el('p',{className:'aide'},'Si la séparation est mauvaise, donne le nombre de colonnes et de lignes de la planche.'),
-    el('table',{},el('tbody',{},lig('Colonnes',nx),lig('Lignes',ny),lig('Cadrage',cadrage),coche(inv,'Le bois est en blanc'),ligneSans,ligneGrand,coche(sep,'Une plaque séparée par image'),...lignesPl)),
+    el('table',{},el('tbody',{},lig('Colonnes',nx),lig('Lignes',ny),lig('Cadrage',cadrage),coche(inv,'Le bois est en blanc'),ligneSans,ligneGrand,coche(boiteP,'Monter en lightbox (couches superposées)'),ligneSep,...lignesPl)),
+    el('p',{className:'aide'},'« Monter en lightbox » : l’image 1 devant, la dernière au fond. La feuille (30 x 30, A4, A3) se choisit ensuite dans la section Lightbox.'),
     el('p',{className:'aide'},'« Agrandir les dessins » (cadres de même taille) : enlève le blanc autour, pareil sur chaque image, pour que des couches se superposent toujours.'),
     el('p',{className:'aide'},'« Le bois est en blanc » : coche si les panneaux sont blancs sur un fond foncé. Le cadre s’enlève car le panneau fait déjà le sien. « Une plaque séparée » : un fichier de découpe par image, au lieu d’une seule grande planche.')],()=>{
     if(F&&F.length){informer('Termine la fusion : « Placer les images », ou annule-la.');return false;}
@@ -10314,8 +10439,9 @@ function decouperPlanche(src){
     const V=S.map(z=>vectoriser(z,z.reglages));
     if(V.some(v=>v.points>60000)){informer('Dessin trop détaillé.');return false;}
     const vides=V.map((v,i)=>v.c.length?0:i+1).filter(Boolean);if(vides.length){informer(`Case ${vides.join(', ')} : rien à découper. Enlève-la ou change « Le bois est en blanc ».`);return false;}
-    const B=etat.barres,N=pris.length;etat.motif.type='image';
-    if(sep.checked){
+    const B=etat.barres,N=pris.length;if(boiteP.checked&&N>7){informer('7 couches au plus dans une lightbox.');return false;}etat.motif.type='image';
+    const boite=boiteP.checked;if(boite){etat.images=[];activerLightbox(N);}else if(etat.lightbox.actif)quitterLightbox();
+    if(boite){}else if(sep.checked){
       // La grille déjà choisie est gardée si elle convient ; sinon une colonne, ou plusieurs si c'est trop haut
       const Q=etat.plaques,lu=(i,k)=>{const [,,a,b]=CHAMPS['plaques.'+k],v=Math.round(+i.value);return i.value&&v>=a&&v<=b?v:null;},ql=lu(pl,'l'),qh=lu(ph,'h');
       if(ql===null||qh===null){informer(`Taille de plaque : de ${fr(CHAMPS['plaques.l'][2])} à ${fr(CHAMPS['plaques.l'][3])} mm.`);return false;}
@@ -10325,10 +10451,10 @@ function decouperPlanche(src){
       if(Q.nx*Q.ny!==N){const l=Array.from({length:mx},(_,i)=>i+1).filter(x=>Math.ceil(N/x)<=my);Q.nx=l.find(x=>N%x===0)||l[0];Q.ny=Math.ceil(N/Q.nx);}
       accorder(etat);
     }else etat.plaques.actif=false;
-    if((B.nh+1)*(B.nv+1)!==N&&!sep.checked||B.passage!=='tableaux'){if((B.nh+1)*(B.nv+1)!==N){B.nv=0;B.nh=N-1;}B.passage='tableaux';B.egales=true;const h=hauteurCases(etat);if(h!==null)etat.panneau.h=h;}
+    if(!boite&&((B.nh+1)*(B.nv+1)!==N&&!sep.checked||B.passage!=='tableaux')){if((B.nh+1)*(B.nv+1)!==N){B.nv=0;B.nh=N-1;}B.passage='tableaux';B.egales=true;const h=hauteurCases(etat);if(h!==null)etat.panneau.h=h;}
     etat.images=[];sourcesCases.clear();
     V.forEach((v,i)=>{poserCase(i+1,{cadrage:cadrage.value,nom:`${src.nom.replace(/\.\w+$/,'').slice(0,60)} ${i+1}`,l:v.l,h:v.h,c:v.c});sourcesCases.set(i+1,S[i]);});
-    mode='matiere';valider(true);informer(sep.checked?`${N} images, ${etat.plaques.nx*etat.plaques.ny} plaques de ${fr(etat.plaques.l)} x ${fr(etat.plaques.h)} mm.`:`${N} images, une par case. Panneau de ${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm.`);
+    if(!boite)mode='matiere';valider(true);informer(boite?`${N} couches montées. Bouton « Lumière » pour allumer.`:sep.checked?`${N} images, ${etat.plaques.nx*etat.plaques.ny} plaques de ${fr(etat.plaques.l)} x ${fr(etat.plaques.h)} mm.`:`${N} images, une par case. Panneau de ${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm.`);
   },'large');
 }
 
@@ -10357,6 +10483,7 @@ function ouvrirCase(n){
 /* ---------- 11. Aperçu ---------- */
 const toile=$('dessin'),ctx=toile.getContext('2d');
 const vue={k:1,x:0,y:0,libre:false};   // écran = (x + k*X, y - k*Y)
+let lumiere=false,ecartVue=0;   // aperçu Lightbox : lumière allumée, couches écartées (0 à 100)
 let mode='matiere',traces=null,demande=false,rang=1/0,posVue=0;   // posVue : 0 = toutes les positions
 const COUL={motif:'#1557b0',ile:'#7b2cbf',percage:'#0a7d33',contour:'#c62828',repere:'#111',gravure:'#8a4b1c'};
 const TEINTES=['#1557b0','#b34700','#0a7d33','#7b2cbf'];   // une couleur par position, à tour de rôle
@@ -10364,9 +10491,11 @@ const enEntier=()=>mode==='matiere'||mode==='structure';   // aperçus sans la m
 function recentrer(){
   const w=toile.clientWidth,h=toile.clientHeight,p=etat.panneau;if(!w||!h)return;
   let b={x0:0,y0:0,x1:p.l,y1:p.h};
+  if(mode==='lightbox'&&res.feuilles){const [x,y]=pasCouche();b={x0:0,y0:0,x1:etat.plaques.l+x*(etat.plaques.nx-1),y1:etat.plaques.h+y*(etat.plaques.nx-1)};}
+  else if(mode==='feuilles'&&res.feuilles&&res.feuilles.length){const F=res.feuilles;b={x0:0,y0:0,x1:F.length*(F[0].L+ENTRE_FEUILLES)-ENTRE_FEUILLES,y1:F[0].H};}
   const seule=mode==='reprises'&&res.reprises&&posVue?res.positions[posVue-1].boite:null;
   if(seule)b=seule;
-  else if(!enEntier()&&!res.horsZone)for(const {boite:z} of res.positions){b={x0:Math.min(b.x0,z.x0),y0:Math.min(b.y0,z.y0),x1:Math.max(b.x1,z.x1),y1:Math.max(b.y1,z.y1)};}
+  else if(!enEntier()&&!res.feuilles&&!res.horsZone)for(const {boite:z} of res.positions){b={x0:Math.min(b.x0,z.x0),y0:Math.min(b.y0,z.y0),x1:Math.max(b.x1,z.x1),y1:Math.max(b.y1,z.y1)};}
   const L=b.x1-b.x0,H=b.y1-b.y0;
   vue.k=Math.max(0.01,Math.min((w-32)/L,(h-44)/H));
   vue.x=w/2-vue.k*(b.x0+L/2);vue.y=(h-8)/2+vue.k*(b.y0+H/2);vue.libre=false;dessiner();
@@ -10385,6 +10514,33 @@ function preparerTraces(){
     let a=1/0,b=1/0,d=-1/0,f=-1/0;for(const q of t.traits?t.traits.flat():t.pts){a=Math.min(a,q[0]);d=Math.max(d,q[0]);b=Math.min(b,q[1]);f=Math.max(f,q[1]);}
     return {p,cx:(a+d)/2,cy:(b+f)/2,taille:Math.min(d-a,f-b)};})};
 }
+/* Lightbox : décalage d'une couche à la suivante quand on les écarte. À 100 %, elles sont côte à côte. */
+const ENTRE_FEUILLES=30,pasCouche=()=>{const s=ecartVue/100;return [s*1.08*etat.plaques.l,s*(1-s)*0.45*etat.plaques.h];};
+const melange=(a,b,t)=>'rgb('+[0,1,2].map(i=>Math.round(a[i]+(b[i]-a[i])*t)).join()+')';
+const cheminPiece=(contour,trous)=>{const p=new Path2D(),c=q=>{q.forEach((z,i)=>i?p.lineTo(z[0],z[1]):p.moveTo(z[0],z[1]));p.closePath();};c(contour);for(const t of trous){c(t.nominal);for(const i of t.iles||[])c(i);}return p;};
+function peindreLightbox(r,k){
+  const N=res.plaques.length,{l,h}=etat.plaques,[dx,dy]=pasCouche(),en=(i)=>ctx.setTransform(r*k,0,0,-r*k,r*(vue.x+k*i*dx),r*(vue.y-k*i*dy)),sans=()=>{ctx.shadowColor='transparent';ctx.shadowBlur=ctx.shadowOffsetX=ctx.shadowOffsetY=0;};
+  // Le fond : panneau lumineux ou bois sombre
+  en(N-1);if(lumiere){const g=ctx.createRadialGradient(l/2,h/2,0,l/2,h/2,Math.hypot(l,h)/2);g.addColorStop(0,'#fffdf0');g.addColorStop(0.6,'#ffe7a0');g.addColorStop(1,'#ffc452');ctx.fillStyle=g;}else ctx.fillStyle='#2a1d12';ctx.fillRect(0,0,l,h);
+  for(let i=N-1;i>=0;i--){
+    const t=N>1?i/(N-1):0,p=res.plaques[i];if(!p.vueBoite)p.vueBoite=cheminPiece(p.r.contour,p.r.trous);en(i);
+    ctx.fillStyle=lumiere?melange([48,28,14],[222,150,62],t):melange([240,214,168],[112,78,44],t);
+    ctx.shadowColor=lumiere?'rgba(60,25,0,.55)':'rgba(0,0,0,.65)';ctx.shadowBlur=r*Math.max(3,k*5);ctx.shadowOffsetX=r*k*(lumiere?0:1.6);ctx.shadowOffsetY=r*k*(lumiere?0:2.2);
+    ctx.fill(p.vueBoite,'evenodd');sans();ctx.strokeStyle=lumiere?'rgba(255,215,130,.55)':'rgba(70,42,16,.6)';ctx.lineWidth=0.8/k;ctx.stroke(p.vueBoite);
+  }
+  if(ecartVue>=25){ctx.setTransform(r,0,0,r,0,0);ctx.font='700 14px system-ui,sans-serif';ctx.textAlign='center';ctx.textBaseline='middle';
+    for(let i=0;i<N;i++){const X=vue.x+k*(i*dx)+16,Y=vue.y-k*(i*dy)-16;ctx.beginPath();ctx.arc(X,Y,12,0,7);ctx.fillStyle='#1557b0';ctx.fill();ctx.fillStyle='#fff';ctx.fillText(i+1,X,Y+1);}}
+}
+function peindreFeuilles(r,k){
+  res.feuilles.forEach((f,i)=>{
+    const ox=i*(f.L+ENTRE_FEUILLES);ctx.setTransform(r*k,0,0,-r*k,r*(vue.x+k*ox),r*vue.y);ctx.fillStyle='#f3e6cd';ctx.fillRect(0,0,f.L,f.H);ctx.strokeStyle='#7a5628';ctx.lineWidth=1.5/k;ctx.strokeRect(0,0,f.L,f.H);
+    if(!f.vue)f.vue=f.r.contours.map((c,j)=>{const q=f.pieces[j];return cheminPiece(c,q.trous.map(t=>({nominal:t.nominal.map(z=>[z[0]+q.X,z[1]+q.Y]),iles:(t.iles||[]).map(u=>u.map(z=>[z[0]+q.X,z[1]+q.Y]))})));});
+    f.vue.forEach((p,j)=>{ctx.fillStyle=f.pieces[j].cadre?'#cfe0d3':'#d9b27c';ctx.fill(p,'evenodd');ctx.strokeStyle=f.pieces[j].tour?'#b34700':'#1557b0';ctx.lineWidth=1.4/k;ctx.stroke(p);});
+    ctx.setTransform(r,0,0,r,0,0);ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='700 13px system-ui,sans-serif';
+    f.pieces.forEach(q=>{const t=q.nom,X=vue.x+k*(ox+q.X+f.l/2),Y=vue.y-k*q.Y-11,w=ctx.measureText(t).width+10;if(k*f.l<w)return;ctx.fillStyle='rgba(255,255,255,.88)';ctx.fillRect(X-w/2,Y-9,w,18);ctx.fillStyle='#1f2421';ctx.fillText(t,X,Y);});
+    ctx.fillStyle='#5b645f';ctx.font='13px system-ui,sans-serif';ctx.fillText(`Feuille ${f.no}`,vue.x+k*(ox+f.L/2),vue.y+14);
+  });
+}
 function preparerMinces(){traces.minces=new Path2D();for(const g of res.minces)for(const pts of g){pts.forEach((q,i)=>i?traces.minces.lineTo(q[0],q[1]):traces.minces.moveTo(q[0],q[1]));traces.minces.closePath();}}
 function dessiner(){if(!demande){demande=true;requestAnimationFrame(()=>{demande=false;peindre();});}}
 function peindre(){
@@ -10394,6 +10550,7 @@ function peindre(){
   if(!traces)return;
   const mm=()=>ctx.setTransform(r*k,0,0,-r*k,r*vue.x,r*vue.y),ecran=()=>ctx.setTransform(r,0,0,r,0,0);
   const px=v=>v/k;
+  if(res.feuilles&&mode==='lightbox')return peindreLightbox(r,k);if(res.feuilles&&mode==='feuilles')return peindreFeuilles(r,k);
   mm();
   if(mode==='matiere'){
     ctx.fillStyle=/papier/i.test(etat.decoupe.matiere)?'#fffdf6':/mdf/i.test(etat.decoupe.matiere)?'#b58b5e':'#d9b27c';
@@ -10439,7 +10596,7 @@ function peindre(){
   }
   ecran();ctx.fillStyle='#5b645f';ctx.font='13px system-ui,Roboto,sans-serif';ctx.textAlign='center';ctx.textBaseline='top';
   const bz=enEntier()?0:Math.min(0,...(mode==='reprises'&&posVue&&res.reprises?[res.positions[posVue-1].boite]:res.positions.map(q=>q.boite)).map(b=>b.y0)),yb=mode==='reprises'&&posVue&&res.reprises?res.positions[posVue-1].boite.y0:bz;
-  ctx.fillText(!enEntier()?'Avant de la machine (ton côté)':`${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm`+(res.plaques?`, ${res.plaques.length} plaques`:'')+(res.double?res.face==='avant'?', vu de devant':', vu de derrière':''),vue.x+k*etat.panneau.l/2,vue.y-k*yb+7);
+  ctx.fillText(!enEntier()?'Avant de la machine (ton côté)':`${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm`+(res.feuilles?', couches côte à côte':res.plaques?`, ${res.plaques.length} plaques`:'')+(res.double?res.face==='avant'?', vu de devant':', vu de derrière':''),vue.x+k*etat.panneau.l/2,vue.y-k*yb+7);
 }
 /* Les tubes derrière la feuille, et la feuille opposée vue dans les trous */
 function peindreStructure(k,px){
@@ -10613,7 +10770,7 @@ let enAttente=false;const aAttendre=()=>enAttente;
 function rafraichir(recentre){aRecentrer=aRecentrer||!!recentre;enAttente=true;majReglages();clearTimeout(attente);attente=setTimeout(calculMaintenant,90);}
 function calculMaintenant(){
   clearTimeout(attente);clearTimeout(attenteFin);attenteFin=setTimeout(analyser,350);enAttente=false;
-  if(!deuxFaces())face='avant';if(!etat.structure.actif&&mode==='structure')mode='matiere';
+  if(!deuxFaces())face='avant';if(!etat.structure.actif&&mode==='structure'||!etat.lightbox.actif&&(mode==='lightbox'||mode==='feuilles')||etat.lightbox.actif&&(mode==='usinage'||mode==='reprises'))mode='matiere';
   autre=null;res=calculer(etat,face);preparerTraces();rang=1/0;posVue=res.reprises?Math.min(posVue,res.positions.length):0;majReglages();majVue();
   if(aRecentrer||!vue.libre)recentrer();else dessiner();
   aRecentrer=false;
@@ -10629,13 +10786,18 @@ function majVue(){
   for(const b of $('onglets').children)b.setAttribute('aria-pressed',b.dataset.vue===mode);
   const n=res.ordre.length,m=res.mesures;
   $('aideVue').textContent={matiere:'Le panneau fini : le bois en beige, les vides en blanc'+(res.gravures.length?', la gravure en brun.':'.'),usinage:'Le trajet du laser. Glisse le curseur pour voir l’ordre de découpe.',reprises:res.reprises?'Glisse le curseur pour voir une position à la fois.':'Les positions de la feuille quand elle est plus longue que la machine.',structure:'Les tubes en gris derrière la feuille'+(res.double?', l’autre feuille en brun dans les trous.':'.')}[mode];
+  const boite=!!res.feuilles,surBoite=boite&&mode==='lightbox';for(const b of $('onglets').children)if(b.id!=='ongletStructure'&&b.dataset.vue!=='matiere')b.hidden=['lightbox','feuilles'].includes(b.dataset.vue)!==boite;
+  $('lumiere').hidden=!surBoite;$('lumiere').setAttribute('aria-pressed',lumiere);
+  if(mode==='lightbox')$('aideVue').textContent='Les couches posées l’une sur l’autre, vues de face. Glisse le curseur pour les écarter. « Lumière » allume le fond.';if(mode==='feuilles')$('aideVue').textContent='Le rangement des pièces sur chaque feuille.'+(boite&&res.feuilles.some(f=>f.passes.length>1)?' En bleu : côté A. En orange : côté B, après un demi-tour de la feuille.':' En vert : les cadres d’écartement.');
   $('ongletStructure').hidden=!etat.structure.actif;$('faceVue').hidden=!res.double;$('faceVue').textContent=`Face ${NOM_FACE[face]}`;$('faceVue').setAttribute('aria-pressed',face==='arriere');
   $('modePonts').hidden=mode!=='matiere';$('modeRond').hidden=mode!=='matiere'||etat.motif.type!=='image'||!etat.image.c.length&&!etat.images.length;$('modeCases').hidden=mode!=='matiere'||etat.motif.type!=='image'||!etat.barres.nh&&!etat.barres.nv;if(modeCases&&!res.tableaux.length){modeCases=false;$('modeCases').setAttribute('aria-pressed',false);}
-  $('ordre').hidden=!(mode==='usinage'||(mode==='reprises'&&res.reprises));
+  $('ordre').hidden=!(surBoite||mode==='usinage'||(mode==='reprises'&&res.reprises));
   const surPos=mode==='reprises',maxi=surPos?res.positions.length:n,val=surPos?posVue:Math.min(rang,n);
   $('nomCurseur').textContent=surPos?'Position':'Ordre';$('curseur').max=maxi;$('curseur').value=val;$('rang').textContent=surPos&&!val?'toutes':`${val} / ${maxi}`;
+  if(surBoite){$('nomCurseur').textContent='Écarter';$('curseur').max=100;$('curseur').value=ecartVue;$('rang').textContent=ecartVue+' %';}
   const b=$('bandeau');
-  if(mode==='structure')b.textContent=`${res.tubes.length} tubes · ${fr(res.tubes.reduce((a,t)=>a+t.l,0)/1000,2)} m · épaisseur ${fr(epaisseurFinie())} mm`;
+  if(mode==='lightbox'||mode==='feuilles')b.textContent=boite&&res.feuilles.length?`${res.plaques.length} couches de ${fr(etat.plaques.l)} x ${fr(etat.plaques.h)} mm · ${res.feuilles.length} feuille(s) · ${duree(m.duree)}`:'Feuille impossible';
+  else if(mode==='structure')b.textContent=`${res.tubes.length} tubes · ${fr(res.tubes.reduce((a,t)=>a+t.l,0)/1000,2)} m · épaisseur ${fr(epaisseurFinie())} mm`;
   else if(mode==='matiere')b.textContent=`${fr(m.trous,0)} trous · ${fr(m.ajoure)} % ajouré · ${duree(m.duree)}`;
   else if(mode==='reprises'){
     const P=res.positions,q=P[posVue-1];
@@ -10652,7 +10814,9 @@ $('modePonts').onclick=()=>changerModePonts(!modePonts);$('modeRond').onclick=()
 $('faceVue').onclick=changerFace;
 $('plus').onclick=()=>zoomer(1.4,toile.clientWidth/2,toile.clientHeight/2);
 $('moins').onclick=()=>zoomer(1/1.4,toile.clientWidth/2,toile.clientHeight/2);
+$('lumiere').onclick=()=>{lumiere=!lumiere;majVue();dessiner();};
 $('curseur').oninput=ev=>{
+  if(mode==='lightbox'){ecartVue=+ev.target.value;$('rang').textContent=ecartVue+' %';vue.libre=false;recentrer();return;}
   if(mode==='reprises'){posVue=+ev.target.value;majVue();vue.libre=false;recentrer();return;}
   rang=+ev.target.value;$('rang').textContent=`${rang} / ${res.ordre.length}`;dessiner();
 };
