@@ -358,11 +358,11 @@ if(!PARTIE){
    const z=await p.locator('.compo').boundingBox(),q=Math.min(z.width,z.height),X=z.x+z.width/2,Y=z.y+z.height/2;
    await ok();await ok();const f1=await bilan();   // côte à côte : 0,9 de large chacun, centres à 0,7
    test('fusion : deux dessins en un',/carre \+ bague/.test(f1.nom)&&f1.n===1&&Math.abs(f1.L-1)<0.01&&Math.abs(f1.H-0.9/1.6)<0.01,JSON.stringify(f1));
-   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await bt('Centrer sur l’autre').click();await regle('Taille',45);await ok();await ok();const f2=await bilan();
+   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);test('fusion : transparent d’office',!await p.getByLabel('Cacher ce qui est derrière').isChecked());await bt('Centrer sur l’autre').click();await regle('Taille',45);await p.getByLabel('Cacher ce qui est derrière').check();await ok();await ok();const f2=await bilan();
    test('fusion : devant, soudé, le vide reste ouvert',f2.n===1&&Math.abs(f2.aire-(1-(0.5/3)**2))<0.006&&f2.c===3,JSON.stringify(f2));
    await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await regle('Espace autour de l’image de devant',10);if(CAP)await p.screenshot({path:CAP+'/fusion.png'});await ok();await ok();const f3=await bilan();
    test('fusion : espace autour',f3.n===2&&f3.aire<f2.aire-0.03&&f3.aire>f2.aire-0.06,JSON.stringify(f3));
-   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await regle('Espace autour de l’image de devant',0);await p.getByLabel('L’image de devant cache').uncheck();await ok();await ok();const f4=await bilan();
+   await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await regle('Espace autour de l’image de devant',0);await p.getByLabel('Cacher ce qui est derrière').uncheck();await ok();await ok();const f4=await bilan();
    test('fusion : transparence',f4.n===1&&Math.abs(f4.aire-1)<0.006,JSON.stringify(f4));
    await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await p.mouse.move(X,Y);await p.mouse.down();await p.mouse.move(X+q*.2,Y-q*.3,{steps:4});await p.mouse.up();await p.waitForTimeout(200);await ok();await ok();const f5=await bilan();
    test('fusion : glissé au doigt',f5.H>f5.L+0.01||f5.L<0.999||f5.aire<0.95,JSON.stringify(f5));
@@ -373,6 +373,29 @@ if(!PARTIE){
    // Choix de fichier abandonné : retour au réglage
    await p.setInputFiles('#fichierImage',carre);await p.waitForTimeout(300);await Promise.all([p.waitForEvent('filechooser'),bt('Ajouter une autre image').click()]);await p.evaluate(()=>$('fichierImage').dispatchEvent(new Event('cancel')));await p.waitForTimeout(300);
    test('fusion abandonnée : la première image revient',await p.getByRole('heading',{name:'Régler l’image'}).count()===1&&await p.evaluate(()=>baseFusion===null));await p.getByRole('button',{name:'Annuler et fermer'}).last().click();
+   await p.evaluate(()=>{etat=normaliser(JSON.parse(window.garde));source=null;sourcesCases.clear();valider(true);});await p.waitForTimeout(400);}
+  // Planche de plusieurs images : séparation, choix, une image par case
+  {const bt=n=>p.getByRole('button',{name:n}).last(),pl=(nom,x)=>({name:nom+'.svg',mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 440">${x}</svg>`)});
+   const six=(fond,bois,trait)=>pl('six',`<rect width="640" height="440" fill="${fond}"/>`+[0,1,2,3,4,5].map(i=>`<g transform="translate(${20+i%3*205} ${20+(i>2?205:0)})"><path d="M0 0h190v190h-190z" fill="${bois}"/><path d="M10 10h170v170h-170z" fill="${trait}"/><path d="M${40+i*8} 9h30v172h-30z" fill="${bois}"/></g>`).join(''));
+   const ouvrir=async f=>{await p.evaluate(()=>{etat.motif.type='image';valider(true);});const [fc]=await Promise.all([p.waitForEvent('filechooser'),bt('Découper une planche d’images').click()]);await fc.setFiles(f);await p.waitForTimeout(500);};
+   const vu=()=>p.evaluate(()=>{const I=etat.images;return {n:I.map(q=>q.n),c:I.map(q=>q.c.length),r:I.map(q=>q.l/q.h),x:I.map(q=>{const X=q.c.flatMap(c=>c.filter((_,i)=>i%2===0));return Math.min(...X.filter(v=>v>q.l*0.05))/q.l;}),b:[etat.barres.nh,etat.barres.nv,etat.barres.passage],h:etat.panneau.h,cases:res.tableaux.length,t:res.tombent.length};});
+   await p.evaluate(()=>{etat.panneau.l=400;etat.barres.nh=etat.barres.nv=0;etat.images=[];valider(true);});await ouvrir(six('#111','#fff','#111'));
+   test('planche : fond foncé, bois en blanc',await p.getByLabel('Le bois est en blanc').isChecked());if(CAP)await p.screenshot({path:CAP+'/planche.png'});
+   await bt('✓ Valider').click();await p.waitForTimeout(700);const a=await vu();
+   test('planche : six images, six cases',a.n.join()==='1,2,3,4,5,6'&&a.cases===6&&a.b.join()==='5,0,tableaux'&&a.t===0,JSON.stringify(a));
+   test('planche : cadre enlevé et ordre de lecture',a.r.every(v=>Math.abs(v-1)<0.02)&&a.x.every((v,i)=>Math.abs(v-(30+i*8)/170)<0.02),JSON.stringify(a.x));
+   // Fond blanc, et seulement 4 images sur 6 : la 2 et la 5 sont enlevées
+   await ouvrir(six('#fff','#111','#fff'));test('planche : fond clair, bois en noir',!await p.getByLabel('Le bois est en blanc').isChecked());
+   const toucher=async(x,y)=>{const c=p.getByLabel('Planche, touche');await c.evaluate(e=>e.scrollIntoView({block:'center'}));const z=await c.boundingBox(),k=Math.min(z.width/640,z.height/440);await p.mouse.click(z.x+z.width/2+(x-320)*k,z.y+z.height/2+(y-220)*k);};
+   await toucher(320,115);await toucher(320,320);await bt('✓ Valider').click();await p.waitForTimeout(700);const b=await vu();
+   test('planche : quatre images gardées',b.cases===4&&b.n.length===4&&b.x.every((v,i)=>Math.abs(v-(30+[0,2,3,5][i]*8)/170)<0.02),JSON.stringify(b));
+   // Grille déjà prête de 2 x 2 : gardée ; image d'une case réglable ensuite
+   await p.evaluate(()=>{etat.barres.nh=etat.barres.nv=1;etat.images=[];valider(true);});await ouvrir(six('#fff','#111','#fff'));await bt('Tout enlever').click();await bt('✓ Valider').click();
+   test('planche vide refusée',await p.getByRole('heading',{name:'Découper une planche'}).count()===1);
+   for(const [x,y] of [[115,115],[320,115],[525,115],[115,320]])await toucher(x,y);await bt('✓ Valider').click();await p.waitForTimeout(600);const d=await vu();test('planche : grille existante gardée',d.b[0]===1&&d.b[1]===1&&d.n.length===4,JSON.stringify(d.b));
+   // Images collées sans séparation : colonnes et lignes à la main
+   await ouvrir(pl('colle','<rect width="640" height="440" fill="#fff"/><path d="M0 0L640 440M640 0L0 440M0 5H640M0 435H640" stroke="#000" stroke-width="12"/>'));await p.getByLabel('Colonnes',{exact:true}).last().selectOption('4');await p.getByLabel('Lignes',{exact:true}).last().selectOption('1');await bt('✓ Valider').click();await p.waitForTimeout(600);
+   const e=await vu();test('planche : grille à la main',e.n.length===4&&e.r.every(v=>v<0.6),JSON.stringify(e));
    await p.evaluate(()=>{etat=normaliser(JSON.parse(window.garde));source=null;sourcesCases.clear();valider(true);});await p.waitForTimeout(400);}
   // Cadre à poignées, effacement d'un morceau et cadre collé au dessin (fond gris, feuille blanche, dessin, ombre)
   await p.evaluate(()=>{window.garde=JSON.stringify(etat);});
