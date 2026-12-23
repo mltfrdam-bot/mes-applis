@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -687,6 +687,68 @@ if(!PARTIE){
     await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
     const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
     await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
+  }
+  // Import en premier, retouche au doigt, trous enlevés, finesse de l'image, couche « cadre seul »
+  if(PARTIE==='retouche'){
+    const bt=n=>p.getByRole('button',{name:n,exact:true}).last(),svg=(nom,d,l=400)=>({name:nom,mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="${l}" height="${l}"><rect width="400" height="400" fill="#fff"/><path d="${d}" fill="#000"/></svg>`)});
+    const png=async(l,d)=>({name:'photo.png',mimeType:'image/png',buffer:Buffer.from(await p.evaluate(([l,d])=>{const c=document.createElement('canvas');c.width=c.height=l;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,l,l);x.scale(l/400,l/400);x.fillStyle='#000';x.fill(new Path2D(d));return c.toDataURL().split(',')[1];},[l,d]),'base64')});
+    const D='M0 0H400V400H0ZM60 60V340H180V60ZM220 60V340H340V60Z';   // plaque noire, deux fenêtres blanches
+    const prendre=async(clic,f)=>{const [fc]=await Promise.all([p.waitForEvent('filechooser'),clic()]);await fc.setFiles(f);await p.waitForTimeout(500);};
+    const trous=()=>p.evaluate(()=>{if(aAttendre())calculMaintenant();return res.trous.filter(t=>t.type==='motif').map(t=>t.aire);}),fini=()=>p.waitForTimeout(350);
+    // Bouton d'import : premier bouton des réglages, visible sans défiler, sur tous les écrans
+    for(const [w,h] of [[1280,800],[820,1180],[393,851],[360,640]]){await p.setViewportSize({width:w,height:h});await p.waitForTimeout(150);
+      const q=await p.evaluate(()=>{const b=[...document.querySelectorAll('#regl button')].find(b=>b.offsetParent),r=b.getBoundingClientRect();return {t:b.textContent,bas:r.bottom,h:r.height,H:innerHeight,large:document.documentElement.scrollWidth<=innerWidth};});
+      test(`import en premier ${w}`,q.t==='Importer une image'&&q.bas<q.H&&q.h>=44&&q.large,JSON.stringify(q));if(CAP)await p.screenshot({path:`${CAP}/debut_${w}.png`});}
+    await p.setViewportSize({width:1280,height:800});
+    await prendre(()=>bt('Importer une image').click(),await png(1200,D));await bt('✓ Valider').click();await fini();
+    const T0=await trous();test('import depuis le haut',T0.length===2&&await p.evaluate(()=>etat.motif.type==='image'),T0);
+    // Finesse
+    const note=()=>p.evaluate(()=>{const q=[...document.querySelectorAll('#regl p')].find(x=>/1 point de l’image/.test(x.textContent));return q&&!q.closest('[hidden]')?q.className+' | '+q.textContent:'';}),mm=()=>p.evaluate(()=>qualiteImages()[0]);
+    const q1=await mm(),larg=await p.evaluate(()=>etat.panneau.l-etat.panneau.mg-etat.panneau.md);test('finesse : bonne',Math.abs(q1.mm-larg/1200)<0.002&&/^note.*assez fine/.test(await note()),JSON.stringify(q1)+await note());
+    await p.evaluate(()=>{etat.motif.rotation=90;valider();calculMaintenant();});test('finesse : image tournée',Math.abs((await mm()).mm-larg/1200)<0.002);await p.evaluate(()=>{etat.motif.rotation=0;etat.image.nx=2;valider();calculMaintenant();});test('finesse : deux copies',Math.abs((await mm()).mm-larg/2400)<0.002,JSON.stringify(await mm()));await p.evaluate(()=>{etat.image.nx=1;valider();calculMaintenant();});
+    await prendre(()=>bt('Importer une image').click(),await png(150,D));await bt('✓ Valider').click();await fini();test('finesse : trop petite',/orange.*trop petite/.test(await note()),await note());
+    await prendre(()=>bt('Importer une image').click(),svg('net.svg',D));await bt('✓ Valider').click();await fini();test('finesse : rien pour un SVG',await note()==='');
+    // Trou enlevé au doigt, puis remis
+    await prendre(()=>bt('Importer une image').click(),await png(1200,D));await bt('✓ Valider').click();await fini();
+    const nc=()=>p.evaluate(()=>gcode(etat,res)),nc0=await nc(),toucher=async(x,y)=>{const b=await p.evaluate(([x,y])=>{const r=toile.getBoundingClientRect(),L=etat.panneau.l,H=etat.panneau.h;return [r.left+vue.x+vue.k*L*x,r.top+vue.y-vue.k*H*y];},[x,y]);await p.mouse.click(...b);await p.waitForTimeout(250);};
+    await p.locator('#modeTrous').click();await toucher(0.3,0.5);let t=await trous();test('trou enlevé',t.length===1&&await p.evaluate(()=>res.bouches.length)===1,t);test('trou enlevé : plus découpé',lireNc(await nc()).boucles.length===lireNc(nc0).boucles.length-1);
+    if(CAP)await p.screenshot({path:CAP+'/trous.png'});await toucher(0.5,0.5);test('trou : le bois ne compte pas',(await trous()).length===1&&await p.evaluate(()=>etat.ponts.pleins.length)===1);
+    await p.reload();await p.waitForTimeout(400);test('trou enlevé : gardé',(await trous()).length===1);await p.locator('#modeTrous').click();await toucher(0.3,0.5);test('trou remis à l’identique',await nc()===nc0);await p.locator('#annuler').click();await fini();test('trou : annuler',(await trous()).length===1);await p.locator('#refaire').click();await fini();
+    test('modes séparés',await p.evaluate(()=>{changerModePonts(true);const a=[modePonts,modeTrous];changerModeTrous(true);const b=[modePonts,modeTrous];changerModeTrous(false);return [a,b].join();})==='true,false,false,true');
+    // Un trou qui contient un morceau tenu par des ponts : chaque part se rebouche, les ponts inutiles partent
+    const il=await p.evaluate(()=>{const e=etatDepart();e.motif.type='image';Object.assign(e.image,{l:100,h:100,nom:'x',c:[[10,10,90,10,90,90,10,90],[30,30,30,70,70,70,70,30]]});const a=calculer(e),m=a.trous.filter(t=>t.type==='motif'),d=a.versDessin;
+      for(const t of m){let q=null;const b=etendue([t.nominal]);for(let i=1;i<40&&!q;i++)for(let j=1;j<40&&!q;j++){const z=[b.x0+(b.x1-b.x0)*i/40,b.y0+(b.y1-b.y0)*j/40];if(CL.Clipper.PointInPolygon({X:z[0]*U,Y:z[1]*U},versCl(t.nominal))===1&&!(t.iles||[]).some(l=>CL.Clipper.PointInPolygon({X:z[0]*U,Y:z[1]*U},versCl(l))))q=z;}e.ponts.pleins.push(d(q));}
+      const b=calculer(e);return [m.length,a.ponts.length,b.trous.filter(t=>t.type==='motif').length,b.ponts.length,b.bouches.length,b.tombent.length];});test('trous et ponts',il[0]>1&&il[1]>1&&il[2]===0&&il[3]===0&&il[4]===il[0]&&il[5]===0,il);
+    // Face arrière et plaques séparées
+    const autres=await p.evaluate(()=>{const e=JSON.parse(JSON.stringify(etat));e.ponts.pleins=[];const g=calculer(e),z=g.trous.filter(t=>t.type==='motif')[0],b=etendue([z.nominal]);e.ponts.pleins=[g.versDessin([(b.x0+b.x1)/2,(b.y0+b.y1)/2])];e.structure.actif=true;const av=calculer(e,'avant'),ar=calculer(e,'arriere'),B=r=>etendue(r.trous.filter(t=>t.type==='motif').map(t=>t.nominal)),m=(o,L)=>o.x0+B(ar).x1-L;
+      const f={...e,structure:{...e.structure,actif:false},plaques:{...e.plaques,actif:true,nx:2,ny:1,l:200,h:200},images:[{...JSON.parse(JSON.stringify(e.image)),n:2,cadrage:'contenir',plus:[],moins:[],pleins:[]}]};f.panneau={...e.panneau,l:400,h:200};const pl=assembler(f);
+      return {av:av.trous.filter(t=>t.type==='motif').length,ar:ar.trous.filter(t=>t.type==='motif').length,m:m(B(av),e.panneau.l),pl:pl.plaques.map(t=>t.r.trous.filter(t=>t.type==='motif').length).join(),b:pl.bouches.map(b=>b.n).join()};});
+    test('trou enlevé : deux faces',autres.av===1&&autres.ar===1&&Math.abs(autres.m)<0.05,JSON.stringify(autres));test('trou enlevé : une seule plaque',autres.pl==='1,2'&&autres.b==='0',JSON.stringify(autres));
+    // Retouche : pinceau, gomme, zone, annuler, origine
+    const c=p.locator('canvas.retouche'),sur=async pts=>{const b=await c.boundingBox(),k=Math.min(b.width,b.height)*0.97,ox=b.x+(b.width-k)/2,oy=b.y+(b.height-k)/2,P=pts.map(([x,y])=>[ox+k*x/400,oy+k*y/400]);await p.mouse.move(...P[0]);await p.mouse.down();for(const q of P.slice(1))await p.mouse.move(...q,{steps:8});await p.mouse.up();await p.waitForTimeout(60);};
+    const ouvrirR=async()=>{await bt('Retoucher l’image').click();await p.waitForTimeout(250);},okR=async()=>{await bt('✓ Valider').click();await p.waitForTimeout(350);await bt('✓ Valider').click();await fini();},A0=(await trous()).sort((a,b)=>a-b);
+    await p.evaluate(()=>{source=null;});await ouvrirR();if(CAP)await p.screenshot({path:CAP+'/retouche.png'});test('retouche sans image d’origine',await c.isVisible());await okR();const A1=(await trous()).sort((a,b)=>a-b);test('retouche sans geste : même dessin',A1.length===2&&A1.every((v,i)=>Math.abs(v/A0[i]-1)<0.01),[A0,A1]);
+    test('retouche : finesse gardée',Math.abs((await mm()).mm-larg/1200)<0.01,JSON.stringify(await mm()));
+    await prendre(()=>bt('Importer une image').click(),await png(1200,D));await bt('✓ Valider').click();await fini();
+    await ouvrirR();await bt('Pinceau').click();await sur([[50,200],[190,200]]);await okR();t=await trous();test('pinceau : coupe un trou en deux',t.length===3,t);
+    await ouvrirR();await bt('Gomme').click();await sur([[170,120],[230,120]]);await okR();t=await trous();test('gomme : relie deux trous',t.length===2,t);
+    await ouvrirR();await bt('Zone').click();await sur([[45,45],[200,370]]);test('zone : choix montré',await bt('Effacer la zone').isVisible());await bt('Garder seulement la zone').click();await bt('↶ Annuler le geste').click();await bt('↷ Refaire le geste').click();await bt('↶ Annuler le geste').click();await okR();t=await trous();test('zone : geste annulé',t.length===2,t);
+    await ouvrirR();await bt('Zone').click();await sur([[205,45],[355,370]]);await bt('Effacer la zone').click();await okR();const Z=await trous();test('zone effacée : devient du vide',Z.length<=2&&Z.reduce((a,b)=>a+b,0)>t.reduce((a,b)=>a+b,0)*1.05,[t,Z]);
+    await ouvrirR();await bt('Image d’origine').click();await okR();t=(await trous()).sort((a,b)=>a-b);test('image d’origine retrouvée',t.length===2&&t.every((v,i)=>Math.abs(v/A0[i]-1)<0.01),[A0,t]);
+    // Fermer sans valider ne change rien
+    const e0=await p.evaluate(()=>JSON.stringify(etat));await ouvrirR();await sur([[100,100],[300,300]]);await p.getByRole('button',{name:'Annuler et fermer'}).last().click();await fini();test('retouche fermée : rien ne change',await p.evaluate(()=>JSON.stringify(etat))===e0&&await p.locator('dialog').count()===0);
+    await bt('Régler l’image').click();await p.waitForTimeout(200);await bt('Retoucher au doigt').click();await p.waitForTimeout(200);await p.getByRole('button',{name:'Annuler et fermer'}).last().click();await p.waitForTimeout(200);test('retouche depuis les réglages : retour',await bt('Coller au dessin').isVisible());await p.getByRole('button',{name:'Annuler et fermer'}).last().click();
+    // Deux doigts : agrandir, sans dessiner
+    await ouvrirR();const deux=await c.evaluate(c=>{const b=c.getBoundingClientRect(),ev=(t,id,x,y)=>c.dispatchEvent(new PointerEvent(t,{pointerId:id,clientX:b.left+x,clientY:b.top+y,bubbles:true}));c.setPointerCapture=()=>{};ev('pointerdown',11,200,150);ev('pointerdown',12,260,150);ev('pointermove',12,320,150);ev('pointerup',11,200,150);ev('pointerup',12,320,150);return [...document.querySelectorAll('dialog button')].find(b=>/Annuler le geste/.test(b.textContent)).disabled;});test('deux doigts : pas de trait',deux);await p.getByRole('button',{name:'Annuler et fermer'}).last().click();
+    // Lightbox : cadre seul, import dans une couche
+    await p.evaluate(()=>{const c=JSON.parse(JSON.stringify(etat.image));for(const n of [1,2,3])poserCase(n,{...c,cadrage:'contenir'});activerLightbox(3);valider(true);calculMaintenant();ouvrirCase(2);});
+    await p.getByLabel('Image de cette case').selectOption('cadre');await bt('✓ Valider').click();await fini();
+    const cs=await p.evaluate(()=>{const r=res.plaques[1].r,t=r.trous.filter(t=>t.type==='motif'),b=etendue(t.map(t=>t.nominal)),q=res.plaques[1].e.panneau;return {n:t.length,b:[b.x0-q.mg,b.y0-q.mb,q.l-q.md-b.x1,q.h-q.mh-b.y1].map(v=>Math.abs(v)<0.01).join(),d:res.feuilles.flatMap(f=>f.passes.flatMap(t=>fichierPosition(t.e,t.r,0,'coupe').defauts)).length,tombe:res.tombent.length,bloque:res.bloque};});
+    test('couche cadre seul',cs.n===1&&cs.b==='true,true,true,true'&&!cs.d&&!cs.tombe&&!cs.bloque,JSON.stringify(cs));if(CAP){await p.evaluate(()=>{mode='lightbox';majVue();});await p.screenshot({path:CAP+'/cadre_seul.png'});}
+    await bt('Importer une image').click();await p.getByLabel('Où va l’image',{exact:true}).selectOption('3');await prendre(()=>bt('✓ Valider').click(),svg('trois.svg','M0 0H400V400H0ZM100 100V300H300V100Z'));await bt('✓ Valider').click();await fini();test('import dans une couche',await p.evaluate(()=>etat.lightbox.actif&&imageDe(etat,3).nom==='trois.svg'&&imageDe(etat,2).nom==='Cadre seul'));
+    await bt('Importer une image').click();await p.getByLabel('Où va l’image',{exact:true}).selectOption('seul');await prendre(()=>bt('✓ Valider').click(),svg('seule.svg','M0 0H400V400H0ZM100 100V300H300V100Z'));await bt('✓ Valider').click();await fini();test('import : retour au panneau simple',await p.evaluate(()=>!etat.lightbox.actif&&etat.image.nom==='seule.svg'&&res.trous.some(t=>t.type==='motif')));
+    // Téléphone : la fenêtre de retouche tient à l'écran
+    await p.setViewportSize({width:360,height:740});await p.waitForTimeout(150);await bt('Retoucher l’image').click();await p.waitForTimeout(250);const tel=await p.evaluate(()=>{const d=document.querySelector('dialog'),c=d.querySelector('canvas').getBoundingClientRect();return [d.scrollWidth<=d.clientWidth+1,c.height>250,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('retouche : téléphone',tel.every(Boolean),tel);if(CAP)await p.screenshot({path:CAP+'/retouche_tel.png'});
   }
   // Lightbox ouverte : peignes et socles. On relit les fichiers et on vérifie que tout s'emboîte.
   if(PARTIE==='montages'){
