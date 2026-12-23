@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques'];
+const PARTIES=['structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -583,6 +583,44 @@ if(!PARTIE){
   await p.getByLabel('Format').selectOption('390 x 390');
   }
   // 5. Tailles d'écran et gestes
+  // Banque d'images : ajout, réglages gardés, tri, suppression, sauvegarde
+  if(PARTIE==='banque'){
+    const c=await nav.newContext({viewport:{width:393,height:786},hasTouch:true,acceptDownloads:true}),neuve=async()=>{const p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);await p.evaluate(()=>{etat.motif.type='image';valider(true);});await p.waitForTimeout(400);return p;};
+    let p=await neuve();const bt=n=>p.getByRole('button',{name:n}).last(),ok=async()=>{await bt('✓ Valider').click();await p.waitForTimeout(350);},att=t=>p.waitForTimeout(t||300),dit=()=>p.locator('#info').textContent();
+    const svg=(n,x)=>({name:n+'.svg',mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/>${x}</svg>`)}),carre=svg('Carré','<path d="M20 20h60v60h-60z"/>'),rond=svg('rond','<circle cx="50" cy="50" r="30"/>'),tri=svg('triangle','<path d="M10 90h80L50 10z"/>');
+    const png=Buffer.from(await p.evaluate(()=>{const c=document.createElement('canvas');c.width=c.height=300;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,300,300);x.fillStyle='#000';x.fillRect(60,60,180,180);return c.toDataURL().split(',')[1];}),'base64');
+    await bt('Ma banque d’images').click();test('banque vide',/vide/.test(await p.locator('dialog .dcorps').textContent())&&!await bt('Supprimer des images').isVisible());
+    await p.setInputFiles('#fichierBanque',[carre,rond,tri,{name:'petite.png',mimeType:'image/png',buffer:png},{name:'credits.csv',mimeType:'text/csv',buffer:Buffer.from('a,b')},{...rond,name:'copie.svg'}]);await p.getByLabel('Catégorie',{exact:true}).last().fill('formes');await ok();await p.waitForFunction(()=>/ajoutée/.test($('info').textContent));
+    test('banque : quatre images, doublon et texte refusés',await p.evaluate(()=>banque.length)===4&&/^4 .*1 déjà.*1 fichier/.test(await dit()),await dit());
+    test('banque : message devant la fenêtre',await p.evaluate(()=>{const b=$('info').getBoundingClientRect();return $('info').matches(':popover-open')&&b.left>=0&&b.right<=innerWidth&&b.bottom<=innerHeight&&b.height<120;}));if(CAP)await p.screenshot({path:CAP+'/banque.png'});
+    test('banque : photo trop petite signalée',await p.locator('.banque small').count()===1);test('banque : pas de débordement',await p.evaluate(()=>{const d=document.querySelector('dialog');return d.scrollWidth<=d.clientWidth;}));
+    // Utiliser, régler, puis retrouver les réglages après fermeture de l'appli
+    await bt('Utiliser Carré').click();await p.getByRole('heading',{name:'Régler l’image'}).waitFor();await bt('Coller au dessin').click();await p.getByLabel('Lissage des contours').fill('4');await ok();test('banque : image posée',await p.evaluate(()=>etat.image.nom==='Carré'&&etat.image.c.length===2));
+    await p.close();p=await neuve();const g=await p.evaluate(()=>{const f=banque.find(f=>f.nom==='Carré');return [banque.length,f.reglages.lissage,Math.round(f.reglages.cadre.x0/f.l*100),Math.round(f.reglages.cadre.x1/f.l*100)];});test('banque : gardée avec ses réglages',g.join()==='4,4,20,80',g);
+    await bt('Ma banque d’images').click();await bt('Utiliser Carré').click();await p.getByRole('heading',{name:'Régler l’image'}).waitFor();test('banque : réglages repris',await p.getByLabel('Lissage des contours').inputValue()==='4'&&!await p.getByRole('button',{name:'Garder dans ma banque'}).count());
+    // Fusion : la deuxième image vient de la banque ; ✕ ramène à la première
+    await bt('Ajouter une autre image').click();await p.getByRole('heading',{name:'Ma banque'}).waitFor();await bt('Annuler et fermer').click();await att();test('banque : ✕ ramène au réglage',await p.getByRole('heading',{name:'Régler l’image'}).count()===1);
+    await bt('Ajouter une autre image').click();await bt('Utiliser rond').click();await p.getByRole('heading',{name:'Régler la deuxième image'}).waitFor();await ok();test('banque : fusion',await p.getByRole('heading',{name:'Fusionner deux images'}).count()===1);await ok();await ok();test('banque : fusion posée',await p.evaluate(()=>etat.image.nom==='Carré + rond'));
+    await bt('Régler l’image').click();await bt('Garder dans ma banque').click();await p.waitForFunction(()=>banque.length===5);await ok();test('banque : fusion rangée',await p.evaluate(()=>banque.some(f=>f.nom==='Carré + rond')));
+    // Case, puis fichier du téléphone sans le ranger
+    await p.evaluate(()=>{etat.panneau.h=780;etat.barres.nh=1;etat.barres.passage='tableaux';valider(true);calculMaintenant();ouvrirCase(2);});await bt('Importer une image pour cette case').click();await bt('Utiliser triangle').click();await p.getByRole('heading',{name:'case 2'}).waitFor();await ok();test('banque : image dans une case',await p.evaluate(()=>etat.images.length===1&&etat.images[0].n===2&&etat.images[0].nom==='triangle'));
+    await bt('Importer une image ou un SVG').click();const [fc]=await Promise.all([p.waitForEvent('filechooser'),bt('Prendre un fichier sans le ranger').click()]);await fc.setFiles(svg('seul','<path d="M30 30h40v40h-40z"/>'));await p.getByRole('heading',{name:'Régler l’image'}).waitFor();await ok();test('banque : fichier non rangé',await p.evaluate(()=>banque.length===5&&etat.image.nom==='seul.svg'));
+    // Nom, catégorie, favori, recherche
+    await bt('Ma banque d’images').click();await bt('Modifier triangle').click();await p.getByLabel('Nom',{exact:true}).fill('Étoile');await p.getByLabel('Catégorie',{exact:true}).last().fill('ciel');await p.getByLabel('Favori').check();await ok();
+    const noms=()=>p.locator('.banque .voir span').allTextContents();test('banque : favori en premier',(await noms())[0]==='★ Étoile',await noms());
+    await p.getByLabel('Chercher dans la banque').fill('etoi');test('banque : recherche sans accent',(await noms()).length===1);await p.getByLabel('Chercher dans la banque').fill('');await p.getByLabel('Catégorie affichée').selectOption('formes');test('banque : catégorie',(await noms()).length===3,await noms());await p.getByLabel('Catégorie affichée').selectOption('');
+    // Sauvegarde, suppression, reprise
+    const [dl]=await Promise.all([p.waitForEvent('download'),bt('Sauvegarder ma banque').click()]),sauve=fs.readFileSync(await dl.path());
+    await bt('Supprimer des images').click();await bt('Cocher rond').click();await bt('Cocher petite').click();await bt('Supprimer 2 image(s)').click();await bt('Annuler et fermer').click();test('banque : suppression annulée',await p.evaluate(()=>banque.length)===5);
+    const avant=await p.evaluate(()=>JSON.stringify(etat));await bt('Supprimer 2 image(s)').click();await ok();await p.waitForFunction(()=>banque.length===3);test('banque : deux supprimées, projet intact',!(await noms()).some(n=>/^rond|petite/.test(n))&&await p.evaluate(()=>JSON.stringify(etat))===avant);
+    await bt('Modifier Étoile').click();await bt('Supprimer de la banque').click();await ok();await p.waitForFunction(()=>banque.length===2);test('banque : supprimée depuis sa fiche',await p.getByRole('heading',{name:'Modifier l’image'}).count()===0);
+    const n=await p.evaluate(async()=>[(await enBanque('readonly',a=>a.count())),(await enBanque('readonly',(a,b)=>b.count()))]);test('banque : fichiers vraiment effacés',n.join()==='2,2',n);
+    await p.setInputFiles('#fichierSauveBanque',{name:'b.json',mimeType:'application/json',buffer:sauve});await p.waitForFunction(()=>banque.length===5);await att();const e=await p.evaluate(()=>{const f=banque[0];return [f.nom,f.favori,f.categorie,banque.find(x=>x.nom==='Carré').reglages.lissage];});test('banque : sauvegarde rouverte',e.join()==='Étoile,true,ciel,4'&&/3 image.*2 déjà/.test(await dit()),[e,await dit()]);
+    await bt('Utiliser Étoile').click();await p.getByRole('heading',{name:'Régler l’image'}).waitFor();test('banque : image restaurée lisible',await p.getByText(/^2 contours/).count()===1);await bt('Annuler et fermer').click();
+    await bt('Ma banque d’images').click();await p.setInputFiles('#fichierSauveBanque',{name:'x.json',mimeType:'application/json',buffer:Buffer.from('{"app":"autre"}')});await p.getByRole('heading',{name:'Ouverture impossible'}).waitFor();await bt('Annuler et fermer').click();
+    await p.setInputFiles('#fichierSauveBanque',{name:'y.json',mimeType:'application/json',buffer:Buffer.from('{"app":"atelier-panneaux-banque","images":[null,{"fichier":"zz"},{"nom":5,"svg":true,"fichier":"data:;base64,PHN2Zy8+","reglages":{"cadre":{"x0":"a"}}}]}')});await att(700);test('banque : fichier abîmé sans dégât',await p.evaluate(()=>banque.length>=5&&banque.every(f=>f.id>0&&typeof f.nom==='string')));
+    test('banque : gros boutons',(await p.evaluate(()=>[...document.querySelectorAll('dialog button')].filter(b=>b.offsetParent&&b.getBoundingClientRect().height<43).map(b=>b.textContent))).length===0);await c.close();
+  }
   // Plaques séparées : chaque fichier est celui d'une vraie petite plaque, et l'ensemble est leur assemblage
   if(PARTIE==='plaques'){
     const p=await nav.newPage({viewport:{width:833,height:1250},acceptDownloads:true});p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);await p.waitForTimeout(300);

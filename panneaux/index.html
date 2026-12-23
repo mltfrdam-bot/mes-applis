@@ -99,9 +99,16 @@ dialog::backdrop{background:rgba(20,30,24,.45)}
 .dtete button{width:46px;padding:0;font-size:22px;color:var(--texte)}
 .dcorps{padding:12px 14px}.dcorps p{margin:0 0 10px}
 .dcorps input[type=text]{width:100%;height:46px;padding:0 10px;border:1px solid #7c847f}
+.dcorps input[type=search],.dcorps select.large{width:100%;height:46px;padding:0 10px;border:1px solid #7c847f;margin:0 0 8px;font:inherit;background:#fff}
+.banque{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin:0 0 10px}
+.banque>div{border:1px solid var(--trait);background:#fff;display:flex;flex-direction:column}
+.banque .voir{height:auto;border:0;padding:6px;border-radius:0;display:block;width:100%}.banque .voir img{display:block;width:100%;aspect-ratio:1;object-fit:contain;background:#fff}
+.banque .voir span{display:block;font-size:13px;line-height:1.25;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding-top:4px}.banque .voir small{display:block;color:var(--orange);font-size:12px}
+.banque .modif{border:0;border-top:1px solid var(--trait);border-radius:0;width:100%;font-size:14px}
+.tri{position:sticky;top:0;z-index:2;background:#fff}.banque .marque{outline:3px solid var(--rouge);outline-offset:-1px}.fiche{display:block;max-width:100%;max-height:34vh;margin:0 auto 10px;border:1px solid var(--trait);background:#fff}
 .dcorps table{border:1px solid var(--trait);margin-bottom:10px}
 .dpied{padding:0 14px 14px;text-align:right}
-#info{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#24302a;color:#fff;padding:10px 16px;border-radius:4px;max-width:92vw;z-index:5}
+#info{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#24302a;color:#fff;padding:10px 16px;border-radius:4px;max-width:92vw;z-index:5;right:auto;top:auto;margin:0;border:0;width:max-content;height:auto}
 @media (min-width:760px) and (orientation:landscape){
  #appli{grid-template:auto 1fr/minmax(340px,400px) 1fr;grid-template-areas:"haut haut" "regl vue"}
  #vue{border-bottom:0;border-left:2px solid var(--trait)}
@@ -7842,7 +7849,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '5.1';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '5.2';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9305,6 +9312,7 @@ function construire(){
     genre('hexagones',...N('hexagones.taille','hexagones.matiere','hexagones.arrondi')),
     genre('vagues',...N('vagues.largeur','vagues.longueur','vagues.matiere','vagues.bouts','vagues.hauteur','vagues.onde'),ligneCoche('vagues.decale')),
     siVisible(el('div',{},nomImage,outil('Importer une image ou un SVG',choisir,'JPG, PNG ou SVG. Le mieux : un dessin noir sur fond blanc, net, avec des formes pleines.',true),outil('Régler l’image',()=>reglerImage(),'Recadrage, seuil noir et blanc, nettoyage, lissage et inversion.'),
+      outil('Ma banque d’images',()=>ouvrirBanque(0),'Tes images rangées dans l’appli, avec leurs réglages. Tu peux en ajouter, les classer et supprimer celles qui ne servent pas.'),
       outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),
       siVisible(outil('Adapter le panneau à l’image',()=>{
         const i=etat.image,p=etat.panneau;if(!i.c.length)return informer('Importe d’abord une image.');
@@ -9493,6 +9501,9 @@ function construire(){
   const impImage=el('input',{type:'file',id:'fichierImage',hidden:true});
   impImage.addEventListener('change',()=>{const f=impImage.files[0];impImage.value='';const n=cibleImage;cibleImage=0;if(f)importerImage(f,n);});
   impImage.addEventListener('cancel',()=>{const b=baseFusion;baseFusion=null;if(b&&b.retour)reglerImage(cibleImage);});
+  const impBanque=el('input',{type:'file',id:'fichierBanque',multiple:true,hidden:true}),impSauve=el('input',{type:'file',id:'fichierSauveBanque',hidden:true});
+  impBanque.addEventListener('change',()=>{const l=[...impBanque.files];impBanque.value='';if(l.length)demanderCategorie(l);});
+  impSauve.addEventListener('change',()=>{const f=impSauve.files[0];impSauve.value='';if(f)ouvrirSauveBanque(f);});
   const lignesMesures=el('tbody');
   majs.push(()=>{
     const m=res.mesures,d=etat.decoupe,q=[
@@ -9511,7 +9522,7 @@ function construire(){
     outil('Ajouter ou enlever un pont au doigt',()=>changerModePonts(!modePonts),'Touche un vide pour ajouter un pont, touche un pont pour l’enlever. Le bouton « Ponts » de l’aperçu fait la même chose.'),
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
-  $('regl').append(panneau,motif,separees,structure,barres,ponts,reprises,machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage);
+  $('regl').append(panneau,motif,separees,structure,barres,ponts,reprises,machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
 }
 function duree(s){
   if(s<60)return Math.max(1,Math.round(s))+' s';
@@ -9559,17 +9570,22 @@ async function partagerPieces(){
 
 /* ---------- 9. Fenêtres et messages ---------- */
 let minuterie;
-function informer(t){const i=$('info');i.textContent=t;i.hidden=false;clearTimeout(minuterie);minuterie=setTimeout(()=>{i.hidden=true;},3500);}
+function informer(t){
+  // En « popover », le message passe devant les fenêtres ouvertes
+  const i=$('info'),pop=v=>{try{i.popover='manual';if(i.matches(':popover-open'))i.hidePopover();if(v)i.showPopover();}catch(_){}};
+  i.textContent=t;i.hidden=false;pop(true);clearTimeout(minuterie);minuterie=setTimeout(()=>{pop(false);i.hidden=true;},3500);
+}
 /* Croix = annuler, « ✓ Valider » = accepter. Si « ok » renvoie false, la fenêtre reste ouverte. */
-function fenetre(titre,contenu,ok,classe=''){
-  const d=el('dialog',{ariaLabel:titre,className:classe}),fermer=()=>{d.close();d.remove();};
+function fenetre(titre,contenu,ok,classe='',annule=null){
+  const d=el('dialog',{ariaLabel:titre,className:classe}),fermer=()=>{d.close();d.remove();},quitter=()=>{fermer();if(annule)annule();};
   const val=bouton('✓ Valider',()=>{if(ok()!==false)fermer();},true);
-  d.append(el('div',{className:'dtete'},el('h2',{},titre),el('button',{type:'button',ariaLabel:'Annuler et fermer',onclick:fermer},'✕')),
+  d.append(el('div',{className:'dtete'},el('h2',{},titre),el('button',{type:'button',ariaLabel:'Annuler et fermer',onclick:quitter},'✕')),
     el('div',{className:'dcorps'},...contenu),el('div',{className:'dpied'},val));
-  d.addEventListener('cancel',ev=>{ev.preventDefault();fermer();});
+  d.addEventListener('cancel',ev=>{ev.preventDefault();quitter();});
   d.addEventListener('keydown',ev=>{if(ev.key==='Enter'&&ev.target.type==='text'){ev.preventDefault();val.click();}});
   document.body.append(d);d.showModal();
   const s=d.querySelector('input[type=text]');d.scrollTop=0;if(s){s.focus();s.select();}
+  return {d,fermer};
 }
 const recap=l=>el('table',{},el('tbody',{},...l.map(([a,b])=>el('tr',{},el('th',{},a),el('td',{},b)))));
 
@@ -9689,7 +9705,9 @@ function nouveau(){
    puis on suit la ligne où le gris passe le seuil : cela donne des contours lisses. */
 const sourcesCases=new Map();let cibleImage=0;   // même chose par case ; case qui attend un fichier (0 = image principale)
 let baseFusion=null;   // premier dessin d'une fusion, pendant qu'on choisit le second
-function choisirImage(n,base=null){cibleImage=n;baseFusion=base;$('fichierImage').click();}
+function choisirFichier(n,base){cibleImage=n;baseFusion=base;$('fichierImage').click();}
+/* Avec une banque remplie, on choisit d'abord dedans ; sinon, directement dans les fichiers du téléphone */
+function choisirImage(n,base=null){if(banque.length)ouvrirBanque(n,base);else choisirFichier(n,base);}
 let source=null;                  // {nom, dessin, l, h, svg, reglages} : gardé seulement pendant la séance
 function flouter(g,w,h,r){
   if(r<1)return g;
@@ -9794,11 +9812,14 @@ async function lireImage(f){
     // Copie réduite : une photo de téléphone prendrait trop de mémoire
     const k=Math.min(1,3000/Math.max(i.naturalWidth,i.naturalHeight)),c=el('canvas',{width:Math.max(1,Math.round(i.naturalWidth*k)),height:Math.max(1,Math.round(i.naturalHeight*k))}),x=c.getContext('2d');
     x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);x.getImageData(0,0,1,1);   // refus clair si l'image n'est pas lisible
-    return {nom:f.name,dessin:c,l:c.width,h:c.height,svg,reglages:{cadre:{x0:0,y0:0,x1:c.width,y1:c.height},seuil:null,inverse:false,lissage:1,points:6}};
+    return {nom:f.name,fichier:f,dessin:c,l:c.width,h:c.height,svg,reglages:{cadre:{x0:0,y0:0,x1:c.width,y1:c.height},seuil:null,inverse:false,lissage:1,points:6}};
   }finally{URL.revokeObjectURL(u);}
 }
 async function importerImage(f,n=0){
   const base=baseFusion;baseFusion=null;let s;try{s=await lireImage(f);}catch(_){return refuser('Import impossible','Ce fichier n’est pas une image lisible. Utilise un JPG, un PNG ou un SVG.');}
+  utiliserSource(s,n,base);
+}
+function utiliserSource(s,n,base){
   if(base&&base.planche)return decouperPlanche(s);
   if(base)return reglerImage(n,{source:s,suite:v=>composer(n,[base,{nom:s.nom,...v}].map(pieceFusion))});
   garderSource(n,s);reglerImage(n);
@@ -9955,11 +9976,12 @@ function reglerImage(n=0,pour=null){
   fenetre(pour?'Régler la deuxième image':n?`Régler l’image de la case ${n}`:'Régler l’image',[el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
     el('div',{className:'avap'},el('figure',{},el('figcaption',{},'Avant'),av),el('figure',{},el('figcaption',{},'Après'),ap)),
     el('div',{className:'boutons'},bouton('Coller au dessin',ajuster,true),remettre,...(pour?[]:[bouton('Découper en plusieurs images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();decouperPlanche(source);}),bouton('Ajouter une autre image',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();choisirImage(n,{nom:source.nom,l:v.l,h:v.h,c:v.c,retour:true});}),
-      ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();})),
+      ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();}),...(source.banque?[]:[bouton('Garder dans ma banque',ev=>{const b=ev.target;b.disabled=true;garderDansBanque(source,g).then(ok=>{b.disabled=false;b.hidden=ok;});})])),
     el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},inv,'Inverser : le blanc devient du bois'))))),lSeuil,lNet,lLisse,el('p',{className:'aide'},'« Coller au dessin » serre le cadre sur les bords du dessin. Si l’image a déjà un cadre ou un fond, trace d’abord un rectangle à l’intérieur, ou efface-les.'),etatI],()=>{
     calcul();
     if(!v.c.length){informer('Rien à découper avec ces réglages.');return false;}
     if(v.points>60000){informer('Dessin trop détaillé : augmente le lissage ou le nettoyage.');return false;}
+    if(source.banque)garderReglages(source.banque,g);
     if(pour)return void pour.suite(v);
     source.reglages=g;const d={nom:source.nom.slice(0,80),l:v.l,h:v.h,c:v.c,ronds:[]};
     if(n)poserCase(n,{cadrage:imageDe(etat,n)?.cadrage||etat.image.cadrage,...d});else{Object.assign(etat.image,d);etat.ponts.plus=[];etat.ponts.moins=[];}
@@ -9967,6 +9989,144 @@ function reglerImage(n=0,pour=null){
   },'large');
   requestAnimationFrame(peindreAv);
 }
+
+/* ---------- 10 bis a. Banque d'images ----------
+   Gardée dans la mémoire du navigateur (IndexedDB), à part du projet : « fiches » (nom, vignette, réglages) et « fichiers » (l'image).
+   Un projet garde ses propres contours : supprimer une image de la banque ne change aucun projet. */
+let banque=[],rafraichirBanque=null;const VIDE={categorie:'',mot:''};let filtre={...VIDE};
+const NET_MINI=800;   // en points : en dessous, une photo donne des contours peu précis
+const baseBanque=()=>new Promise((ok,non)=>{
+  const q=indexedDB.open('atelier-panneaux',1);q.onupgradeneeded=()=>{q.result.createObjectStore('fiches',{keyPath:'id',autoIncrement:true});q.result.createObjectStore('fichiers');};
+  q.onsuccess=()=>ok(q.result);q.onerror=()=>non(q.error);
+});
+/* f reçoit les deux rangements ; la promesse aboutit quand tout est vraiment écrit */
+async function enBanque(modeB,f){
+  const b=await baseBanque();
+  try{return await new Promise((ok,non)=>{const t=b.transaction(['fiches','fichiers'],modeB);let v;t.oncomplete=()=>ok(v&&'result' in v?v.result:v);t.onerror=t.onabort=()=>non(t.error);v=f(t.objectStore('fiches'),t.objectStore('fichiers'));});}finally{b.close();}
+}
+const trierBanque=()=>banque.sort((a,b)=>b.favori-a.favori||a.nom.localeCompare(b.nom,'fr',{numeric:true}));
+async function chargerBanque(){try{banque=await enBanque('readonly',a=>a.getAll());trierBanque();}catch(_){banque=[];}}
+const refusBanque=()=>refuser('Banque indisponible','Le navigateur refuse de garder les images : plus de place, ou navigation privée. Rien n’a été ajouté.');
+async function majFiche(id,v){const f=banque.find(x=>x.id===id);if(!f)return;Object.assign(f,v);await enBanque('readwrite',a=>{a.put(f);});trierBanque();if(rafraichirBanque)rafraichirBanque();}
+const garderReglages=(id,g)=>majFiche(id,{reglages:JSON.parse(JSON.stringify(g))}).catch(()=>{});
+/* Empreinte du fichier, pour ne pas ranger deux fois la même image */
+async function empreinte(b){const t=new Uint8Array(await b.arrayBuffer());let h=2166136261,k=5381;for(const x of t){h=Math.imul(h^x,16777619);k=Math.imul(k,33)^x;}return [t.length,h>>>0,k>>>0].join('-');}
+const enBlob=(c,type,q)=>new Promise(ok=>c.toBlob(ok,type,q));
+async function rangerImage(s,categorie,reglages=null){
+  let blob=s.fichier,petite=!s.svg&&Math.max(s.l,s.h)<NET_MINI;
+  const emp=s.empreinte||(blob?await empreinte(blob):'');if(emp&&banque.some(x=>x.empreinte===emp))return 'double';
+  if(!blob)blob=await enBlob(s.dessin,'image/png');else if(!s.svg&&blob.size>1.5e6)blob=await enBlob(s.dessin,'image/jpeg',0.92);   // photo lourde : même taille que celle utilisée par l'appli
+  const k=Math.min(1,260/Math.max(s.l,s.h)),v=el('canvas',{width:Math.max(1,Math.round(s.l*k)),height:Math.max(1,Math.round(s.h*k))}),x=v.getContext('2d');x.imageSmoothingQuality='high';x.fillStyle='#fff';x.fillRect(0,0,v.width,v.height);x.drawImage(s.dessin,0,0,v.width,v.height);
+  const f={nom:s.nom.replace(/\.\w+$/,'').slice(0,80)||'image',categorie:categorie.trim().slice(0,40),favori:s.favori===true,date:Date.now(),svg:!!s.svg,petite,l:s.l,h:s.h,empreinte:emp||await empreinte(blob),vignette:v.toDataURL('image/jpeg',0.85),reglages};
+  if(!emp&&banque.some(x=>x.empreinte===f.empreinte))return 'double';
+  f.id=await new Promise((ok,non)=>{let id;enBanque('readwrite',(a,b)=>{const q=a.add(f);q.onsuccess=()=>{id=q.result;b.put(blob,id);};}).then(()=>ok(id),non);});
+  s.banque=f.id;banque.push(f);trierBanque();return 'ok';
+}
+/* Image ouverte dans « Régler l'image ». Une image tirée d'une planche est d'abord recadrée. */
+async function garderDansBanque(source,g){
+  try{
+    let s=source,q=JSON.parse(JSON.stringify(g));
+    if(!s.fichier){const c=g.cadre,x=Math.floor(c.x0),y=Math.floor(c.y0),d=el('canvas',{width:Math.max(1,Math.ceil(c.x1)-x),height:Math.max(1,Math.ceil(c.y1)-y)}),z=d.getContext('2d');z.drawImage(source.dessin,-x,-y);
+      s={nom:source.nom,dessin:d,l:d.width,h:d.height,svg:false};q.cadre={x0:c.x0-x,y0:c.y0-y,x1:c.x1-x,y1:c.y1-y};q.effaces=(q.effaces||[]).map(p=>[p[0]-x,p[1]-y]);}
+    const e=await rangerImage(s,'',q);informer(e==='double'?'Cette image est déjà dans ta banque.':'Image rangée dans ta banque.');return true;
+  }catch(_){refusBanque();return false;}
+}
+async function lireBanque(id){
+  const f=banque.find(x=>x.id===id),b=await enBanque('readonly',(_,a)=>a.get(id));
+  const s=await lireImage(new File([b],f.nom+(f.svg?'.svg':''),{type:f.svg?'image/svg+xml':b.type}));s.nom=f.nom;s.banque=id;
+  if(f.reglages)s.reglages={...s.reglages,...JSON.parse(JSON.stringify(f.reglages))};return s;
+}
+const categories=()=>[...new Set(banque.map(f=>f.categorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
+let numeroListe=0;
+function champCategorie(v=''){
+  const id='categories'+(++numeroListe),i=el('input',{type:'search',value:v,maxLength:40,ariaLabel:'Catégorie',placeholder:'animaux, visages, géométrique…'});i.setAttribute('list',id);
+  return {i,n:el('label',{},'Catégorie',i,el('datalist',{id},...categories().map(c=>el('option',{value:c}))))};
+}
+function demanderCategorie(l){
+  const c=champCategorie(filtre.categorie==='★'?'':filtre.categorie);
+  fenetre(l.length>1?`Ajouter ${l.length} fichiers`:'Ajouter une image',[c.n,el('p',{className:'aide'},'Pour les retrouver plus vite. Tu peux laisser vide et classer plus tard.')],()=>{ajouterFichiers(l,c.i.value);});
+}
+async function ajouterFichiers(l,categorie){
+  const n={ok:0,double:0,non:0};
+  for(const [i,f] of l.entries()){
+    if(l.length>1)informer(`Ajout ${i+1} sur ${l.length}…`);
+    let s=null;try{s=await lireImage(f);}catch(_){n.non++;continue;}
+    try{n[await rangerImage(s,categorie)]++;}catch(_){if(rafraichirBanque)rafraichirBanque();return refusBanque();}
+  }
+  if(n.ok&&navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+  filtre={...VIDE};if(rafraichirBanque)rafraichirBanque();
+  informer(`${n.ok} image(s) ajoutée(s).`+(n.double?` ${n.double} déjà dans la banque.`:'')+(n.non?` ${n.non} fichier(s) sans image ignoré(s).`:''));
+}
+async function supprimerBanque(ids){
+  try{await enBanque('readwrite',(a,b)=>{for(const i of ids){a.delete(i);b.delete(i);}});}catch(_){return refuser('Suppression impossible','Le navigateur a refusé. Rien n’a été supprimé.');}
+  banque=banque.filter(f=>!ids.includes(f.id));for(const s of [source,...sourcesCases.values()])if(s&&ids.includes(s.banque))s.banque=0;
+  if(rafraichirBanque)rafraichirBanque();informer(`${ids.length} image(s) supprimée(s) de la banque.`);
+}
+function confirmerSuppression(ids,apres){
+  const noms=banque.filter(f=>ids.includes(f.id)).map(f=>f.nom);
+  fenetre(ids.length>1?`Supprimer ${ids.length} images`:'Supprimer cette image',[el('p',{},noms.slice(0,8).join(', ')+(noms.length>8?`… et ${noms.length-8} autre(s)`:'')),el('p',{className:'alerte orange'},'Elles quittent la banque de l’appli pour de bon.'),
+    el('p',{className:'aide'},'Tes projets ne changent pas, et les fichiers de ton téléphone restent dans leurs dossiers.')],()=>{supprimerBanque(ids).then(()=>apres&&apres());});
+}
+function ficheBanque(id){
+  const f=banque.find(x=>x.id===id),nom=el('input',{type:'search',value:f.nom,maxLength:80,ariaLabel:'Nom'}),c=champCategorie(f.categorie),fav=el('input',{type:'checkbox',checked:f.favori});
+  const w=fenetre('Modifier l’image',[el('img',{src:f.vignette,className:'fiche',alt:f.nom}),el('label',{},'Nom',nom),c.n,el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},fav,'Favori : montrée en premier'))))),
+    el('p',{className:'aide'},`${f.svg?'Dessin vectoriel, net à toutes les tailles.':`Photo de ${fr(f.l)} x ${fr(f.h)} points.`}${f.petite?' Trop petite pour une découpe précise.':''} ${f.reglages?'Tes réglages sont gardés avec elle.':'Pas encore réglée.'}`),
+    el('div',{className:'boutons'},...(f.reglages?[bouton('Oublier ses réglages',ev=>{ev.target.hidden=true;majFiche(id,{reglages:null}).then(()=>informer('Réglages oubliés.'),refusBanque);})]:[]),bouton('Supprimer de la banque',()=>confirmerSuppression([id],()=>w.fermer())))],()=>{
+    if(!nom.value.trim()){informer('Donne un nom.');return false;}majFiche(id,{nom:nom.value.trim(),categorie:c.i.value.trim(),favori:fav.checked}).catch(refusBanque);});
+}
+function ouvrirBanque(n=0,base=null){
+  let marques=null;   // images cochées pour la suppression
+  const annule=()=>{rafraichirBanque=null;if(base&&base.retour)reglerImage(n);};
+  const grille=el('div',{className:'banque'}),info=el('p',{}),mot=el('input',{type:'search',ariaLabel:'Chercher dans la banque',placeholder:'Chercher un nom',value:filtre.mot}),cat=el('select',{className:'large',ariaLabel:'Catégorie affichée'});
+  mot.addEventListener('input',()=>{filtre.mot=mot.value;peindre();});cat.addEventListener('change',()=>{filtre.categorie=cat.value;peindre();});
+  const plat=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const prendre=async f=>{let s;try{s=await lireBanque(f.id);}catch(_){return refuser('Image illisible','Cette image n’est plus lisible. Supprime-la, puis ajoute-la de nouveau.');}rafraichirBanque=null;w.fermer();utiliserSource(s,n,base);};
+  const bSup=bouton('',()=>{if(!marques)marques=new Set();else if(!marques.size)marques=null;else return confirmerSuppression([...marques],()=>{marques=null;peindre();});peindre();}),bStop=bouton('Ne rien supprimer',()=>{marques=null;peindre();}),bSauve=bouton('Sauvegarder ma banque',sauverBanque);
+  const peindre=()=>{
+    const C=categories();if(filtre.categorie&&filtre.categorie!=='★'&&!C.includes(filtre.categorie))filtre.categorie='';mot.value=filtre.mot;
+    cat.replaceChildren(...[['','Toutes les catégories'],['★','★ Favoris'],...C.map(c=>[c,c])].map(([v,t])=>el('option',{value:v},t)));cat.value=filtre.categorie;
+    if(marques)for(const i of marques)if(!banque.some(f=>f.id===i))marques.delete(i);
+    const L=banque.filter(f=>(!filtre.categorie||(filtre.categorie==='★'?f.favori:f.categorie===filtre.categorie))&&(!filtre.mot||plat(f.nom+' '+f.categorie).includes(plat(filtre.mot.trim()))));
+    info.textContent=marques?`Touche les images à supprimer. Choisies : ${marques.size}.`:!banque.length?'Ta banque est vide. Appuie sur « Ajouter des images » : tu peux en choisir plusieurs d’un coup.':`${L.length} image(s)${L.length<banque.length?` sur ${banque.length}`:''}. Touche une image pour l’utiliser${base&&!base.planche?' dans la fusion':n?` dans la case ${n}`:''}.`;
+    bSup.textContent=!marques?'Supprimer des images':marques.size?`Supprimer ${marques.size} image(s)`:'Annuler';bSup.setAttribute('aria-pressed',!!marques);bStop.hidden=!marques||!marques.size;bSup.hidden=bSauve.hidden=mot.hidden=cat.hidden=!banque.length;
+    grille.replaceChildren(...L.map(f=>{
+      const v=el('button',{type:'button',className:'voir',ariaLabel:(marques?'Cocher ':'Utiliser ')+f.nom,onclick:()=>{if(!marques)return prendre(f);marques.has(f.id)?marques.delete(f.id):marques.add(f.id);peindre();}},el('img',{src:f.vignette,alt:''}),el('span',{},(f.favori?'★ ':'')+f.nom),...(f.petite?[el('small',{},'Trop petite')]:[]));
+      return el('div',{className:marques&&marques.has(f.id)?'marque':''},v,...(marques?[]:[el('button',{type:'button',className:'modif',ariaLabel:'Modifier '+f.nom,onclick:()=>ficheBanque(f.id)},'Modifier')]));}));
+  };
+  const w=fenetre('Ma banque d’images',[
+    el('div',{className:'boutons'},bouton('Ajouter des images',()=>$('fichierBanque').click(),true),bouton('Prendre un fichier sans le ranger',()=>{rafraichirBanque=null;w.fermer();choisirFichier(n,base);})),
+    mot,cat,el('div',{className:'boutons tri'},bSup,bStop),info,grille,el('div',{className:'boutons'},bSauve,bouton('Ouvrir une banque',()=>$('fichierSauveBanque').click())),
+    el('p',{className:'aide'},'Les images restent sur cet appareil. Si tu effaces les données de Chrome, elles disparaissent : pense à « Sauvegarder ma banque ». « Ouvrir une banque » ajoute les images d’une sauvegarde, sur ta tablette par exemple.')],annule,'large',annule);
+  rafraichirBanque=peindre;peindre();
+}
+const enTexte=b=>new Promise((ok,non)=>{const l=new FileReader();l.onload=()=>ok(l.result);l.onerror=()=>non(l.error);l.readAsDataURL(b);});
+async function sauverBanque(){
+  try{
+    informer('Préparation du fichier…');const m=['{"app":"atelier-panneaux-banque","version":1,"images":['];
+    for(const [i,f] of banque.entries()){const b=await enBanque('readonly',(_,a)=>a.get(f.id)),{id,...q}=f;m.push((i?',':'')+JSON.stringify({...q,fichier:await enTexte(b)}));}
+    m.push(']}');telecharger('Ma_banque_images.json',new Blob(m),'application/json');
+  }catch(_){refuser('Sauvegarde impossible','La banque n’a pas pu être lue en entier.');}
+}
+async function ouvrirSauveBanque(f){
+  let b;try{b=JSON.parse(await f.text());}catch(_){b=null;}
+  if(!b||b.app!=='atelier-panneaux-banque'||!Array.isArray(b.images))return refuser('Ouverture impossible','Ce fichier n’est pas une sauvegarde de la banque d’images.');
+  const n={ok:0,double:0,non:0},fini=v=>typeof v==='number'&&isFinite(v);
+  for(const q of b.images.slice(0,5000)){
+    let s;
+    try{
+      const [,type,t]=/^data:([\w/+.-]*);base64,(.*)$/s.exec(q.fichier),svg=q.svg===true;
+      s=await lireImage(new File([Uint8Array.from(atob(t),c=>c.charCodeAt(0))],svg?'image.svg':'image',{type:svg?'image/svg+xml':type}));s.nom=String(q.nom||'image');
+      if(typeof q.empreinte==='string')s.empreinte=q.empreinte.slice(0,60);
+    }catch(_){n.non++;continue;}
+    // Réglages relus un par un : un fichier abîmé ne doit rien casser
+    let g=null;const r=q.reglages,c=r&&r.cadre;
+    if(c&&['x0','y0','x1','y1'].every(k=>fini(c[k]))&&c.x1-c.x0>1&&c.y1-c.y0>1&&c.x0>=-1&&c.y0>=-1&&c.x1<=s.l+1&&c.y1<=s.h+1)
+      g={cadre:{x0:c.x0,y0:c.y0,x1:c.x1,y1:c.y1},seuil:fini(r.seuil)?borner(r.seuil,5,250):null,inverse:r.inverse===true,lissage:fini(r.lissage)?borner(r.lissage,0,10):1,points:fini(r.points)?borner(r.points,0,40):6,effaces:Array.isArray(r.effaces)?r.effaces.filter(p=>Array.isArray(p)&&p.length===2&&p.every(fini)).slice(0,500):[]};
+    try{s.favori=q.favori===true;n[await rangerImage(s,String(q.categorie||''),g)]++;}catch(_){if(rafraichirBanque)rafraichirBanque();return refusBanque();}
+  }
+  if(rafraichirBanque)rafraichirBanque();informer(`${n.ok} image(s) ajoutée(s).`+(n.double?` ${n.double} déjà là.`:'')+(n.non?` ${n.non} illisible(s).`:''));
+}
+chargerBanque();
 
 /* ---------- 10 bis b. Planche de plusieurs images ----------
    Le fond est la couleur du tour de la planche. Les images sont séparées par des bandes de fond. */
@@ -10063,7 +10223,7 @@ function decouperPlanche(src){
     if(F&&F.length){informer('Termine la fusion : « Placer les images », ou annule-la.');return false;}
     const pris=cases();if(!pris.length||(pris.length<2&&!pris[0].g)){informer('Garde au moins 2 images.');return false;}
     if(pris.length===1){garderSource(0,pris[0].g.src);etat.motif.type='image';reglerImage(0);return;}   // tout en un seul dessin : image principale
-    const S=pris.map(k=>k.g?k.g.src:{...src,reglages:reglages(k.b)}),V=S.map(z=>vectoriser(z,z.reglages));
+    const S=pris.map(k=>k.g?k.g.src:{...src,fichier:null,banque:0,reglages:reglages(k.b)}),V=S.map(z=>vectoriser(z,z.reglages));
     if(V.some(v=>v.points>60000)){informer('Dessin trop détaillé.');return false;}
     const vides=V.map((v,i)=>v.c.length?0:i+1).filter(Boolean);if(vides.length){informer(`Case ${vides.join(', ')} : rien à découper. Enlève-la ou change « Le bois est en blanc ».`);return false;}
     const B=etat.barres,N=pris.length;etat.motif.type='image';
