@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans'];
+const PARTIES=['structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -407,6 +407,9 @@ if(!PARTIE){
     await ouvrir(six('#fff','#111','#fff'));await fus([[115,115],[320,115]]);await bt('✓ Valider').click();await p.waitForTimeout(300);await bt('Séparer les fusions').click();test('planche : fusion séparée',/6 case/.test(await texte()));
     await bt('Tout enlever').click();await fus([[115,115],[320,115]]);await bt('✓ Valider').click();await p.waitForTimeout(300);await bt('✓ Valider').click();await p.waitForTimeout(400);
     test('planche : une seule fusion devient l’image principale',await p.getByRole('heading',{name:'Régler l’image',exact:true}).count()===1);await bt('✓ Valider').click();await p.waitForTimeout(500);test('planche : image principale posée',await p.evaluate(()=>/ \+ /.test(etat.image.nom)&&etat.image.c.length>0));}
+   await p.evaluate(()=>{etat.barres.nh=etat.barres.nv=0;etat.images=[];valider(true);});await ouvrir(six('#fff','#111','#fff'));await toucher(115,115);await toucher(320,115);await p.getByLabel('Une plaque séparée par image').check();await bt('✓ Valider').click();await p.waitForTimeout(700);
+   const pls=await p.evaluate(()=>[etat.plaques.nx,etat.plaques.ny,etat.images.length,res.positions.length,res.plaques.length,etat.panneau.h]);test('planche : plaques séparées',pls.join()==='1,4,4,4,4,1600',pls);
+   await ouvrir(six('#fff','#111','#fff'));await p.getByLabel('Une plaque séparée par image').uncheck();await bt('✓ Valider').click();await p.waitForTimeout(700);test('planche : retour à une grande planche',await p.evaluate(()=>!etat.plaques.actif&&etat.images.length===6&&res.tableaux.length===6&&!res.plaques));
    // Images collées sans séparation : colonnes et lignes à la main
    await ouvrir(pl('colle','<rect width="640" height="440" fill="#fff"/><path d="M0 0L640 440M640 0L0 440M0 5H640M0 435H640" stroke="#000" stroke-width="12"/>'));await p.getByLabel('Colonnes',{exact:true}).last().selectOption('4');await p.getByLabel('Lignes',{exact:true}).last().selectOption('1');await bt('✓ Valider').click();await p.waitForTimeout(600);
    const e=await vu();test('planche : grille à la main',e.n.length===4&&e.r.every(v=>v<0.6),JSON.stringify(e));
@@ -578,6 +581,56 @@ if(!PARTIE){
   await p.getByLabel('Format').selectOption('390 x 390');
   }
   // 5. Tailles d'écran et gestes
+  // Plaques séparées : chaque fichier est celui d'une vraie petite plaque, et l'ensemble est leur assemblage
+  if(PARTIE==='plaques'){
+    const p=await nav.newPage({viewport:{width:833,height:1250},acceptDownloads:true});p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);await p.waitForTimeout(300);
+    const cas=[];for(const [l,h] of [[400,400],[300,390],[400,650],[250,900]])for(const cadre of [false,true])for(const sens of ['pousser','tirer'])for(const origine of ['coin','centre'])cas.push({l,h,cadre,sens,origine,type:['image','hexagones','lames','vagues'][cas.length%4],nx:1+cas.length%3,ny:2});
+    for(const c of cas){
+      const r=await p.evaluate(c=>{
+        const e=etatDepart(),D=(n,x)=>({n,cadrage:'contenir',nom:'i'+n,l:100,h:100,ronds:[],plus:n===2?[[-40,0,-20,0]]:[],moins:[],c:[[5,5,95,5,95,95,5,95],[30,30,70+x,30,70+x,70,30,70]]});
+        Object.assign(e.plaques,{actif:true,l:c.l,h:c.h,nx:c.nx,ny:c.ny});e.motif.type=c.type;e.reprises.sens=c.sens;e.machine.origine=c.origine;Object.assign(e.image,{l:100,h:100,nom:'base',c:[[20,20,80,20,50,80]]});e.images=[D(1,0),D(2,10)];
+        if(c.cadre){e.structure.actif=true;Object.assign(e.panneau,{mh:35,mb:35,mg:35,md:35,retrait:8});}accorder(e);
+        const sortie=f=>{const R=calculer(e,f),N=c.nx*c.ny,tr={};for(const t of R.trous){const pl=R.positions[Math.max(0,t.pos)].plaque;tr[pl]=(tr[pl]||0)+1;}
+          // Une plaque seule, faite à la main dans un projet ordinaire, doit donner les mêmes trous
+          const seule=JSON.parse(JSON.stringify(e));Object.assign(seule.plaques,{actif:false});Object.assign(seule.panneau,{l:c.l,h:c.h});Object.assign(seule.barres,{nv:0,nh:0});if(c.type==='image'){const m=e.images[0];Object.assign(seule.image,{l:m.l,h:m.h,c:m.c});}seule.images=[];const s=!c.cadre?calculer(seule):null;
+          const ec=[];R.positions.forEach((q,i)=>{const P=R.plaques[q.plaque-1],z=P.r.positions[q.pos];q.ordre.forEach((t,k)=>t.pts.forEach((v,j)=>ec.push(Math.hypot(v[0]-P.X-z.ordre[k].pts[j][0],v[1]-P.Y-z.ordre[k].pts[j][1]))));});
+          const dans=R.positions.every(q=>{const P=R.plaques[q.plaque-1];return q.ordre.every(t=>t.pts.every(v=>v[0]>P.X&&v[0]<P.X+c.l&&v[1]>P.Y&&v[1]<P.Y+c.h));});
+          const o=R.plaques.map(t=>[t.n,t.X,t.Y]),tubes=R.tubes.map(t=>t.r),vis=R.trous.filter(t=>t.type==='percage');
+          return {n:R.positions.length,pl:new Set(R.positions.map(q=>q.plaque)).size,N,ec:Math.max(...ec),dans,o,nc:R.positions.map((q,i)=>{const f=fichierPosition(e,R,i,'coupe'),v=fichierPosition(e,R,i,'vide'),k=i&&R.positions[i-1].croix.length?fichierPosition(e,R,i,'controle'):null;return {nom:f.nom,t:f.texte,d:[...f.defauts,...v.defauts,...(k?k.defauts:[])],g:q.gauche,r:q.regle};}),
+            tb:R.tombent.length,hz:R.horsZone,al:R.alertes.map(a=>a.texte),bl:R.bloque,meme:s&&s.trous.filter(t=>t.type==='motif').map(t=>t.aire.toFixed(3)).join()===R.plaques[0].r.trous.filter(t=>t.type==='motif').map(t=>t.aire.toFixed(3)).join(),
+            surTube:vis.every(v=>tubes.some(b=>v.cx-v.r>=b[0]&&v.cx+v.r<=b[2]&&v.cy-v.r>=b[1]&&v.cy+v.r<=b[3])),vis:vis.length,visibles:R.visibles.length,aires:R.plaques.map(t=>t.r.trous.filter(x=>x.type==='motif').reduce((a,x)=>a+x.aire,0).toFixed(1)),dess:[1,2].map(n=>{const P=R.plaques[n-1];return P?R.versDessin.n([P.X+c.l/2,P.Y+c.h/2]):n;})};};
+        return {avant:sortie('avant'),arriere:c.cadre?sortie('arriere'):null};},c);
+      const n=JSON.stringify(c),a=r.avant;
+      test('plaques : toutes présentes '+n,a.pl===a.N&&!a.hz&&!a.bl&&a.tb===0,JSON.stringify([a.pl,a.N,a.hz,a.al]));test('plaques : assemblage exact '+n,a.ec<1e-6&&a.dans,a.ec);
+      test('plaques : relecture '+n,a.nc.every(f=>!f.d.length),JSON.stringify(a.nc.map(f=>f.d)));
+      test('plaques : noms '+n,new Set(a.nc.map(f=>f.nom)).size===a.n&&a.nc.every(f=>/_plaque_\d+/.test(f.nom)),a.nc.map(f=>f.nom));
+      if(c.h<=400)test('plaques : une seule passe '+n,a.n===a.N,a.n);
+      const lus=a.nc.map(f=>lireNc(f.t)),P=lus.flatMap(l=>l.boucles.flat()),X=P.map(q=>q[0]),Y=P.map(q=>q[1]);
+      test('plaques : dans la zone de 390 '+n,Math.max(...X)-Math.min(...X)<=390&&Math.max(...lus.map(l=>{const y=l.boucles.flat().map(q=>q[1]);return y.length?Math.max(...y)-Math.min(...y):0;}))<=390&&(c.origine==='centre'?Math.max(...P.flat().map(Math.abs))<=195:Math.min(...P.flat())>=0&&Math.max(...P.flat())<=390));
+      if(!c.cadre)test('plaques : comme un projet d’une seule plaque '+n,a.meme);
+      else{test('plaques : vis sur les tubes, cadre caché '+n,a.surTube&&a.vis>=4*a.N&&!a.visibles,[a.vis,a.visibles]);
+        const b=r.arriere;test('plaques : arrière en miroir '+n,b.ec<1e-6&&b.nc.every(f=>!f.d.length)&&b.o.every((o,i)=>Math.abs(o[1]-(c.nx*c.l-c.l-a.o[i][1]))<1e-6&&o[2]===a.o[i][2])&&b.aires.join()===a.aires.join()&&b.surTube,JSON.stringify([a.aires,b.aires]));}
+      test('plaques : image de chacune '+n,a.dess.join()==='1,2',a.dess);
+    }
+    // Dans l'appli : case à cocher, tailles, ponts au doigt, enregistrement, fichiers
+    const bt=n=>p.getByRole('button',{name:n}).last(),et=()=>p.evaluate(()=>({l:etat.panneau.l,h:etat.panneau.h,nx:etat.plaques.nx,ny:etat.plaques.ny,b:[etat.barres.nv,etat.barres.nh],n:res.plaques?res.plaques.length:0})),att=()=>p.waitForTimeout(350);
+    await p.evaluate(()=>{etat=etatDepart();etat.motif.type='image';Object.assign(etat.image,{l:100,h:100,nom:'base',c:[[5,5,95,5,95,95,5,95],[30,30,70,30,70,70,30,70]]});valider(true);for(const d of document.querySelectorAll('details'))d.open=true;});await att();
+    await p.getByLabel('Plaques séparées',{exact:true}).check();await att();let s=await et();test('plaques : activées',s.n===2&&s.l===400&&s.h===800,JSON.stringify(s));
+    await p.fill('#c-plaques-nx','2');await p.keyboard.press('Enter');await p.fill('#c-plaques-ny','3');await p.keyboard.press('Enter');await att();s=await et();test('plaques : 2 x 3',s.n===6&&s.l===800&&s.h===1200&&s.b.join()==='1,2',JSON.stringify(s));
+    test('plaques : réglages en double cachés',!await p.locator('#c-panneau-l').isVisible()&&!await p.locator('#c-barres-nh').isVisible()&&!await bt('Une case = une passe').isVisible()&&await p.locator('#c-panneau-mh').isVisible());
+    await p.fill('#c-plaques-ny','11');await p.keyboard.press('Enter');await att();s=await et();test('plaques : limite de 3 m',s.ny===7&&s.h===2800,JSON.stringify(s));await p.fill('#c-plaques-ny','3');await p.keyboard.press('Enter');await att();
+    // Un pont sur l'image d'une plaque ne touche pas les autres
+    const po=await p.evaluate(()=>{poserCase(5,etat.image);valider();calculMaintenant();const a=res.ponts.length,q=res.plaques[4];vue.k=1;toucherPont([q.X+90,q.Y+90]);calculMaintenant();return [res.ponts.length-a,etat.images[0].plus.length,etat.ponts.plus.length];});test('plaques : pont dans une seule',po.join()==='1,1,0',po);
+    const pp=await p.evaluate(()=>{const a=res.ponts.length,q=res.plaques[0];toucherPont([q.X+90,q.Y+90]);calculMaintenant();return res.ponts.length-a;});test('plaques : pont sur l’image commune',pp===5,pp);
+    if(CAP)await p.screenshot({path:CAP+'/plaques.png'});
+    const rec=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);const r=calculer(e);return r.cle===res.cle&&r.ponts.length===res.ponts.length&&e.images.length===1&&JSON.stringify(e.plaques)===JSON.stringify(etat.plaques);});test('plaques : sauvegarde relue à l’identique',rec);
+    const L=[];p.on('download',d=>L.push(d.suggestedFilename()));await bt('Tous les fichiers des plaques').click();await bt('✓ Valider').click();await p.waitForTimeout(4300);test('plaques : sept fichiers',L.length===7&&[1,2,3,4,5,6].every(n=>L.includes(`Panneau_plaque_${n}.nc`))&&L.includes('Panneau_plaque_1_cadre.nc'),L);
+    L.length=0;await bt('DXF').click();await bt('✓ Valider').click();await p.waitForTimeout(3300);test('plaques : un DXF par plaque',L.length===6&&L.every(n=>/plaque_\d\.dxf$/.test(n)),L);
+    await p.getByLabel('Plaque 2 faite').check();await att();test('plaques : cochée faite',await p.getByLabel('Plaque 2 faite').isChecked());
+    for(const m of ['Reprises','Usinage','Matière'])await p.locator('#onglets button',{hasText:m}).click();
+    await p.getByLabel('Panneau double sur cadre en tube').check();await p.waitForTimeout(900);const pi=await p.evaluate(()=>[pieces().lignes.map(l=>l.slice(1,4).join(' ')).join('|'),etat.panneau.retrait]);test('plaques : liste des pièces',/Plaque avant 6 400 x 400 x 3/.test(pi[0])&&pi[1]===8,JSON.stringify(pi));
+    await p.getByLabel('Plaques séparées',{exact:true}).uncheck();await att();s=await et();test('plaques : arrêtées, une seule feuille',s.n===0&&s.h===1200,JSON.stringify(s));await p.locator('#annuler').click();await att();test('plaques : annuler les remet',(await et()).n===6);
+  }
   if(PARTIE==='ecrans')
   for(const [nom,w,h] of [['tablette',1280,800],['telephone',393,786]]){
     const q=await ouvrir({viewport:{width:w,height:h},hasTouch:true,isMobile:true,deviceScaleFactor:1});

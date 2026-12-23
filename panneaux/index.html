@@ -7842,7 +7842,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.9';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '5.0';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7872,6 +7872,7 @@ function etatDepart(){
     marche:{cle:'',faits:[]},marcheAr:{cle:'',faits:[]},
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
     image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,anneau:0,nom:'',l:0,h:0,c:[],ronds:[]},
+    plaques:{actif:false,l:400,h:400,nx:1,ny:6},   // plusieurs plaques découpées à part, posées bord à bord
     images:[],   // « Tableaux » : images propres à une case, {n, cadrage, nom, l, h, c, ronds, plus, moins}
     ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,epouser:true,plus:[],moins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
@@ -7953,6 +7954,10 @@ const CHAMPS = {
   'structure.paroi':['Épaisseur du tube','mm',0.5,20,0.5,1,'Épaisseur du métal. Sert seulement à estimer le poids.'],
   'structure.barre':['Longueur des barres vendues','mm',500,12000,100,0,'Longueur des tubes au magasin, pour savoir combien en acheter.'],
   'structure.scie':['Trait de scie','mm',0,10,0.5,1,'Matière perdue à chaque coupe de tube.'],
+  'plaques.l':['Largeur d’une plaque','mm',50,3000,10,1,'Taille d’une seule plaque, de gauche à droite.'],
+  'plaques.h':['Hauteur d’une plaque','mm',50,3000,10,1,'Taille d’une seule plaque, de l’avant vers le fond.'],
+  'plaques.nx':['Plaques en largeur','',1,7,1,0,'Nombre de plaques côte à côte.'],
+  'plaques.ny':['Plaques en hauteur','',1,11,1,0,'Nombre de plaques l’une au-dessus de l’autre.'],
   'grille.pmin':['Puissance la plus faible','%',1,100,5,0,'Première colonne de carrés, à gauche.'],
   'grille.pmax':['Puissance la plus forte','%',1,100,5,0,'Dernière colonne, à droite.'],
   'grille.np':['Nombre de puissances','',1,10,1,0,'Nombre de colonnes.'],
@@ -7981,6 +7986,7 @@ const CHOIX = {
 };
 /* chemin : [libellé, explication] */
 const COCHES = {
+  'plaques.actif':['Plaques séparées','Un fichier de découpe par plaque. L’aperçu les montre posées bord à bord.'],
   'panneau.liees':['Marges liées','Les quatre marges changent ensemble.'],
   'panneau.trous':['Trous de fixation','Un trou de vis dans chaque coin, ou le long des tubes (voir Structure).'],
   'structure.actif':['Panneau double sur cadre en tube','Deux feuilles vissées sur un cadre. Les barres deviennent les axes du cadre.'],
@@ -8144,7 +8150,7 @@ const MOTIFS={lames:motifLames,hexagones:motifHexagones,vagues:motifVagues};
 function milieux(e){
   const b=e.barres,p=e.panneau,l=(n,c,t,m0,m1)=>{
     // Avec un cadre, ce sont les ouvertures entre les tubes qui sont égales
-    const w=b.largeur+2*b.marge,o=(t-m0-m1-n*w)/(n+1),cadre=e.structure.actif&&o>0;
+    const w=b.largeur+2*b.marge,o=(t-m0-m1-n*w)/(n+1),cadre=e.structure.actif&&o>0&&!e.plaques.actif;   // plaques : une barre derrière chaque joint
     return Array.from({length:n},(_,i)=>!b.egales?b[c+(i+1)]:cadre?m0+(i+1)*o+i*w+w/2:t*(i+1)/(n+1));
   };
   return {v:l(b.nv,'v',p.l,p.mg,p.md),h:l(b.nh,'h',p.h,p.mb,p.mh)};
@@ -8154,7 +8160,7 @@ function milieux(e){
    axes horizontaux coupés à chaque axe vertical. Coupes droites. */
 function ossature(e){
   const T=e.barres.largeur,{l:L,h:H}=e.panneau,mil=milieux(e),tubes=[],heurts=[];
-  if(!e.structure.actif)return {tubes,heurts,v:[],h:[]};
+  if(!e.structure.actif||e.plaque)return {tubes,heurts,v:[],h:[]};
   if(L<=2*T||H<=2*T)return {tubes,heurts:['Panneau trop petit pour un cadre avec ce tube.'],v:[],h:[]};
   const libres=(l,max,nom)=>{const r=[];l.map((c,i)=>[c,i+1]).sort((a,b)=>a[0]-b[0]).forEach(([c,i])=>{
     if(c-T/2<T-0.01||c+T/2>max-T+0.01||(r.length&&c-r[r.length-1]<T-0.01))heurts.push(`Barre ${nom} ${i} : elle touche un autre tube, elle n’est pas comptée dans la structure.`);else r.push(c);});return r;};
@@ -8414,7 +8420,71 @@ function poserPonts(e,vides,versFeuille){
 const bordPont=({s:[a,b],f},l)=>f?(p,q)=>[p,q,[(p[0]+q[0])/2,(p[1]+q[1])/2]].every(z=>distancePoint(z,f)<0.02):(p,q)=>{const L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,d=z=>((z[0]-a[0])*(b[1]-a[1])-(z[1]-a[1])*(b[0]-a[0]))/L;return Math.abs(Math.abs(d(p))-l/2)<0.01&&Math.abs(d(p)-d(q))<0.02;};
 
 /* ---------- 4. Calcul complet du panneau ---------- */
+/* ---------- Plaques séparées ----------
+   Chaque plaque est un petit panneau à part entière, calculé seul. L'ensemble affiché est l'assemblage de ces calculs. */
+/* Accorde la taille de l'ensemble et les barres avec les plaques. Renvoie vrai si le nombre a dû être réduit. */
+function accorder(e){
+  const q=e.plaques,p=e.panneau,b=e.barres;if(!q.actif)return false;
+  const nx=Math.max(1,Math.min(q.nx,Math.floor(3000/q.l))),ny=Math.max(1,Math.min(q.ny,Math.floor(3000/q.h))),moins=nx<q.nx||ny<q.ny;q.nx=nx;q.ny=ny;
+  p.l=arrondir(q.l*nx,1);p.h=arrondir(q.h*ny,1);b.nv=nx-1;b.nh=ny-1;b.passage='tableaux';b.egales=true;return moins;
+}
+/* Projet d'une seule plaque. Numéros comme les cases : de gauche à droite, en partant du haut. */
+function plaqueDe(e,n){
+  const q=e.plaques,propre=imageDe(e,n),P=propre||e.ponts;
+  return {...e,nom:`${e.nom} plaque ${n}`,plaque:n,plaques:{...q,actif:false},panneau:{...e.panneau,l:q.l,h:q.h},barres:{...e.barres,nv:0,nh:0},
+    image:propre?{...e.image,nx:1,ny:1,ecart:0,...propre}:e.image,images:[],ponts:{...e.ponts,plus:P.plus,moins:P.moins}};
+}
+/* Vis d'une plaque : aux coins, et tous les tant de mm s'il y a un tube derrière */
+function visPlaque(e,x){
+  const {l,h}=e.panneau,pas=e.structure.actif&&e.structure.fixation==='tubes'?e.structure.espacement:1/0,suite=t=>{const n=Math.max(1,Math.ceil((t-2*x)/pas-1e-6));return Array.from({length:n+1},(_,i)=>x+(t-2*x)*i/n);};
+  return [...suite(l).flatMap(a=>[[a,x],[a,h-x]]),...suite(h).slice(1,-1).flatMap(b=>[[x,b],[l-x,b]])];
+}
+function assembler(e,face){
+  const q=e.plaques,p=e.panneau,S=e.structure,arriere=face==='arriere'&&S.actif&&S.arriere!=='aucune',T=e.barres.largeur,plaques=[];
+  for(let n=1;n<=q.nx*q.ny;n++){
+    const i=(n-1)%q.nx,j=Math.floor((n-1)/q.nx),pe=plaqueDe(e,n);
+    plaques.push({n,X:(arriere?q.nx-1-i:i)*q.l,Y:(q.ny-1-j)*q.h,e:pe,r:calculer(pe,face)});
+  }
+  const un=plaques[0].r,R={plaques,tableaux:[],cases:[],face:un.face,double:un.double,dec:un.dec,ponts:[],tombent:[],contours:[],trous:[],gravures:[],zone:[],alertes:[],coupures:[],fragiles:new Set(),
+    bloque:plaques.some(t=>t.r.bloque),horsZone:(plaques.find(t=>t.r.horsZone)||{r:{}}).r.horsZone||null,ignores:0,reprises:true,positions:[],ordre:[],barres:[],
+    contour:rectangle(p.l,p.h,0),contourCoupe:rectangle(p.l,p.h,0,e.decoupe.kerf/2)};
+  const m={gravure:0,dureeG:0,trous:0,ajoure:0,coupe:0,vide:0,matMini:un.mesures.matMini,duree:0,poids:0},textes=new Map();
+  for(const {n,X,Y,e:pe,r} of plaques){
+    const g=c=>Object.assign(c.map(z=>[z[0]+X,z[1]+Y]),'ile' in c?{ile:c.ile}:{}),boite=b=>({x0:b.x0+X,x1:b.x1+X,y0:b.y0+Y,y1:b.y1+Y}),base=R.positions.length,propre=!!imageDe(e,n);
+    for(const t of r.trous){
+      const u={...t,nominal:g(t.nominal),coupe:t.coupe.map(g),pos:t.pos>=0?t.pos+base:t.pos};if(t.iles)u.iles=t.iles.map(g);if(t.b)u.b=boite(t.b);if(t.type==='percage'){u.cx+=X;u.cy+=Y;}
+      R.trous.push(u);if(u.iles)R.tombent.push(...u.iles);if(r.fragiles&&r.fragiles.has(t))R.fragiles.add(u);
+    }
+    for(const t of r.gravures)R.gravures.push({...t,nominal:g(t.nominal),iles:t.iles.map(g),traits:t.traits.map(g),b:boite(t.b)});
+    for(const t of r.ponts)R.ponts.push({...t,s:g(t.s),f:t.f&&g(t.f),n:propre?n:0});
+    r.positions.forEach((z,i)=>{
+      const elt=t=>({...t,pts:g(t.pts),...(t.traits?{traits:t.traits.map(g)}:{}),pos:base+i}),o=z.ordre.map(elt);
+      R.positions.push({...z,plaque:n,pos:i,sur:r.positions.length,regle:coteRegle(pe,z),gauche:coteGauche(z),boite:boite(z.boite),zero:[z.zero[0]+X,z.zero[1]+Y],croix:z.croix.map(c=>[c[0]+X,c[1]+Y]),elements:z.elements.map(elt),ordre:o});R.ordre.push(...o);
+    });
+    R.contours.push(g(r.contour));R.zone.push(...r.zone.map(g));R.ignores+=r.ignores;R.coupures.push(...(r.coupures||[]).map(c=>({x:c.x+X,y:c.y+Y})));
+    for(const k in m)if(k!=='matMini')m[k]+=k==='ajoure'?r.mesures[k]/plaques.length:r.mesures[k];
+    if(e.motif.type==='image')R.tableaux.push({n,r:[X+pe.panneau.mg,Y+pe.panneau.mb,X+q.l-pe.panneau.md,Y+q.h-pe.panneau.mh]});
+    for(const a of r.alertes){const k=a.niveau+a.texte;if(!textes.has(k))textes.set(k,{...a,l:[]});textes.get(k).l.push(n);}
+  }
+  for(const a of textes.values()){
+    const tout=a.l.length===plaques.length,sans=!tout&&/^Aucune image/.test(a.texte);
+    R.alertes.push({niveau:a.niveau,texte:tout?a.texte:`Plaque ${a.l.join(', ')} : `+(sans?'pas d’image. Touche-la avec le bouton « Images ».':a.texte)});
+  }
+  // Un seul cadre pour toutes les plaques, avec un tube derrière chaque joint
+  const os=ossature(e),ret=b=>arriere?[p.l-b[2],b[1],p.l-b[0],b[3]]:b;os.heurts.forEach(t=>R.alertes.push({niveau:'orange',texte:t}));
+  R.tubes=os.tubes.map(t=>({...t,r:ret(t.r)}));
+  if(S.actif){const mil=milieux(e);R.barres=[...mil.v.map(c=>[c-T/2,0,c+T/2,p.h]),...mil.h.map(c=>[0,c-T/2,p.l,c+T/2])].map(ret);}
+  R.visibles=R.tubes.length?R.trous.filter(t=>t.type==='motif'&&t.nominal.some(z=>R.tubes.some(({r:b})=>z[0]>b[0]+0.01&&z[0]<b[2]-0.01&&z[1]>b[1]+0.01&&z[1]<b[3]-0.01))):[];
+  if(R.visibles.length)R.alertes.push({niveau:'orange',texte:`Le cadre se voit dans ${R.visibles.length} trou(s) (en rouge dans l’aperçu Structure). Appuie sur « Adapter les marges au tube ».`});
+  // Du panneau au dessin : on passe par la plaque touchée
+  const ici=z=>{let c=null,d=1/0;for(const t of plaques){const x=Math.max(t.X-z[0],z[0]-t.X-q.l,0)+Math.max(t.Y-z[1],z[1]-t.Y-q.h,0);if(x<d){d=x;c=t;}}return c;};
+  R.versDessin=z=>{const t=ici(z);return t.r.versDessin([z[0]-t.X,z[1]-t.Y]);};
+  R.versDessin.k=z=>{const t=z?ici(z):plaques[0];return t.r.versDessin.k?t.r.versDessin.k(z&&[z[0]-t.X,z[1]-t.Y]):1;};R.versDessin.n=z=>{const t=ici(z);return imageDe(e,t.n)?t.n:0;};
+  R.mesures=m;R.cle=['plaques',q.nx,q.ny,...plaques.map(t=>`${t.r.trous.length}/${t.r.mesures.coupe.toFixed(0)}/${t.r.positions.length}`),un.cle].join('|').slice(0,200);
+  return R;
+}
 function calculer(e,face='avant'){
+  if(e.plaques.actif&&!e.plaque)return assembler(e,face);
   const S=e.structure,arriere=face==='arriere'&&S.actif&&S.arriere!=='aucune',pleine=arriere&&S.arriere==='pleine',dec=arriere&&S.arriere==='decalee'?decalageArriere(e):[0,0];
   const p=e.panneau,m={...e.motif,dx:e.motif.dx+dec[0],dy:e.motif.dy+dec[1]},d=e.decoupe,mc=e.machine,k=d.kerf/2,alertes=[];
   const rouge=t=>alertes.push({niveau:'rouge',texte:t}),orange=t=>alertes.push({niveau:'orange',texte:t});
@@ -8430,9 +8500,10 @@ function calculer(e,face='avant'){
     if(e.barres.largeur<p.diametre+4)interdit('Trous de fixation trop gros pour ce tube.');
     else percages.push(...visTubes(e,os));
   }else if(p.trous){
-    if(S.actif&&p.retrait+p.diametre/2>e.barres.largeur)orange('Les trous de vis des coins ne tombent pas sur le tube : réduis le retrait.');
-    const r=p.diametre/2,x=p.retrait;
-    for(const c of [[x,x],[p.l-x,x],[p.l-x,p.h-x],[x,p.h-x]])percages.push({cx:c[0],cy:c[1],r});
+    if(!e.plaque&&S.actif&&p.retrait+p.diametre/2>e.barres.largeur)orange('Les trous de vis des coins ne tombent pas sur le tube : réduis le retrait.');
+    const r=p.diametre/2;let x=p.retrait;
+    if(e.plaque&&S.actif){const maxi=arrondir(e.barres.largeur/2-r-1,1);if(maxi<r+2)interdit('Trous de fixation trop gros : deux plaques se partagent chaque tube.');else if(x>maxi){x=maxi;orange(`Retrait des vis ramené à ${fr(maxi)} mm : deux plaques se partagent chaque tube.`);}}
+    for(const c of e.plaque?visPlaque(e,x):[[x,x],[p.l-x,x],[p.l-x,p.h-x],[x,p.h-x]])percages.push({cx:c[0],cy:c[1],r});
     const large=percages.map(c=>versCl(cercle(c.cx,c.cy,r+1.9)));
     const dehors=booleen(CL.ClipType.ctDifference,large,[contourCl]).reduce((s,c)=>s+Math.abs(aireCl(c)),0)>0.01;
     if(dehors)interdit('Trous de fixation trop près du bord : augmente le retrait ou réduis le diamètre.');
@@ -8705,6 +8776,11 @@ function placerPositions(e,r,orange){
     if(tout.x0<x0-E)x0=tout.x1-mc.zx;
   }else if(mc.origine==='centre')x0=(p.l-mc.zx)/2;
   const pousser=rp.sens==='pousser',versT=y=>pousser?p.h-y:y;
+  // Plaque un peu plus grande que la zone, mais dont tous les trous y tiennent : une seule position, zone au milieu de la plaque
+  if(e.plaque&&mc.bords&&tout.y1-tout.y0<=mc.zy+E){
+    const milieu=(t,z,a,b)=>{let o=t>z||mc.origine==='centre'?(t-z)/2:0;if(b>o+z)o=b-z;if(a<o)o=a;return o;},y0=milieu(p.h,mc.zy,tout.y0,tout.y1),q=position(e,milieu(p.l,mc.zx,tout.x0,tout.x1),y0,pousser?p.h-y0-mc.zy:y0);
+    q.elements=elementsPlaque(e,r);q.trous=r.trous.length;for(const t of r.trous)t.pos=0;r.positions=[q];r.reprises=true;return null;
+  }
   for(const t of r.trous){t.t0=pousser?p.h-t.b.y1:t.b.y0;t.t1=pousser?p.h-t.b.y0:t.b.y1;t.grand=t.t1-t.t0>mc.zy+E;}
   const grands=r.trous.filter(t=>t.grand),petits=r.trous.filter(t=>!t.grand).map(t=>[t.t0,t.t1]);
   for(const g of r.gravures){g.t0=pousser?p.h-g.b.y1:g.b.y0;g.t1=pousser?p.h-g.b.y0:g.b.y1;g.grand=g.t1-g.t0>mc.zy+E;petits.push(g.grand?[g.t1-0.5,g.t1]:[g.t0,g.t1]);}
@@ -8932,6 +9008,7 @@ function ordonner(elements,depart){
 /* Parties de bois plus fines que le minimum. On rogne puis on regonfle le bois : ce qui ne revient pas est trop fin.
    Les pointes (feuilles, griffes) sont normales : on ne garde que les passages étroits et les longues tiges. */
 function chercherMinces(e,r){
+  if(r.plaques)return r.plaques.flatMap(t=>chercherMinces(t.e,t.r).map(g=>g.map(c=>c.map(z=>[z[0]+t.X,z[1]+t.Y]))));
   const m=e.reprises.mini,bois=booleen(CL.ClipType.ctDifference,[versCl(r.contour)],r.trous.map(t=>{const c=versCl(t.nominal);if(!CL.Clipper.Orientation(c))c.reverse();return c;}));
   const gros=decaler(decaler(bois,-m/2+0.02),m/2),ponts=r.ponts.flatMap(p=>contourPont(p,e.ponts.largeur,m));
   const sortie=[];
@@ -8945,9 +9022,9 @@ function chercherMinces(e,r){
   return sortie.map(g=>[g.cl,...g.iles].map(versMm));
 }
 /* Distance entre le bord gauche de la feuille et le point zéro */
-const coteGauche=q=>q.zero[0];
+const coteGauche=q=>q.gauche??q.zero[0];
 /* Distance entre le point zéro et le bout de la feuille qui avance : c'est la cote à lire sur la règle */
-const coteRegle=(e,q)=>e.reprises.sens==='pousser'?e.panneau.h-q.zero[1]:q.zero[1];
+const coteRegle=(e,q)=>q.regle??(e.reprises.sens==='pousser'?e.panneau.h-q.zero[1]:q.zero[1]);
 
 /* ---------- 5. G-code GRBL ---------- */
 const ascii=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\x20-\x7e]/g,' ').replace(/[();%$!?~]/g,' ');
@@ -8979,7 +9056,7 @@ function tracer(e,ordre,zero){
   return l;
 }
 function gcode(e,r,n=0){
-  const d=e.decoupe,q=r.positions[n],l=entete(e,(r.double?`face ${r.face}, `:'')+(r.reprises?`decoupe, position ${n+1} sur ${r.positions.length}`:'decoupe'),lieuZero(e,r));
+  const d=e.decoupe,q=r.positions[n],l=entete(e,(r.double?`face ${r.face}, `:'')+(r.positions.length>1?`decoupe, position ${n+1} sur ${r.positions.length}`:'decoupe'),lieuZero(e,r));
   l.splice(2,0,`; ${ascii(d.matiere)} - ${d.puissance} % - ${d.vitesse} mm/min - ${d.passes} passe(s) - kerf ${nb(d.kerf)}`);
   if(r.reprises)l.splice(3,0,`; Bout de la feuille a ${nb(coteRegle(e,q))} mm du point zero, bord gauche a ${nb(coteGauche(q))} mm`);
   return l.concat(`${e.machine.mode} S0`,tracer(e,q.ordre,q.zero),pied(e)).join('\n')+'\n';
@@ -8989,7 +9066,7 @@ function gcodeVide(e,r,n=0){
   const q=r.positions[n],b=q.boite,p=e.panneau,v=viseur(e);let pts;
   if(r.reprises){const x0=Math.max(0,b.x0),x1=Math.min(p.l,b.x1),y0=Math.max(0,b.y0),y1=Math.min(p.h,b.y1);pts=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];}
   else pts=e.machine.bords?r.contour:r.contourCoupe;
-  const xy=c=>`X${nb(c[0]-q.zero[0]-v[0])} Y${nb(c[1]-q.zero[1]-v[1])}`,l=entete(e,(r.reprises?`position ${n+1} sur ${r.positions.length}, `:'')+'contour a vide, laser eteint',lieuZero(e,r));
+  const xy=c=>`X${nb(c[0]-q.zero[0]-v[0])} Y${nb(c[1]-q.zero[1]-v[1])}`,l=entete(e,(r.positions.length>1?`position ${n+1} sur ${r.positions.length}, `:'')+'contour a vide, laser eteint',lieuZero(e,r));
   l.push(`G0 ${xy(pts[0])} S0`);
   for(let i=1;i<=pts.length;i++)l.push(`G1 ${xy(pts[i%pts.length])}`+(i===1?` S0 F${e.machine.vide}`:''));
   return l.concat(pied(e)).join('\n')+'\n';
@@ -9042,7 +9119,8 @@ function relire(texte,o){
 }
 /* Prépare un fichier et le relit. genre : coupe, vide ou controle */
 function fichierPosition(e,r,n,genre){
-  const q=r.positions[n],N=r.positions.length,base=nomFichier(e,r)+(r.reprises?`_pos${n+1}_sur_${N}`:''),croix=e.machine.viseur==='croix';
+  if(r.plaques){const q=r.positions[n],t=r.plaques[q.plaque-1];return fichierPosition(t.e,t.r,q.pos,genre);}   // le fichier vient du calcul de la plaque seule
+  const q=r.positions[n],N=r.positions.length,base=nomFichier(e,r)+(N>1?`_pos${n+1}_sur_${N}`:''),croix=e.machine.viseur==='croix';
   const texte=genre==='coupe'?gcode(e,r,n):genre==='vide'?gcodeVide(e,r,n):gcodeControle(e,r,n);
   const nom=base+{coupe:'.nc',vide:r.reprises?'_cadre.nc':'_contour_a_vide.nc',controle:'_controle.nc'}[genre];
   const max=genre==='controle'?Math.max(1,Math.round(e.reprises.pointage/100*e.machine.smax)):e.machine.smax;
@@ -9126,13 +9204,14 @@ function charger(){
   etat=normaliser(b);
   // Projet gardé par la version 1 : on applique les nouveaux réglages de départ, une seule fois
   if(b&&b.version===1){etat.machine.bords=true;etat.panneau.rayon=0;}
-  instantane=JSON.stringify(etat);
+  accorder(etat);instantane=JSON.stringify(etat);
 }
 function sauver(){
   try{localStorage.setItem(CLE,instantane);memoireOk=true;}catch(_){memoireOk=false;}
 }
 /* À appeler après chaque modification de « etat » */
 function valider(recentre){
+  if(accorder(etat))informer('Ensemble limité à 3 000 mm : nombre de plaques réduit.');
   const s=JSON.stringify(etat);
   if(s!==instantane){passe.push(instantane);if(passe.length>100)passe.shift();futur.length=0;instantane=s;sauver();}
   rafraichir(recentre);
@@ -9161,7 +9240,7 @@ function ligneNombre(ch){
     if(ch==='panneau.l'||ch==='panneau.h'){ecrire(etat,ch,b);valider(true);return;}
     if(/^panneau\.m[hbgd]$/.test(ch)&&etat.panneau.liees)for(const c of ['mh','mb','mg','md'])etat.panneau[c]=b;
     else ecrire(etat,ch,b);
-    valider();
+    valider(/^plaques/.test(ch));
   };
   const lireSaisie=()=>{
     const t=saisie.value.replace(/[\s\u202f\u00a0]/g,'').replace(',','.');
@@ -9207,10 +9286,12 @@ function construire(){
   const formats=ligneListe('Format',()=>[...FORMATS.map(f=>[f[0],f[0]]),['perso','Personnalisé']],
     ()=>(FORMATS.find(f=>f[1]===p().l&&f[2]===p().h)||['perso'])[0],
     v=>{const f=FORMATS.find(x=>x[0]===v);if(f){p().l=f[1];p().h=f[2];}valider(true);},'Tailles toutes prêtes, largeur x hauteur en mm.');
-  const panneau=section('Panneau',true,aide('La feuille à découper : sa taille, ses marges et ses trous de vis.'),tableau(formats,...N('panneau.l','panneau.h'),
+  const enPlaques=()=>etat.plaques.actif;
+  const panneau=section('Panneau',true,aide('La feuille à découper : sa taille, ses marges et ses trous de vis.'),siVisible(tableau(formats,...N('panneau.l','panneau.h')),()=>!enPlaques()),
+    siVisible(note('Plaques séparées : la taille se règle dans la section « Plaques séparées ». Les marges et les vis valent pour chaque plaque.'),enPlaques),tableau(
     ligneCoche('panneau.liees',()=>{if(p().liees)p().mb=p().mg=p().md=p().mh;}),
     ...N('panneau.mh','panneau.mb','panneau.mg','panneau.md','panneau.rayon'),ligneCoche('panneau.trous')),
-    siVisible(tableau(...N('panneau.diametre','panneau.garde')),()=>p().trous),siVisible(tableau(...N('panneau.retrait')),()=>p().trous&&!(etat.structure.actif&&etat.structure.fixation==='tubes')));
+    siVisible(tableau(...N('panneau.diametre','panneau.garde')),()=>p().trous),siVisible(tableau(...N('panneau.retrait')),()=>p().trous&&(enPlaques()||!(etat.structure.actif&&etat.structure.fixation==='tubes'))));
 
   const estImage=()=>etat.motif.type==='image',choisir=()=>choisirImage(0),nomImage=note('');
   majs.push(()=>{nomImage.textContent=etat.image.c.length?`Image : ${etat.image.nom}, ${etat.image.c.length} contours.`+(res.tableaux.length&&etat.images.length?' C’est l’image principale : elle va dans les cases qui n’ont pas la leur.':''):'Aucune image importée.';});
@@ -9225,12 +9306,12 @@ function construire(){
     genre('vagues',...N('vagues.largeur','vagues.longueur','vagues.matiere','vagues.bouts','vagues.hauteur','vagues.onde'),ligneCoche('vagues.decale')),
     siVisible(el('div',{},nomImage,outil('Importer une image ou un SVG',choisir,'JPG, PNG ou SVG. Le mieux : un dessin noir sur fond blanc, net, avec des formes pleines.',true),outil('Régler l’image',()=>reglerImage(),'Recadrage, seuil noir et blanc, nettoyage, lissage et inversion.'),
       outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),
-      outil('Adapter le panneau à l’image',()=>{
+      siVisible(outil('Adapter le panneau à l’image',()=>{
         const i=etat.image,p=etat.panneau;if(!i.c.length)return informer('Importe d’abord une image.');
         const ga=i.ecart/100*i.l,L=i.nx*i.l+(i.nx-1)*ga,H=i.ny*i.h+(i.ny-1)*ga,h=arrondir((p.l-p.mg-p.md)*H/L+p.mh+p.mb,0);
         if(h<20||h>3000)return informer('Cette image donnerait un panneau trop long ou trop court.');
         p.h=h;valider(true);
-      },'Garde la largeur et change la hauteur, pour que l’image remplisse le panneau sans bande vide.'),
+      },'Garde la largeur et change la hauteur, pour que l’image remplisse le panneau sans bande vide.'),()=>!enPlaques()),
       outil('Remettre un cercle bien rond',()=>changerModeRond(!modeRond),'Touche trois points du cercle, bien écartés : il est redessiné parfaitement rond et complet. Touche-le à nouveau pour revenir au dessin. Le bouton « Rond » de l’aperçu fait la même chose.'),
       siVisible(tableau(...N('image.anneau')),()=>[etat.image,...etat.images].some(q=>q.ronds.length)),
       outil('Découper une planche d’images',()=>choisirImage(0,{planche:true}),'Une image qui en contient plusieurs, 6 par exemple : l’appli les sépare et met chacune dans sa case. Tu choisis lesquelles garder.'),
@@ -9242,7 +9323,7 @@ function construire(){
     siVisible(tableau(...N('motif.finesse')),()=>estImage()||!etat.motif.entiers||etat.barres.nv+etat.barres.nh>0));
 
   const S=()=>etat.structure,actif=()=>S().actif,adapter=()=>{
-    const t=etat.barres.largeur,v=t+etat.barres.marge,q=etat.panneau;for(const k of ['mh','mb','mg','md'])q[k]=v;q.liees=true;q.retrait=arrondir(t/2,1);
+    const t=etat.barres.largeur,v=t+etat.barres.marge,q=etat.panneau;for(const k of ['mh','mb','mg','md'])q[k]=v;q.liees=true;q.retrait=enPlaques()?Math.max(2,Math.min(8,arrondir(t/2-q.diametre/2-1,1))):arrondir(t/2,1);
   };
   const infoStructure=note('');
   majs.push(()=>{const j=autre&&autre.jour!==undefined?` On voit à travers les deux feuilles sur ${fr(autre.jour)} % du panneau.`:'';
@@ -9267,20 +9348,36 @@ function construire(){
   majs.push(()=>{const c=milieux(etat),t=l=>l.map(x=>fr(x)).join(', ');
     infoBarres.textContent=`Bande pleine de ${fr(B().largeur+2*B().marge)} mm devant chaque barre.`+(c.v.length?` Verticales à ${t(c.v)} mm du bord gauche.`:'')+(c.h.length?` Horizontales à ${t(c.h)} mm du bord avant.`:'')+(grave()?` Gravure : ${duree(res.mesures.dureeG)}.`:'');});
   const barres=section('Barres',true,aide('Les tubes cachés derrière la feuille. Le dessin n’est jamais découpé devant eux.'),
-    tableau(...N('barres.nv','barres.nh')),
+    siVisible(tableau(...N('barres.nv','barres.nh')),()=>!enPlaques()),siVisible(note('Plaques séparées : une barre passe derrière chaque joint.'),enPlaques),
     siVisible(tableau(ligneChoix('barres.passage'),...N('barres.largeur','barres.marge'),ligneCoche('barres.egales',()=>{
       // En passant à la main, on part des positions affichées
       if(!B().egales){B().egales=true;const c=milieux(etat);B().egales=false;c.v.forEach((x,i)=>{B()['v'+(i+1)]=arrondir(x,1);});c.h.forEach((x,i)=>{B()['h'+(i+1)]=arrondir(x,1);});}
-    })),avec),
+    })),()=>avec()&&!enPlaques()),
     ...BARRES_V.map(i=>siVisible(tableau(ligneNombre('barres.v'+i)),()=>!B().egales&&B().nv>=i)),...BARRES_H.map(i=>siVisible(tableau(ligneNombre('barres.h'+i)),()=>!B().egales&&B().nh>=i)),
     siVisible(outil('Une case = une passe',()=>{
       const h=hauteurCases(etat);if(h===null)return informer('Impossible avec ces réglages : réduis les marges ou la largeur des barres.');
       B().egales=true;etat.panneau.h=h;valider(true);informer(`Hauteur mise à ${fr(h)} mm : ${B().nh+1} cases, une passe chacune.`);
-    },'Règle la hauteur de la planche pour que chaque case se découpe d’un coup. Si tu te décales un peu en remontant la planche, ça tombe dans la bande pleine, pas dans l’image.',true),()=>B().nh>0),
+    },'Règle la hauteur de la planche pour que chaque case se découpe d’un coup. Si tu te décales un peu en remontant la planche, ça tombe dans la bande pleine, pas dans l’image.',true),()=>B().nh>0&&!enPlaques()),
     siVisible(tableau(ligneChoix('barres.style')),grave),siVisible(tableau(...N('barres.pas')),()=>grave()&&B().style==='hachures'),
-    siVisible(tableau(...N('barres.puissance','barres.vitesse')),grave),siVisible(tableau(ligneCoche('barres.voir')),avec),siVisible(infoBarres,avec),
+    siVisible(tableau(...N('barres.puissance','barres.vitesse')),grave),siVisible(tableau(ligneCoche('barres.voir')),avec),siVisible(infoBarres,()=>avec()&&!enPlaques()),
     siVisible(aide('La gravure se fait sur le dessus : pose la belle face dessus. Un ruban de masquage limite les traces de fumée.'),grave),
     siVisible(aide('Le cadre du tour n’est pas compté ici : coche « Panneau double » dans Structure pour l’ajouter.'),()=>!actif()));
+
+  // Plaques séparées
+  const infoPlaques=note(''),Q=()=>etat.plaques;
+  majs.push(()=>{if(!Q().actif||!res.plaques)return;const P=res.positions,n=res.plaques.length,z=P[0],plus=P.some(q=>q.sur>1);
+    infoPlaques.textContent=`${n} plaque(s) de ${fr(Q().l)} x ${fr(Q().h)} mm. Ensemble : ${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm. `+(res.horsZone||(plus?`${P.length} positions en tout : certaines plaques se découpent en plusieurs fois.`:`Chaque plaque se découpe en une seule fois. Place la tête à ${fr(coteGauche(z))} mm du bord gauche et à ${fr(etat.reprises.sens==='pousser'?Q().h-coteRegle(etat,z):coteRegle(etat,z))} mm du bord avant de la plaque.`));});
+  const separees=section('Plaques séparées',false,aide('Pour faire 4 ou 6 panneaux d’un coup : chaque plaque a son image et son fichier de découpe.'),
+    tableau(ligneCoche('plaques.actif',()=>{
+      const q=Q();if(!q.actif)return;q.nx=etat.barres.nv+1;q.ny=etat.barres.nh+1;
+      if(q.nx*q.ny===1){const n=Math.max(0,...etat.images.map(x=>x.n));q.ny=Math.max(2,Math.min(n,7));}
+      if(actif())adapter();else etat.panneau.retrait=Math.min(etat.panneau.retrait,10);
+      setTimeout(()=>{vue.libre=false;recentrer();},150);
+    })),
+    siVisible(el('div',{},tableau(...N('plaques.l','plaques.h','plaques.nx','plaques.ny')),infoPlaques,
+      outil('Tous les fichiers des plaques',()=>exporterTout(),'Un fichier par plaque, avec son numéro dans le nom. Chrome peut demander l’autorisation d’envoyer plusieurs fichiers : accepte.',true),
+      aide('Pour une seule plaque : section Reprises, elle a sa ligne avec « Découpe » et « Cadre ». Plaque 1 en haut à gauche, puis comme on lit.'),
+      aide('Pour les poser sur un cadre commun : coche « Panneau double » dans Structure. Il y a un tube derrière chaque joint.')),()=>Q().actif));
 
   // Matière et découpe
   const actuelle=()=>etat.matieres.find(m=>m.nom===etat.decoupe.matiere);
@@ -9319,17 +9416,17 @@ function construire(){
   const corps=el('tbody'),tete=el('thead',{},el('tr',{},...['Pos.','Avance','Règle','Trous','Durée','Fait'].map(t=>el('th',{},t))));
   const resume=note('');
   majs.push(()=>{
-    const P=res.positions;resume.textContent=(res.double?`Face ${face==='avant'?'avant':'arrière'}. `:'')+res.reprises?`${P.length} positions pour ${fr(etat.panneau.h)} mm. Durée de découpe : ${duree(res.mesures.duree)}. Bord gauche de la feuille : ${texteGauche()}.`:'Ce panneau tient en une seule position : pas de reprise à faire.';
+    const P=res.positions;resume.textContent=res.plaques?`${res.double?`Face ${NOM_FACE[face]}. `:''}${res.plaques.length} plaques, une ligne par ${P.length>res.plaques.length?'position':'plaque'}. Durée de découpe : ${duree(res.mesures.duree)}. Bord gauche de la plaque : ${texteGauche()}.`:(res.double?`Face ${face==='avant'?'avant':'arrière'}. `:'')+res.reprises?`${P.length} positions pour ${fr(etat.panneau.h)} mm. Durée de découpe : ${duree(res.mesures.duree)}. Bord gauche de la feuille : ${texteGauche()}.`:'Ce panneau tient en une seule position : pas de reprise à faire.';
     if(!res.reprises){corps.replaceChildren();return;}
     const faits=etat[cleMarche()].cle===res.cle?etat[cleMarche()].faits:[];
     corps.replaceChildren(...P.flatMap((q,n)=>{
-      const c=el('input',{type:'checkbox',checked:!!faits[n],ariaLabel:`Position ${n+1} faite`});
+      const c=el('input',{type:'checkbox',checked:!!faits[n],ariaLabel:q.plaque&&q.sur===1?`Plaque ${q.plaque} faite`:`Position ${n+1} faite`});
       c.addEventListener('change',()=>{const f=P.map((_,i)=>!!faits[i]);f[n]=c.checked;etat[cleMarche()]={cle:res.cle,faits:f};valider();});
       const b=[bouton('Découpe',()=>exporterPosition(n,'coupe'))];
       if(n&&P[n-1].croix.length)b.unshift(bouton('Contrôle',()=>exporterPosition(n,'controle')));
       b.push(bouton('Cadre',()=>exporterPosition(n,'vide')),bouton('Voir',()=>{mode='reprises';posVue=n+1;vue.libre=false;majVue();requestAnimationFrame(recentrer);}));
       const cl=faits[n]?'finie':'';
-      return [el('tr',{className:cl},el('td',{},String(n+1)),el('td',{},n?fr(Math.abs(q.t-P[n-1].t)):'départ'),el('td',{},el('b',{},fr(coteRegle(etat,q)))),
+      return [el('tr',{className:cl},el('td',{},q.plaque?q.plaque+(q.sur>1?'.'+(q.pos+1):''):String(n+1)),el('td',{},q.plaque&&!q.pos?'plaque '+q.plaque:n?fr(Math.abs(q.t-P[n-1].t)):'départ'),el('td',{},el('b',{},fr(coteRegle(etat,q)))),
         el('td',{},fr(q.trous,0)+(q.morceaux?` + ${q.morceaux} part.`:'')),el('td',{},duree(q.duree)),el('td',{className:'fait'},el('label',{},c))),
         el('tr',{className:cl},el('td',{colSpan:6,className:'fichiers'},el('div',{},...b)))];
     }));
@@ -9344,7 +9441,7 @@ function construire(){
     siVisible(aide('Contrôle : la tête va sur les deux croix gravées juste avant. Si elle tombe à côté, corrige la feuille et relance le contrôle. Cadre : suit les bords de la feuille, laser éteint. Découpe : grave les croix suivantes, puis coupe les trous.'),enReprise),
     siVisible(aide('Ne déplace pas le point zéro d’une position à l’autre : la tête y revient toute seule à la fin de chaque fichier. Les croix restent visibles sur le bois.'),enReprise),
     siVisible(aide('Sans gravure, découpe la belle face dessous pour cacher les croix (le dessin est alors inversé : voir « Miroir »).'),()=>res.reprises&&!grave()),
-    siVisible(outil('Tous les fichiers des positions',exporterTout,'Télécharge tout d’un coup. Chrome peut demander l’autorisation d’envoyer plusieurs fichiers : accepte.',true),enReprise));
+    siVisible(outil('Tous les fichiers des positions',exporterTout,'Télécharge tout d’un coup. Chrome peut demander l’autorisation d’envoyer plusieurs fichiers : accepte.',true),()=>enReprise()&&!enPlaques()));
 
   // Grille de test
   const dessinGrille=el('div'),infoGrille=note('');
@@ -9379,7 +9476,8 @@ function construire(){
   const fichiers=section('Fichiers',false,aide('Tout ce que tu peux envoyer à la machine, à un autre logiciel ou garder en sauvegarde.'),choixFace(),
     siVisible(outil('G-code découpe',()=>exporterPosition(0,'coupe'),'Le fichier .nc à envoyer à la machine pour découper.',true),plaque),
     siVisible(outil('Contour à vide',()=>exporterPosition(0,'vide'),'Laser éteint : la tête fait le tour du panneau pour vérifier la position.'),plaque),
-    siVisible(note('Panneau en plusieurs positions : les fichiers G-code sont dans la section Reprises.'),enReprise),
+    siVisible(note('Panneau en plusieurs positions : les fichiers G-code sont dans la section Reprises.'),()=>res.reprises&&!enPlaques()),
+    siVisible(outil('Tous les fichiers des plaques',()=>exporterTout(),'Un fichier G-code par plaque. Pour une seule plaque : section Reprises.',true),enPlaques),
     outil('DXF',exporterDxf,'Dessin pour un logiciel de CAO ou de découpe. 1 unité = 1 mm. Une face à la fois.'),
     outil('SVG',exporterSvg,'Le même dessin en mm, pour Inkscape ou LightBurn, avec les mêmes calques.'),
     tableau(ligneCoche('machine.dxfKerf')),
@@ -9412,7 +9510,7 @@ function construire(){
     outil('Ajouter ou enlever un pont au doigt',()=>changerModePonts(!modePonts),'Touche un vide pour ajouter un pont, touche un pont pour l’enlever. Le bouton « Ponts » de l’aperçu fait la même chose.'),
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
-  $('regl').append(panneau,motif,structure,barres,ponts,reprises,machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage);
+  $('regl').append(panneau,motif,separees,structure,barres,ponts,reprises,machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage);
 }
 function duree(s){
   if(s<60)return Math.max(1,Math.round(s))+' s';
@@ -9424,8 +9522,8 @@ const NOM_FACE={avant:'avant',arriere:'arrière'},DENSITE_TUBE={acier:7850,alu:2
 const epaisseurFinie=()=>etat.barres.largeur+etat.decoupe.epaisseur*(deuxFaces()?2:1);
 function changerFace(){face=face==='avant'?'arriere':'avant';posVue=0;calculMaintenant();informer(`Face ${NOM_FACE[face]} affichée.`);}
 function pieces(){
-  const S=etat.structure,d=etat.decoupe,p=etat.panneau,taille=`${fr(p.l)} x ${fr(p.h)} x ${fr(d.epaisseur,2)}`,lignes=[],T=res.tubes,t=etat.barres.largeur;
-  lignes.push(['','Feuille avant',"1",taille]);if(deuxFaces())lignes.push(['','Feuille arrière'+({pleine:' (sans motif)',decalee:' (motif décalé)',miroir:' (miroir)'}[S.arriere]),"1",taille]);
+  const S=etat.structure,d=etat.decoupe,p=etat.panneau,nP=String(res.plaques?res.plaques.length:1),[Lf,Hf]=res.plaques?[etat.plaques.l,etat.plaques.h]:[p.l,p.h],taille=`${fr(Lf)} x ${fr(Hf)} x ${fr(d.epaisseur,2)}`,lignes=[],T=res.tubes,t=etat.barres.largeur;
+  lignes.push(['',res.plaques?'Plaque avant':'Feuille avant',nP,taille]);if(deuxFaces())lignes.push(['',(res.plaques?'Plaque arrière':'Feuille arrière')+({pleine:' (sans motif)',decalee:' (motif décalé)',miroir:' (miroir)'}[S.arriere]),nP,taille]);
   const g=new Map();for(const x of T){const q=g.get(x.rep);q?q.n++:g.set(x.rep,{...x,n:1});}
   for(const x of g.values())lignes.push([x.rep,x.nom,String(x.n),fr(x.l)]);
   const vis=res.trous.filter(x=>x.type==='percage').length;if(vis)lignes.push(['','Vis',fr(vis*(deuxFaces()?2:1),0),`trou de ${fr(p.diametre)}`]);
@@ -9501,11 +9599,11 @@ function exporterPosition(n,genre){
   if(genre==='coupe'&&!q.ordre.length)return refuser('Export refusé','Il n’y a rien à découper dans cette position.');
   const f=fichierPosition(etat,res,n,genre);
   if(f.defauts.length)return refusRelecture(f.nom,f.defauts);
-  const l=[['Fichier',f.nom],...ligneFace(),['Point zéro',lieuZero(etat,res)],['Je vise avec',texteVisee()]],c=[];
+  const l=[['Fichier',f.nom],...(q.plaque?[['Plaque',`${q.plaque} sur ${res.plaques.length}, ${fr(etat.plaques.l)} x ${fr(etat.plaques.h)} mm`]]:[]),...ligneFace(),['Point zéro',lieuZero(etat,res)],['Je vise avec',texteVisee()]],c=[];
   if(res.reprises)l.push(['Règle : bout de la feuille à',fr(coteRegle(etat,q))+' mm du point zéro'],['Bord gauche de la feuille',texteGauche()]);
   if(genre==='coupe'){
     l.push(['Matière',texteMatiere()],['Réglage',`${d.puissance} %, ${d.vitesse} mm/min, ${d.passes} passe(s)`],...(q.ordre.some(t=>t.traits)?[['Gravure',`${etat.barres.puissance} %, ${etat.barres.vitesse} mm/min (à tester)`]]:[]),['Contour extérieur',etat.machine.bords?'Non découpé':'Découpé en dernier'],['Durée estimée',duree(q.duree)]);
-    c.push(el('p',{},res.reprises?(n?'Lance d’abord le « Contrôle » pour vérifier le calage.':'Lance d’abord le « Cadre » pour vérifier le calage.'):'Lance d’abord le « Contour à vide » pour vérifier la position.'));
+    c.push(el('p',{},res.reprises?((q.pos??n)?'Lance d’abord le « Contrôle » pour vérifier le calage.':'Lance d’abord le « Cadre » pour vérifier le calage.'):'Lance d’abord le « Contour à vide » pour vérifier la position.'));
   }else if(genre==='vide'||etat.machine.viseur==='croix')l.push(['Laser','Éteint']);
   else{l.push(['Laser',`Allumé très faible (${fr(etat.reprises.pointage)} %)`]);c.push(el('p',{className:'alerte rouge'},'Mets tes lunettes de protection : le laser s’allume.'));}
   if(genre==='coupe')c.push(...avertir());
@@ -9522,7 +9620,7 @@ function exporterTout(){
   l.unshift(fichierPosition(etat,res,0,'vide'));
   const faux=l.find(f=>f.defauts.length);if(faux)return refusRelecture(faux.nom,faux.defauts);
   fenetre('Tous les fichiers',[recap([['Nombre de fichiers',String(l.length)],...ligneFace(),['Matière',texteMatiere()],['Point zéro',lieuZero(etat,res)],['Bord gauche de la feuille',texteGauche()],['Durée de découpe',duree(res.mesures.duree)]]),
-    el('p',{},'Ordre : le cadre de la position 1, puis pour chaque position le contrôle et la découpe.'),...avertir()],
+    el('p',{},res.plaques?'Le fichier « cadre » de la plaque 1 sert à vérifier la position, laser éteint. Ensuite, une découpe par plaque.':'Ordre : le cadre de la position 1, puis pour chaque position le contrôle et la découpe.'),...avertir()],
     ()=>{l.forEach((f,i)=>setTimeout(()=>telecharger(f.nom,f.texte,'application/octet-stream'),i*500));});
 }
 function exporterGrille(){
@@ -9532,11 +9630,12 @@ function exporterGrille(){
   fenetre('Grille de test',[recap([['Fichier',f.nom],['Taille',`${fr(f.g.l)} x ${fr(f.g.h)} mm`],['Point zéro',etat.machine.origine==='centre'?'Centre de la grille':'Coin avant gauche de la grille'],['Je vise avec',texteVisee()],['Passes',String(etat.decoupe.passes)]]),
     el('p',{},'Reste à côté de la machine : les réglages lents et forts peuvent faire des flammes.')],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
 }
+const dessins=(ext,f)=>(res.plaques||[{e:etat,r:res}]).map(t=>({nom:nomFichier(t.e,t.r)+ext,texte:f(t.e,t.r)})),envoyer=(L,type)=>L.forEach((f,i)=>i?setTimeout(()=>telecharger(f.nom,f.texte,type),i*500):telecharger(f.nom,f.texte,type));
 function exporterSvg(){
   calculMaintenant();
   if(res.bloque)return refuser('Export refusé',res.alertes.find(a=>a.niveau==='rouge').texte);
-  const nom=nomFichier(etat,res)+'.svg';
-  fenetre('SVG',[recap([['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords?'Absent (bords déjà coupés)':'Présent']])],()=>telecharger(nom,svg(etat,res),'image/svg+xml'));
+  const nom=nomFichier(etat,res)+'.svg',L=dessins('.svg',svg);
+  fenetre('SVG',[recap([L.length>1?['Fichiers',`${L.length}, un par plaque`]:['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords?'Absent (bords déjà coupés)':'Présent']])],()=>envoyer(L,'image/svg+xml'));
 }
 function rapport(){
   const m=res.mesures,d=etatDepart(),l=[`RAPPORT ATELIER PANNEAUX ${EDITION}`,`Écran : ${innerWidth} x ${innerHeight}`,
@@ -9563,9 +9662,9 @@ async function copierTexte(t,ok,titre){
 function exporterDxf(){
   calculMaintenant();
   if(res.bloque)return refuser('Export refusé',res.alertes.find(a=>a.niveau==='rouge').texte);
-  const nom=nomFichier(etat,res)+'.dxf';
-  fenetre('DXF',[recap([['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords?'Absent (bords déjà coupés)':'Présent']])],
-    ()=>telecharger(nom,dxf(etat,res),'application/dxf'));
+  const nom=nomFichier(etat,res)+'.dxf',L=dessins('.dxf',dxf);
+  fenetre('DXF',[recap([L.length>1?['Fichiers',`${L.length}, un par plaque`]:['Fichier',nom],...ligneFace(),['Unité','millimètre'],['Cotes',etat.machine.dxfKerf?'Trajet du laser (kerf appliqué)':'Cotes finies (sans kerf)'],['Contour extérieur',etat.machine.bords?'Absent (bords déjà coupés)':'Présent']])],
+    ()=>envoyer(L,'application/dxf'));
 }
 async function importer(f){
   let b;try{b=JSON.parse(await f.text());}catch(_){b=null;}
@@ -9951,13 +10050,14 @@ function decouperPlanche(src){
     if(t.g)return placer(null,t.g);
     if(!t.pris&&cases().length>=MAX)return informer(`${MAX} images au plus sur une planche.`);t.pris=!t.pris;peindre();});
   const lig=(t,s)=>el('tr',{},el('th',{},t),el('td',{},s)),coche=(i,t)=>el('tr',{},el('td',{colSpan:2,className:'coche val'},el('label',{},i,t)));
+  const sep=el('input',{type:'checkbox',checked:etat.plaques.actif});
   auto();
   fenetre('Découper une planche d’images',[el('p',{className:'aide'},'Chaque image numérotée ira dans sa case. Touche une image pour l’enlever ou la remettre.'),c,info,
     el('div',{className:'boutons'},bouton('Recherche automatique',auto),bouton('Tout garder',()=>{for(const b of L)if(!b.pris&&cases().length<MAX)b.pris=true;peindre();}),bouton('Tout enlever',()=>{F=null;L.forEach(b=>{b.pris=false;delete b.g;});peindre();}),bFus,bSep),vues,
     el('p',{className:'aide'},'« Fusionner des images » : touche 2 ou 3 images, place-les avec le doigt, elles ne font plus qu’une case.'),
     el('p',{className:'aide'},'Si la séparation est mauvaise, donne le nombre de colonnes et de lignes de la planche.'),
-    el('table',{},el('tbody',{},lig('Colonnes',nx),lig('Lignes',ny),lig('Cadrage',cadrage),coche(inv,'Le bois est en blanc'),coche(cadre,'Enlever le cadre de chaque image'))),
-    el('p',{className:'aide'},'« Le bois est en blanc » : coche si les panneaux sont blancs sur un fond foncé. Le cadre s’enlève car le panneau fait déjà le sien.')],()=>{
+    el('table',{},el('tbody',{},lig('Colonnes',nx),lig('Lignes',ny),lig('Cadrage',cadrage),coche(inv,'Le bois est en blanc'),coche(cadre,'Enlever le cadre de chaque image'),coche(sep,'Une plaque séparée par image'))),
+    el('p',{className:'aide'},'« Le bois est en blanc » : coche si les panneaux sont blancs sur un fond foncé. Le cadre s’enlève car le panneau fait déjà le sien. « Une plaque séparée » : un fichier de découpe par image, au lieu d’une seule grande planche.')],()=>{
     if(F&&F.length){informer('Termine la fusion : « Placer les images », ou annule-la.');return false;}
     const pris=cases();if(!pris.length||(pris.length<2&&!pris[0].g)){informer('Garde au moins 2 images.');return false;}
     if(pris.length===1){garderSource(0,pris[0].g.src);etat.motif.type='image';reglerImage(0);return;}   // tout en un seul dessin : image principale
@@ -9965,10 +10065,18 @@ function decouperPlanche(src){
     if(V.some(v=>v.points>60000)){informer('Dessin trop détaillé.');return false;}
     const vides=V.map((v,i)=>v.c.length?0:i+1).filter(Boolean);if(vides.length){informer(`Case ${vides.join(', ')} : rien à découper. Enlève-la ou change « Le bois est en blanc ».`);return false;}
     const B=etat.barres,N=pris.length;etat.motif.type='image';
-    if((B.nh+1)*(B.nv+1)!==N||B.passage!=='tableaux'){if((B.nh+1)*(B.nv+1)!==N){B.nv=0;B.nh=N-1;}B.passage='tableaux';B.egales=true;const h=hauteurCases(etat);if(h!==null)etat.panneau.h=h;}
+    if(sep.checked){
+      // La grille déjà choisie est gardée si elle convient ; sinon une colonne, ou plusieurs si c'est trop haut
+      const Q=etat.plaques,my=Math.min(11,Math.floor(3000/Q.h)),mx=Math.min(7,Math.floor(3000/Q.l));
+      if(mx*my<N){informer(`${mx*my} plaques au plus avec cette taille.`);return false;}
+      if(!Q.actif&&etat.structure.actif)etat.panneau.retrait=8;Q.actif=true;
+      if(Q.nx*Q.ny!==N){const l=Array.from({length:mx},(_,i)=>i+1).filter(x=>Math.ceil(N/x)<=my);Q.nx=l.find(x=>N%x===0)||l[0];Q.ny=Math.ceil(N/Q.nx);}
+      accorder(etat);
+    }else etat.plaques.actif=false;
+    if((B.nh+1)*(B.nv+1)!==N&&!sep.checked||B.passage!=='tableaux'){if((B.nh+1)*(B.nv+1)!==N){B.nv=0;B.nh=N-1;}B.passage='tableaux';B.egales=true;const h=hauteurCases(etat);if(h!==null)etat.panneau.h=h;}
     etat.images=[];sourcesCases.clear();
     V.forEach((v,i)=>{poserCase(i+1,{cadrage:cadrage.value,nom:`${src.nom.replace(/\.\w+$/,'').slice(0,60)} ${i+1}`,l:v.l,h:v.h,c:v.c});sourcesCases.set(i+1,S[i]);});
-    mode='matiere';valider(true);informer(`${N} images, une par case. Panneau de ${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm.`);
+    mode='matiere';valider(true);informer(sep.checked?`${N} images, ${etat.plaques.nx*etat.plaques.ny} plaques de ${fr(etat.plaques.l)} x ${fr(etat.plaques.h)} mm.`:`${N} images, une par case. Panneau de ${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm.`);
   },'large');
 }
 
@@ -10013,7 +10121,7 @@ function recentrer(){
 }
 function preparerTraces(){
   const c=(p,pts,ouvert)=>{pts.forEach((q,i)=>i?p.lineTo(q[0],q[1]):p.moveTo(q[0],q[1]));if(!ouvert)p.closePath();};
-  const bois=new Path2D();c(bois,res.contour);for(const t of res.trous){c(bois,t.nominal);for(const i of t.iles||[])c(bois,i);}
+  const bois=new Path2D();for(const q of res.contours||[res.contour])c(bois,q);for(const t of res.trous){c(bois,t.nominal);for(const i of t.iles||[])c(bois,i);}
   const chute=new Path2D();for(const i of res.tombent)c(chute,i);
   const lesPonts=new Path2D();for(const p of res.ponts)for(const q of contourPont(p,etat.ponts.largeur))c(lesPonts,versMm(q));
   const zone=new Path2D();for(const z of res.zone)c(zone,z);
@@ -10079,7 +10187,7 @@ function peindre(){
   }
   ecran();ctx.fillStyle='#5b645f';ctx.font='13px system-ui,Roboto,sans-serif';ctx.textAlign='center';ctx.textBaseline='top';
   const bz=enEntier()?0:Math.min(0,...(mode==='reprises'&&posVue&&res.reprises?[res.positions[posVue-1].boite]:res.positions.map(q=>q.boite)).map(b=>b.y0)),yb=mode==='reprises'&&posVue&&res.reprises?res.positions[posVue-1].boite.y0:bz;
-  ctx.fillText(!enEntier()?'Avant de la machine (ton côté)':`${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm`+(res.double?res.face==='avant'?', vu de devant':', vu de derrière':''),vue.x+k*etat.panneau.l/2,vue.y-k*yb+7);
+  ctx.fillText(!enEntier()?'Avant de la machine (ton côté)':`${fr(etat.panneau.l)} x ${fr(etat.panneau.h)} mm`+(res.plaques?`, ${res.plaques.length} plaques`:'')+(res.double?res.face==='avant'?', vu de devant':', vu de derrière':''),vue.x+k*etat.panneau.l/2,vue.y-k*yb+7);
 }
 /* Les tubes derrière la feuille, et la feuille opposée vue dans les trous */
 function peindreStructure(k,px){
@@ -10104,7 +10212,7 @@ function peindreGravure(px){
 /* Positions successives : toutes ensemble, ou une seule (déjà découpé en blanc, à découper en couleur) */
 function peindreReprises(k,px){
   const P=res.positions,p=posVue&&res.reprises?posVue-1:-1;
-  const feuille=new Path2D();res.contour.forEach((q,i)=>i?feuille.lineTo(q[0],q[1]):feuille.moveTo(q[0],q[1]));feuille.closePath();
+  const feuille=new Path2D();for(const l of res.contours||[res.contour]){l.forEach((q,i)=>i?feuille.lineTo(q[0],q[1]):feuille.moveTo(q[0],q[1]));feuille.closePath();}
   ctx.fillStyle='#ecd6b4';ctx.fill(feuille);ctx.strokeStyle='#7a5628';ctx.lineWidth=px(1);ctx.stroke(feuille);
   P.forEach((_,n)=>{
     ctx.fillStyle=p<0||n===p?TEINTES[n%4]:n<p?'#fff':'#e2c79d';ctx.fill(traces.parPos[n],'evenodd');
@@ -10124,7 +10232,7 @@ function peindreReprises(k,px){
     ctx.setLineDash(p<0?[px(6),px(4)]:[]);ctx.strokeStyle=TEINTES[n%4];ctx.lineWidth=px(p<0?1.5:2.5);ctx.strokeRect(b.x0-e,b.y0,b.x1-b.x0+2*e,b.y1-b.y0);ctx.setLineDash([]);
   });
   const r=devicePixelRatio||1;ctx.setTransform(r,0,0,r,0,0);ctx.font='600 13px system-ui,Roboto,sans-serif';ctx.textAlign='left';ctx.textBaseline='middle';
-  if(p<0&&res.reprises)P.forEach((q,n)=>{ctx.fillStyle=TEINTES[n%4];ctx.fillText(`Position ${n+1}`,vue.x+k*Math.max(q.boite.x1,etat.panneau.l)+14,vue.y-k*(q.boite.y0+q.boite.y1)/2);});
+  if(p<0&&res.reprises)P.forEach((q,n)=>{ctx.fillStyle=TEINTES[n%4];if(q.plaque){if(q.pos)return;const [X,Y]=[vue.x+k*((q.plaque-1)%etat.plaques.nx+0.5)*etat.plaques.l,vue.y-k*(etat.panneau.h-(Math.floor((q.plaque-1)/etat.plaques.nx)+0.5)*etat.plaques.h)],x=res.face==='arriere'?2*vue.x+k*etat.panneau.l-X:X;ctx.beginPath();ctx.arc(x,Y,15,0,7);ctx.fillStyle='#1557b0';ctx.fill();ctx.fillStyle='#fff';ctx.textAlign='center';ctx.fillText(q.plaque,x,Y+1);return;}ctx.fillText(`Position ${n+1}`,vue.x+k*Math.max(q.boite.x1,etat.panneau.l)+14,vue.y-k*(q.boite.y0+q.boite.y1)/2);});
   if(p>=0){const z=P[p].zero;ctx.strokeStyle='#000';ctx.lineWidth=2;ctx.beginPath();const X=vue.x+k*z[0],Y=vue.y-k*z[1];ctx.moveTo(X-11,Y);ctx.lineTo(X+11,Y);ctx.moveTo(X,Y-11);ctx.lineTo(X,Y+11);ctx.moveTo(X+6,Y);ctx.arc(X,Y,6,0,7);ctx.stroke();}
 }
 function zoomer(f,x,y){
@@ -10238,7 +10346,7 @@ function calculerAutre(){
   try{o.jour=100*Math.abs(booleen(CL.ClipType.ctIntersection,ch(res,false),ch(o,true)).reduce((s,c)=>s+aireCl(c),0))/(L*etat.panneau.h);}catch(_){}
   for(const a of o.alertes)if(!res.alertes.some(b=>b.texte===a.texte))res.alertes.push({niveau:a.niveau,texte:nom+a.texte});
   autre=o;const p=new Path2D(),c=pts=>{pts.forEach((q,i)=>i?p.lineTo(q[0],q[1]):p.moveTo(q[0],q[1]));p.closePath();};
-  c(o.contour);for(const t of o.trous){c(t.nominal);for(const i of t.iles||[])c(i);}traces.autre=p;
+  for(const q of o.contours||[o.contour])c(q);for(const t of o.trous){c(t.nominal);for(const i of t.iles||[])c(i);}traces.autre=p;
 }
 /* Recherche des parties trop fines : plus lente, faite un peu après, quand tu as fini de régler */
 function analyser(){
@@ -10279,7 +10387,7 @@ function majVue(){
   else if(mode==='matiere')b.textContent=`${fr(m.trous,0)} trous · ${fr(m.ajoure)} % ajouré · ${duree(m.duree)}`;
   else if(mode==='reprises'){
     const P=res.positions,q=P[posVue-1];
-    b.textContent=!res.reprises?'Une seule position : la feuille ne bouge pas.':q?`Position ${posVue} : `+(posVue>1?`avance de ${fr(q.t-P[posVue-2].t)} mm, `:'')+`règle à ${fr(coteRegle(etat,q))} mm · ${q.trous} trous · ${duree(q.duree)}`:`${P.length} positions · croix noires : repères gravés`;
+    b.textContent=!res.reprises?'Une seule position : la feuille ne bouge pas.':q?(q.plaque?`Plaque ${q.plaque}${q.sur>1?`, position ${q.pos+1} sur ${q.sur}`:''} : `:`Position ${posVue} : `)+((q.plaque?q.pos:posVue>1)?`avance de ${fr(q.t-P[posVue-2].t)} mm, `:'')+`règle à ${fr(coteRegle(etat,q))} mm · ${q.trous} trous · ${duree(q.duree)}`:res.plaques?`${res.plaques.length} plaques · ${P.length} position(s) · ${duree(m.duree)}`:`${P.length} positions · croix noires : repères gravés`;
   }else b.replaceChildren(...[['#1557b0','trous'],...(res.tombent.length?[['#7b2cbf','morceaux libres']]:[]),['#0a7d33','fixations'],['#c62828','contour'],...(res.gravures.length?[['#8a4b1c','gravure']]:[]),['#e39a2d','à vide'],['#8a5cc2','zone']].flatMap(([c,t])=>{
     const s=el('span',{className:'legende'});s.style.background=c;return [s,t];}));
 }
