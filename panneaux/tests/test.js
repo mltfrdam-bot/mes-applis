@@ -276,6 +276,30 @@ if(!PARTIE){
       const nan=res.ponts.some(q=>q.f&&q.f.flat().some(v=>!isFinite(v)));if(d.length||nan||res.tombent.length>t0)faux.push([k,d.slice(0,2),nan,t0,res.tombent.length]);}
     etat=normaliser(JSON.parse(garde));calculMaintenant();return {n,faux};});
   test('ponts au hasard',ha.n>100&&!ha.faux.length,JSON.stringify(ha).slice(0,600));
+  // Cercle refait bien rond : trait tremblé et interrompu, avec un bras large qui ne doit pas bouger
+  await p.evaluate(()=>{window.garde=JSON.stringify(etat);});
+  const rondA=await p.evaluate(()=>{const base=()=>{const e=etatDepart();e.panneau.trous=false;e.motif.type='image';e.motif.finesse=0;e.ponts.auto=false;
+      const cadre=[0,0,350,0,350,350,0,350],T=(d,s)=>{const l=[];const N=200;for(let i=0;i<=N;i++){const a=0.9+(2*Math.PI-1.1)*i/N,r=110+4*Math.sin(3*a)+1.5*Math.sin(11*a)+d;l.push([175+r*Math.cos(a),175+r*Math.sin(a)]);}return s?l.reverse():l;};
+      const v=booleen(CL.ClipType.ctDifference,[versCl([[1,1],[349,1],[349,349],[1,349]])],[versCl([...T(4),...T(-4,1)]),versCl([[-5,160],[90,160],[90,200],[-5,200]])].map(c=>{if(!CL.Clipper.Orientation(c))c.reverse();return c;}));
+      Object.assign(e.image,{l:350,h:350,c:v.map(c=>versMm(c).flat())});return e;};
+    const profil=(e)=>{const r=calculer(e),c=[r.contour,...r.trous.flatMap(t=>[t.nominal,...(t.iles||[])])],R=[];const dans=q=>c.reduce((n,l)=>{let z=false;for(let i=0,j=l.length-1;i<l.length;j=i++)if((l[i][1]>q[1])!==(l[j][1]>q[1])&&q[0]<(l[j][0]-l[i][0])*(q[1]-l[i][1])/(l[j][1]-l[i][1])+l[i][0])z=!z;return n+z;},0)%2===1;
+      return {dans,d:r.positions.length?r.positions.flatMap((q,i)=>fichierPosition(e,r,i,'coupe').defauts):[],hz:r.horsZone,k:r.versDessin.k()};};
+    const R={};for(const [n,g] of [['simple',()=>{}],['etire',e=>{e.panneau.h=378;e.image.cadrage='etirer';}],['copies',e=>{e.image.nx=2;e.panneau.l=390;}],['ecartee',e=>{e.barres.nh=1;e.barres.passage='ecartee';e.panneau.h=420;}],['tableaux',e=>{e.barres.nh=1;e.barres.passage='tableaux';e.panneau.h=760;}],['epais',e=>{e.image.epaissir=1;e.image.anneau=14;}]]){
+      etat=normaliser(base());g(etat);valider(true);calculMaintenant();const v=q=>{const im=etat.image,L=im.nx*im.l+(im.nx-1)*im.ecart/100*im.l;return [q[0]-L/2,q[1]-im.h/2];};
+      // Points approximatifs, décalés de quelques mm : du dessin vers le panneau en inversant versDessin
+      const inverse=d=>{let q=[etat.panneau.l/2,n==='tableaux'?etat.panneau.h/4:etat.panneau.h/2];for(let i=0;i<60;i++){const z=res.versDessin(q),a=res.versDessin([q[0]+1,q[1]]),b=res.versDessin([q[0],q[1]+1]);q=[q[0]+(d[0]-z[0])/(a[0]-z[0]),q[1]+(d[1]-z[1])/(b[1]-z[1])*0.9];}return q;};
+      const kk=res.versDessin.k(),pt=a=>inverse(v([175+107*Math.cos(a),175+107*Math.sin(a)]));
+      changerModeRond(true);if(n==='simple'){const A=pt(-0.1),B=pt(1.2);etat.ponts.plus=[[...res.versDessin(A),...res.versDessin(B)],[...res.versDessin([25,60]),...res.versDessin([60,60])]];}
+      for(const a of [1.2,2.4,4.5])toucherRond(pt(a));calculMaintenant();const c=etat.image.ronds[0],q=profil(etat),o={c,n:etat.image.ronds.length,plus:etat.ponts.plus.length,d:q.d,hz:q.hz,k:q.k};
+      if(c&&['simple','epais','etire'].includes(n)){const P=(a,r)=>inverse(v([c[0]+r*Math.cos(a),c[1]+r*Math.sin(a)/q.k])),e=(etat.image.anneau?(14-0)/Math.hypot(...[0,1].map(i=>inverse(v([1,0]))[i]-inverse(v([0,0]))[i])):c[3])/2;let f=0;
+        for(let i=0;i<180;i++){const a=i*Math.PI/90;if(Math.abs(a-Math.PI)<0.35)continue;for(const [r,w] of [[c[2],1],[c[2]+e-0.4,1],[c[2]-e+0.4,1],[c[2]+e+0.5,0],[c[2]-e-0.5,0]])if(q.dans(P(a,r))!==!!w){f++;(o.ou??=[]).push([i,+(r-c[2]).toFixed(2),w]);}}o.f=f;
+        o.bras=[20,40,60,80].every(x=>q.dans(inverse(v([x,180]))))&&[20,40,55].every(x=>!q.dans(inverse(v([x,145]))));}
+      if(n==='simple'){const s=JSON.stringify(normaliser(JSON.parse(JSON.stringify(etat))).image.ronds)===JSON.stringify(etat.image.ronds);toucherRond(pt(2.4));o.garde=s;o.retire=etat.image.ronds.length;for(const a of [1,1.01,1.02])toucherRond([200+a,200]);o.rate=etat.image.ronds.length;}
+      changerModeRond(false);R[n]=o;}
+    return R;});
+  for(const [n,o] of Object.entries(rondA)){test('cercle refait '+n,o.n===1&&!o.d.length&&!o.hz,JSON.stringify(o));if('f' in o)test('cercle parfait '+n,o.f===0&&o.bras,JSON.stringify(o));}
+  test('cercle : ponts inutiles enlevés, les autres gardés',rondA.simple.plus===1&&rondA.simple.garde,JSON.stringify(rondA.simple));test('cercle : retour au dessin, et refus sans cercle',rondA.simple.retire===0&&rondA.simple.rate===0);
+  await p.evaluate(()=>{etat=normaliser(JSON.parse(window.garde));valider(true);});await p.waitForTimeout(400);
   const gp=await morceauxBois({ponts:{graver:true}});test('ponts gravés',gp.grav>=6&&!gp.defauts.length&&/S150 F6000/.test(gp.nc[0]),gp.grav);
   for(const passage of ['gravure','cachee','ecartee'])for(const cadrage of ['contenir','couvrir','etirer']){
     const v=await morceauxBois({barres:{nv:1,nh:1,passage},image:{cadrage},panneau:{h:380}});test(`barres et image ${passage} ${cadrage}`,!v.hz&&!v.defauts.length&&v.tailles.length===1&&v.tombent===0,[v.hz,v.defauts,v.tailles]);}

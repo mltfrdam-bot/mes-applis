@@ -80,6 +80,7 @@ p.aide{margin:0;padding:8px 12px}
 .dcorps .boutons{padding:0 0 8px}dialog.large{width:min(860px,96vw)}
 #modePonts{position:absolute;left:8px;top:60px}#modePonts[aria-pressed=true]{background:#ffe9b8;font-weight:700;border-color:#a86f00}
 #faceVue{position:absolute;left:8px;top:112px}#modePonts[hidden]+#faceVue{top:60px}#faceVue[aria-pressed=true]{background:#dbe7f7;font-weight:700;border-color:#1557b0}
+#modeRond{position:absolute;left:8px;top:164px}#faceVue[hidden]+#modeRond{top:112px}#modeRond[aria-pressed=true]{background:#ffe9b8;font-weight:700;border-color:#a86f00}
 #pieces td,#pieces th{padding:4px 6px;font-size:14px;width:auto}#pieces th{background:var(--tete);font-weight:600;height:38px}#pieces .l{width:44px;text-align:center;font-weight:700}#pieces .n{width:54px;text-align:center}
 #impression{display:none}
 @media print{html,body{height:auto;overflow:visible}#appli,#info,dialog{display:none!important}#impression{display:block}#impression svg{display:block;max-width:100%;height:auto;max-height:120mm;margin:4mm auto}#impression h1{font-size:18px}#impression table{margin-bottom:5mm}#impression td,#impression th{height:auto;padding:4px 6px;width:auto;border:1px solid #888}}
@@ -127,6 +128,7 @@ dialog::backdrop{background:rgba(20,30,24,.45)}
    <button id="recentrer" type="button">Recentrer</button>
    <button id="modePonts" type="button" aria-pressed="false">Ponts</button>
    <button id="faceVue" type="button" aria-pressed="false" hidden>Face avant</button>
+   <button id="modeRond" type="button" aria-pressed="false">Rond</button>
    <div id="zoom"><button type="button" id="plus" aria-label="Zoomer">+</button><button type="button" id="moins" aria-label="Dézoomer">−</button></div>
   </div>
   <div id="ordre"><label for="curseur" id="nomCurseur">Ordre</label><input type="range" id="curseur" min="0" step="1"><output id="rang"></output></div>
@@ -7837,7 +7839,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '4.3';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '4.4';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7866,7 +7868,7 @@ function etatDepart(){
     reprises:{sens:'pousser',arrondi:'10',depassement:3,erreur:2,mini:6,croix:true,taille:6,puissance:10,vitesse:3000,pointage:1},
     marche:{cle:'',faits:[]},marcheAr:{cle:'',faits:[]},
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
-    image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,nom:'',l:0,h:0,c:[]},
+    image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,anneau:0,nom:'',l:0,h:0,c:[],ronds:[]},
     ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,epouser:true,plus:[],moins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
       v1:100,v2:200,v3:300,v4:400,v5:500,v6:600,h1:300,h2:600,h3:900,h4:1200,h5:1500,h6:1800,h7:2000,h8:2100,h9:2200,h10:2300},
@@ -7928,6 +7930,7 @@ const CHAMPS = {
   'image.nx':['Répéter en largeur','',1,10,1,0,'Nombre de copies côte à côte.'],
   'image.ny':['Répéter en hauteur','',1,20,1,0,'Nombre de copies l’une au-dessus de l’autre.'],
   'image.ecart':['Espace entre les copies','%',0,100,5,0,'En pourcentage de la largeur de l’image. Laisse du bois entre les copies.'],
+  'image.anneau':['Épaisseur des cercles','mm',0,60,0.5,1,'Largeur du bois des cercles refaits. 0 = comme sur le dessin.'],
   'image.epaissir':['Épaissir les traits','mm',0,10,0.5,1,'Ajoute du bois tout autour du dessin, de chaque côté. Utile si des parties sont trop fines.'],
   'ponts.largeur':['Largeur des ponts','mm',0.5,30,0.5,1,'4 mm pour le contreplaqué de 3 mm, 1,5 mm pour le papier.'],
   'ponts.nombre':['Ponts par morceau','',1,2,1,0,'2 ponts tiennent mieux qu’un seul.'],
@@ -8017,6 +8020,7 @@ function normaliser(brut){
   const im=brut.image;
   if(im&&im.l>0&&im.h>0&&im.l<1e5&&im.h<1e5&&Array.isArray(im.c)){
     e.image.c=im.c.filter(l=>Array.isArray(l)&&l.length>=6&&l.length%2===0&&nombres(l,l.length)).slice(0,20000);
+    if(Array.isArray(im.ronds))e.image.ronds=im.ronds.filter(q=>nombres(q,4)&&q[2]>0&&q[3]>0).slice(0,20);
     e.image.l=im.l;e.image.h=im.h;e.image.nom=String(im.nom||'image').slice(0,80);
   }
   if(Array.isArray(brut.matieres)){
@@ -8270,6 +8274,64 @@ function rectanglePont([a,b],l){
   const p=[a[0]-u[0]*x,a[1]-u[1]*x],q=[b[0]+u[0]*x,b[1]+u[1]*x];
   const c=versCl([[p[0]-v[0],p[1]-v[1]],[q[0]-v[0],q[1]-v[1]],[q[0]+v[0],q[1]+v[1]],[p[0]+v[0],p[1]+v[1]]]);if(!CL.Clipper.Orientation(c))c.reverse();return c;
 }
+/* ---------- Cercles remis bien ronds ----------
+   Un cercle : [x, y, rayon, épaisseur], dans le repère de l'image. k : étirement en hauteur par rapport à la largeur.
+   Pour chaque direction autour du centre, on cherche le trait de bois fin le plus proche du rayon.
+   Là où le bois est large (bras, barre, main), on ne touche à rien. */
+const TOURS=360;
+function traitsAutour(c,[x,y,r],k,ecart,finMax){
+  const seuils=Array.from({length:TOURS},()=>[]);
+  for(const l of c)for(let i=0,n=l.length;i<n;i+=2){
+    const ax=l[i]-x,ay=(l[i+1]-y)*k,bx=l[(i+2)%n]-x,by=(l[(i+3)%n]-y)*k;let a=Math.atan2(ay,ax),d=Math.atan2(by,bx)-a;
+    if(d>Math.PI)d-=2*Math.PI;else if(d<-Math.PI)d+=2*Math.PI;if(!d)continue;
+    const p=2*Math.PI/TOURS,u=Math.min(a,a+d)/p,v=Math.max(a,a+d)/p,aire=ax*by-ay*bx;
+    for(let j=Math.floor(u)+1;j<=v;j++){const t=j*p,z=Math.cos(t)*(by-ay)-Math.sin(t)*(bx-ax);if(z)seuils[(j%TOURS+TOURS)%TOURS].push(aire/z);}
+  }
+  return seuils.map(s=>{
+    s=s.filter(v=>v>0).sort((a,b)=>a-b);let m=null;
+    // Au-delà du dernier bord c'est du bois ; chaque bord fait passer du bois au vide
+    for(let i=s.length-2;i>=1;i-=2){const a=s[i-1],b=s[i],d=Math.abs((a+b)/2-r);if(b-a<=finMax&&d<=ecart&&(!m||d<m.d))m={a,b,d};}
+    return m;
+  });
+}
+/* Cherche le cercle du dessin qui passe près de trois points. Renvoie [x,y,r,épaisseur] ou null. */
+function trouverRond(im,pts,k){
+  const [[ax,ay],[bx,by],[cx,cy]]=pts.map(q=>[q[0],q[1]*k]),D=2*(ax*(by-cy)+bx*(cy-ay)+cx*(ay-by));if(Math.abs(D)<1e-6)return null;
+  const A=ax*ax+ay*ay,B=bx*bx+by*by,C=cx*cx+cy*cy;let x=(A*(by-cy)+B*(cy-ay)+C*(ay-by))/D,y=(A*(cx-bx)+B*(ax-cx)+C*(bx-ax))/D,r=Math.hypot(ax-x,ay-y),ep=0,n=0;
+  if(r>3*Math.max(im.l,im.h*k))return null;
+  for(let tour=0;tour<10;tour++){
+    const M=[];traitsAutour(im.c,[x,y/k,r],k,r*(tour<3?0.12:0.07),r*0.16).forEach((t,j)=>{if(t){const a=j*2*Math.PI/TOURS,m=(t.a+t.b)/2;M.push({x:x+m*Math.cos(a),y:y+m*Math.sin(a),e:t.b-t.a,d:t.d});}});
+    if(M.length<TOURS/8)return null;
+    // On écarte ce qui s'éloigne trop : ce ne sont pas des morceaux du cercle
+    const tri=v=>v.sort((a,b)=>a-b)[v.length>>1],med=tri(M.map(q=>q.d)),G=M.filter(q=>q.d<=Math.max(3*med,r*0.01));
+    // Cercle des moindres carrés, autour du centre actuel
+    let s=[0,0,0,0,0,0,0,0];for(const q of G){const u=q.x-x,v=q.y-y,z=u*u+v*v;s[0]+=u;s[1]+=v;s[2]+=u*u;s[3]+=v*v;s[4]+=u*v;s[5]+=z;s[6]+=u*z;s[7]+=v*z;}
+    const g=G.length,a=s[2]-s[0]*s[0]/g,b=s[4]-s[0]*s[1]/g,c=s[3]-s[1]*s[1]/g,e=(s[6]-s[0]*s[5]/g)/2,f=(s[7]-s[1]*s[5]/g)/2,det=a*c-b*b;if(Math.abs(det)<1e-9)return null;
+    const u=(e*c-f*b)/det,v=(a*f-b*e)/det;r=Math.sqrt(Math.max(0,s[5]/g-2*(u*s[0]+v*s[1])/g+u*u+v*v));x+=u;y+=v;ep=tri(G.map(q=>q.e));n=g;
+  }
+  return n>=TOURS/8&&r>ep&&[x,y,r,ep].every(isFinite)?[x,y/k,r,ep]:null;
+}
+let rondsVus=null;
+/* Vides de l'image, une fois les cercles refaits. epaisseur : en unités de l'image, 0 = celle du dessin */
+function videsRonds(im,k,epaisseur){
+  if(!im.ronds.length)return im.c;
+  const cle=JSON.stringify([im.ronds,k,epaisseur,im.l,im.h,im.c.length]),c0=im.c;
+  if(rondsVus&&rondsVus.cle===cle&&(rondsVus.c0===c0||JSON.stringify(rondsVus.c0)===JSON.stringify(c0)))return rondsVus.c;
+  const chemin=l=>{const c=[];for(let i=0;i<l.length;i+=2)c.push([l[i],l[i+1]]);return versCl(c);};
+  let v=CL.Clipper.SimplifyPolygons(c0.map(chemin),CL.PolyFillType.pftEvenOdd);
+  for(const [x,y,r,ep] of im.ronds){
+    const e=epaisseur||ep,p=2*Math.PI/TOURS,P=(a,d)=>[x+d*Math.cos(a),y+d*Math.sin(a)/k],enleve=[],sens=q=>{const c=versCl(q);if(!CL.Clipper.Orientation(c))c.reverse();return c;};
+    traitsAutour(c0,[x,y,r],k,Math.max(r*0.07,ep),Math.max(ep*2.2,r*0.05)).forEach((t,j)=>{if(t){const a=j*p,h=p*0.52,m=ep*0.35;enleve.push(sens([P(a-h,t.a-m),P(a+h,t.a-m),P(a+h,t.b+m),P(a-h,t.b+m)]));}});
+    if(enleve.length)v=booleen(CL.ClipType.ctUnion,v,enleve);
+    const tour=d=>Array.from({length:TOURS},(_,j)=>P(j*p,d));
+    const anneau=booleen(CL.ClipType.ctDifference,[sens(tour(r+e/2))],[sens(tour(Math.max(0.01,r-e/2)))]),marge=2*r+im.l+im.h;
+    // Petits restes de l'ancien trait, collés au cercle et à rien d'autre
+    const restes=regions(CL.ClipType.ctDifference,[rect(x-marge,y-marge,x+marge,y+marge)],[...v,...anneau]).filter(g=>Math.abs(aireCl(g.cl))<6*ep*ep&&versMm(g.cl).every(q=>Math.abs(Math.hypot(q[0]-x,(q[1]-y)*k)-r)<e/2+2.5*ep));
+    if(restes.length)v=booleen(CL.ClipType.ctUnion,v,decaler(restes.map(g=>g.cl),0.02));
+    v=booleen(CL.ClipType.ctDifference,v,anneau);
+  }
+  const c=v.map(q=>versMm(q).flat());rondsVus={cle,c0,c};return c;
+}
 /* Pont qui prolonge les bords des deux morceaux reliés. bords : contours des vides, en mm. Renvoie un contour en mm.
    À chaque bout, on mesure le bois de part et d'autre du pont en s'y enfonçant peu à peu : cela donne la largeur
    et la direction de chaque bord. Une courbe douce relie ensuite les bords des deux bouts. */
@@ -8439,12 +8501,12 @@ function calculer(e,face='avant'){
     // Les ponts posés à la main suivent le dessin : ils sont gardés dans son repère
     cadrer();const general=repere();
     versFeuille=[q=>{const d=general.vers(q),c=celluleDe(d,true);return [d[0]+c.dx,d[1]+c.dy];}];
-    versDessin=q=>{const c=celluleDe(q,false);return general.dess([q[0]-c.dx,q[1]-c.dy]);};
+    versDessin=q=>{const c=celluleDe(q,false);return general.dess([q[0]-c.dx,q[1]-c.dy]);};versDessin.k=()=>fy/fx;
     const placerImage=()=>{
-      const ch=[],ga=im.ecart/100*im.l,versD=repere().vers;
+      const ch=[],ga=im.ecart/100*im.l,versD=repere().vers,taille=Math.abs(fx*ech),vides=videsRonds(im,fy/fx,im.anneau?Math.max(0.2,im.anneau-2*im.epaissir)/taille:0);
       for(let j=0;j<im.ny;j++)for(let i=0;i<im.nx;i++){
         const x=-imL/2+i*(im.l+ga),y=-imH/2+j*(im.h+ga);
-        for(const l of im.c){const c=[];for(let k=0;k<l.length;k+=2)c.push(versD([x+l[k],y+l[k+1]]));ch.push(versCl(c));}
+        for(const l of vides){const c=[];for(let k=0;k<l.length;k+=2)c.push(versD([x+l[k],y+l[k+1]]));ch.push(versCl(c));}
       }
       let v=CL.Clipper.SimplifyPolygons(ch,CL.PolyFillType.pftEvenOdd);
       if(im.epaissir>0)v=decaler(v,-im.epaissir);
@@ -8501,7 +8563,7 @@ function calculer(e,face='avant'){
       // Une image répétée : un pont posé à la main vaut pour tous les tableaux
       if(enTableaux&&estImage&&reperes.length){
         versFeuille=reperes.map(([,r])=>r.vers);
-        versDessin=q=>{let r=null,d=1/0;for(const [c,v] of reperes){const x=Math.max(c.x0-q[0],q[0]-c.x1,0)+Math.max(c.y0-q[1],q[1]-c.y1,0);if(x<d){d=x;r=v;}}return r.dess(q);};
+        versDessin=q=>{let r=null,d=1/0;for(const [c,v] of reperes){const x=Math.max(c.x0-q[0],q[0]-c.x1,0)+Math.max(c.y0-q[1],q[1]-c.y1,0);if(x<d){d=x;r=v;}}return r.dess(q);};versDessin.k=()=>fy/fx;
       }
     }catch(err){
       if(err.message!=='trop')throw err;
@@ -8542,7 +8604,7 @@ function calculer(e,face='avant'){
     for(const g of gravures){g.nominal=ret(g.nominal);g.iles=g.iles.map(ret);g.traits=g.traits.map(t=>t.map(M));g.b=etendue(g.traits);}
     for(const q of pose.ponts){q.s=q.s.map(M);if(q.f)q.f=q.f.map(M);}
     for(const t of os.tubes)t.r=retR(t.r);
-    barresR=barresR.map(retR);zoneR=zoneR.map(ret);const v=versDessin;versDessin=q=>v(M(q));
+    barresR=barresR.map(retR);zoneR=zoneR.map(ret);const v=versDessin;versDessin=q=>v(M(q));versDessin.k=v.k;
   }
   const tombent=bons.flatMap(t=>t.iles||[]);
   if(m.type==='image'&&!pleine&&!e.image.c.length)orange('Aucune image : appuie sur « Importer une image » dans la section Motif.');
@@ -9141,6 +9203,8 @@ function construire(){
         if(h<20||h>3000)return informer('Cette image donnerait un panneau trop long ou trop court.');
         p.h=h;valider(true);
       },'Garde la largeur et change la hauteur, pour que l’image remplisse le panneau sans bande vide.'),
+      outil('Remettre un cercle bien rond',()=>changerModeRond(!modeRond),'Touche trois points du cercle, bien écartés : il est redessiné parfaitement rond et complet. Touche-le à nouveau pour revenir au dessin. Le bouton « Rond » de l’aperçu fait la même chose.'),
+      siVisible(tableau(...N('image.anneau')),()=>etat.image.ronds.length>0),
       tableau(ligneChoix('image.cadrage'),...N('image.epaissir','image.nx','image.ny')),siVisible(tableau(...N('image.ecart')),()=>etat.image.nx*etat.image.ny>1)),estImage),
     tableau(...N('motif.echelle','motif.rotation','motif.dx','motif.dy'),ligneCoche('motif.miroir')),
     siVisible(tableau(ligneCoche('motif.centrage'),ligneCoche('motif.entiers')),()=>!estImage()),
@@ -9620,7 +9684,7 @@ function reglerImage(){
     calcul();
     if(!v.c.length){informer('Rien à découper avec ces réglages.');return false;}
     if(v.points>60000){informer('Dessin trop détaillé : augmente le lissage ou le nettoyage.');return false;}
-    source.reglages=g;Object.assign(etat.image,{nom:source.nom.slice(0,80),l:v.l,h:v.h,c:v.c});etat.motif.type='image';etat.ponts.plus=[];etat.ponts.moins=[];mode='matiere';valider(true);
+    source.reglages=g;Object.assign(etat.image,{nom:source.nom.slice(0,80),l:v.l,h:v.h,c:v.c,ronds:[]});etat.motif.type='image';etat.ponts.plus=[];etat.ponts.moins=[];mode='matiere';valider(true);
   },'large');
 }
 
@@ -9673,6 +9737,7 @@ function peindre(){
     if(traces.minces){ctx.fillStyle='#f08c00';ctx.fill(traces.minces,'evenodd');ctx.strokeStyle='#f08c00';ctx.lineWidth=px(1.5);ctx.stroke(traces.minces);}
     ctx.fillStyle='#d32f2f';ctx.fill(traces.chute);
     if(modePonts){ctx.fillStyle='rgba(21,87,176,.75)';ctx.fill(traces.lesPonts);ctx.strokeStyle='#0d3b7a';ctx.lineWidth=px(1.5);ctx.stroke(traces.lesPonts);}
+    if(modeRond)for(const q of pointsRond){ctx.beginPath();ctx.arc(q[0],q[1],px(7),0,7);ctx.fillStyle='#1557b0';ctx.fill();ctx.strokeStyle='#fff';ctx.lineWidth=px(2);ctx.stroke();}
     if(etat.barres.voir){ctx.setLineDash([px(7),px(5)]);ctx.lineWidth=px(1);ctx.strokeStyle='rgba(60,70,80,.6)';for(const b of res.barres)ctx.strokeRect(b[0],b[1],b[2]-b[0],b[3]-b[1]);ctx.setLineDash([]);}
   }else if(mode==='reprises')peindreReprises(k,px);
   else if(mode==='structure')peindreStructure(k,px);
@@ -9755,7 +9820,7 @@ function zoomer(f,x,y){
 }
 /* Ponts au doigt */
 let modePonts=false,appui=null;
-function changerModePonts(v){modePonts=v;if(v&&mode!=='matiere'){mode='matiere';majVue();}$('modePonts').setAttribute('aria-pressed',v);informer(v?'Touche un vide pour ajouter un pont, un pont pour l’enlever.':'Ponts au doigt : terminé.');dessiner();}
+function changerModePonts(v){if(v&&modeRond)changerModeRond(false);modePonts=v;if(v&&mode!=='matiere'){mode='matiere';majVue();}$('modePonts').setAttribute('aria-pressed',v);informer(v?'Touche un vide pour ajouter un pont, un pont pour l’enlever.':'Ponts au doigt : terminé.');dessiner();}
 function toucherPont(q){
   if(aAttendre())calculMaintenant();
   const P=etat.ponts,rayon=Math.max(P.largeur/2,12/vue.k),d=p=>{if(p.f&&contourPont(p,P.largeur).some(c=>CL.Clipper.PointInPolygon({X:Math.round(q[0]*U),Y:Math.round(q[1]*U)},c)))return 0;const [a,b]=p.s,u=b[0]-a[0],v=b[1]-a[1],L=u*u+v*v,t=L?borner(((q[0]-a[0])*u+(q[1]-a[1])*v)/L,0,1):0;return Math.hypot(q[0]-a[0]-t*u,q[1]-a[1]-t*v);};
@@ -9780,17 +9845,45 @@ function toucherPont(q){
   if(!r)return;
   P.plus.push([...res.versDessin(r.a),...res.versDessin(r.b)].map(v=>arrondir(v,4)));valider();informer('Pont ajouté.');
 }
+/* Cercles au doigt : trois points sur le cercle, puis il est refait bien rond */
+let modeRond=false,pointsRond=[];
+function changerModeRond(v){
+  if(v&&(etat.motif.type!=='image'||!etat.image.c.length))return informer('Importe d’abord une image.');
+  if(v&&modePonts)changerModePonts(false);modeRond=v;pointsRond=[];if(v&&mode!=='matiere'){mode='matiere';majVue();}
+  $('modeRond').setAttribute('aria-pressed',v);informer(v?'Touche 3 points du cercle, bien écartés.':'Cercle : terminé.');dessiner();
+}
+function toucherRond(q){
+  if(aAttendre())calculMaintenant();
+  const im=etat.image,k=res.versDessin.k?res.versDessin.k():1,ga=im.ecart/100*im.l,L=im.nx*im.l+(im.nx-1)*ga,H=im.ny*im.h+(im.ny-1)*ga;
+  // Du panneau au repère de l'image, dans la copie touchée en premier
+  const dans=z=>{const d=res.versDessin(z);return [d[0]+L/2,d[1]+H/2];},z=dans(q),b=dans([q[0]+1,q[1]]),unite=Math.hypot(b[0]-z[0],(b[1]-z[1])*k);
+  const base=pointsRond.length?dans(pointsRond[0]):z,cx=borner(Math.floor(base[0]/(im.l+ga)),0,im.nx-1)*(im.l+ga),cy=borner(Math.floor(base[1]/(im.h+ga)),0,im.ny-1)*(im.h+ga);
+  const loin=(p,r)=>Math.abs(Math.hypot(p[0]-r[0],(p[1]-r[1])*k)-r[2]);
+  if(!pointsRond.length){
+    const p=[z[0]-cx,z[1]-cy],i=im.ronds.findIndex(r=>loin(p,r)<r[3]/2+Math.max(2,8/vue.k)*unite);
+    if(i>=0){im.ronds.splice(i,1);valider(true);informer('Cercle remis comme sur le dessin.');return;}
+  }
+  pointsRond.push(q);
+  if(pointsRond.length<3){informer(pointsRond.length===1?'Encore 2 points sur le même cercle.':'Encore 1 point sur le même cercle.');dessiner();return;}
+  const pts=pointsRond.map(p=>{const d=dans(p);return [d[0]-cx,d[1]-cy];});pointsRond=[];
+  const r=trouverRond(im,pts,k);if(!r){informer('Pas de cercle trouvé ici. Touche 3 points du trait, bien écartés.');dessiner();return;}
+  im.ronds.push(r.map(v=>arrondir(v,3)));
+  // Les ponts posés pour boucher le cercle ne servent plus : ils le déformeraient
+  const avant=etat.ponts.plus.length,g=v=>[[v[0],v[1]],[v[2],v[3]],[(v[0]+v[2])/2,(v[1]+v[3])/2]].map(d=>[d[0]+L/2-cx,d[1]+H/2-cy]);
+  etat.ponts.plus=etat.ponts.plus.filter(v=>!g(v).every((p,i)=>loin(p,r)<Math.max(r[2]*(i<2?0.12:0.25),r[3]*1.5)));
+  const n=avant-etat.ponts.plus.length;valider(true);informer('Cercle refait bien rond.'+(n?` ${n} pont(s) devenu(s) inutile(s) enlevé(s).`:''));
+}
 const doigts=new Map();
 const place=ev=>{const b=toile.getBoundingClientRect();return [ev.clientX-b.left,ev.clientY-b.top];};
 toile.addEventListener('pointerdown',ev=>{toile.setPointerCapture(ev.pointerId);doigts.set(ev.pointerId,place(ev));appui=doigts.size===1?place(ev):null;});
 toile.addEventListener('pointerup',ev=>{
-  const n=place(ev);if(modePonts&&mode==='matiere'&&appui&&doigts.size===1&&Math.hypot(n[0]-appui[0],n[1]-appui[1])<9)toucherPont([(n[0]-vue.x)/vue.k,(vue.y-n[1])/vue.k]);
+  const n=place(ev);if((modePonts||modeRond)&&mode==='matiere'&&appui&&doigts.size===1&&Math.hypot(n[0]-appui[0],n[1]-appui[1])<9)(modeRond?toucherRond:toucherPont)([(n[0]-vue.x)/vue.k,(vue.y-n[1])/vue.k]);
   appui=null;
 });
 toile.addEventListener('pointermove',ev=>{
   const a=doigts.get(ev.pointerId);if(!a)return;
   const n=place(ev);
-  if(modePonts&&appui&&Math.hypot(n[0]-appui[0],n[1]-appui[1])<9)return;   // petit tremblement du doigt
+  if((modePonts||modeRond)&&appui&&Math.hypot(n[0]-appui[0],n[1]-appui[1])<9)return;   // petit tremblement du doigt
   if(doigts.size===1){vue.x+=n[0]-a[0];vue.y+=n[1]-a[1];vue.libre=true;dessiner();}
   else if(doigts.size===2){
     let autre;for(const [id,q] of doigts)if(id!==ev.pointerId)autre=q;
@@ -9846,7 +9939,7 @@ function majVue(){
   const n=res.ordre.length,m=res.mesures;
   $('aideVue').textContent={matiere:'Le panneau fini : le bois en beige, les vides en blanc'+(res.gravures.length?', la gravure en brun.':'.'),usinage:'Le trajet du laser. Glisse le curseur pour voir l’ordre de découpe.',reprises:res.reprises?'Glisse le curseur pour voir une position à la fois.':'Les positions de la feuille quand elle est plus longue que la machine.',structure:'Les tubes en gris derrière la feuille'+(res.double?', l’autre feuille en brun dans les trous.':'.')}[mode];
   $('ongletStructure').hidden=!etat.structure.actif;$('faceVue').hidden=!res.double;$('faceVue').textContent=`Face ${NOM_FACE[face]}`;$('faceVue').setAttribute('aria-pressed',face==='arriere');
-  $('modePonts').hidden=mode!=='matiere';
+  $('modePonts').hidden=mode!=='matiere';$('modeRond').hidden=mode!=='matiere'||etat.motif.type!=='image'||!etat.image.c.length;
   $('ordre').hidden=!(mode==='usinage'||(mode==='reprises'&&res.reprises));
   const surPos=mode==='reprises',maxi=surPos?res.positions.length:n,val=surPos?posVue:Math.min(rang,n);
   $('nomCurseur').textContent=surPos?'Position':'Ordre';$('curseur').max=maxi;$('curseur').value=val;$('rang').textContent=surPos&&!val?'toutes':`${val} / ${maxi}`;
@@ -9864,7 +9957,7 @@ charger();res=calculer(etat);construire();
 $('annuler').onclick=()=>voyager(passe,futur);
 $('refaire').onclick=()=>voyager(futur,passe);
 $('recentrer').onclick=recentrer;
-$('modePonts').onclick=()=>changerModePonts(!modePonts);
+$('modePonts').onclick=()=>changerModePonts(!modePonts);$('modeRond').onclick=()=>changerModeRond(!modeRond);
 $('faceVue').onclick=changerFace;
 $('plus').onclick=()=>zoomer(1.4,toile.clientWidth/2,toile.clientHeight/2);
 $('moins').onclick=()=>zoomer(1/1.4,toile.clientWidth/2,toile.clientHeight/2);
