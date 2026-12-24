@@ -7859,7 +7859,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '5.8';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '5.9';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9479,7 +9479,7 @@ function construire(){
     ...N('panneau.mh','panneau.mb','panneau.mg','panneau.md','panneau.rayon'),ligneCoche('panneau.trous')),
     siVisible(tableau(...N('panneau.diametre','panneau.garde')),()=>p().trous),siVisible(tableau(...N('panneau.retrait')),()=>p().trous&&(enPlaques()||!(etat.structure.actif&&etat.structure.fixation==='tubes'))));
 
-  const estImage=()=>etat.motif.type==='image',choisir=()=>choisirImage(0),nomImage=note(''),noteQualite=el('p',{});
+  const estImage=()=>etat.motif.type==='image',choisir=()=>choisirFichier(0),nomImage=note(''),noteQualite=el('p',{});
   majs.push(()=>{
     const Q=aAttendre()?null:qualiteImages();if(!Q)return;noteQualite.hidden=!Q.length;if(!Q.length)return;
     const q=Q.reduce((a,b)=>b.mm>a.mm?b:a),bon=q.mm<=0.35,moyen=q.mm<=0.6,ou=q.n?`${etat.lightbox.actif?'Couche':'Case'} ${q.n} : `:'';
@@ -9717,9 +9717,9 @@ function construire(){
   imp.addEventListener('change',()=>{const f=imp.files[0];imp.value='';if(f)importer(f);});
 
   // Pas de filtre « images » : Android ouvrirait sa galerie, sans les dossiers ni les SVG. Le fichier est vérifié à la lecture.
-  const impImage=el('input',{type:'file',id:'fichierImage',hidden:true});
-  impImage.addEventListener('change',()=>{const f=impImage.files[0];impImage.value='';const n=cibleImage;cibleImage=0;if(f)importerImage(f,n);});
-  impImage.addEventListener('cancel',()=>{const b=baseFusion;baseFusion=null;reprendreFusion(cibleImage,b);});
+  const impImage=el('input',{type:'file',id:'fichierImage',multiple:true,hidden:true});
+  impImage.addEventListener('change',()=>{const l=[...impImage.files];impImage.value='';finChoix();const n=cibleImage;cibleImage=0;if(l.length>1&&!(baseFusion&&baseFusion.planche)){const b=baseFusion;baseFusion=null;importerSerie(l.map(f=>()=>lireImage(f)),n,b);}else if(l.length)importerImage(l[0],n);});
+  impImage.addEventListener('cancel',()=>{finChoix();const b=baseFusion;baseFusion=null;reprendreFusion(cibleImage,b);});
   const impBanque=el('input',{type:'file',id:'fichierBanque',multiple:true,hidden:true}),impSauve=el('input',{type:'file',id:'fichierSauveBanque',hidden:true});
   impBanque.addEventListener('change',()=>{const l=[...impBanque.files];impBanque.value='';if(l.length)demanderCategorie(l);});
   impSauve.addEventListener('change',()=>{const f=impSauve.files[0];impSauve.value='';if(f)ouvrirSauveBanque(f);});
@@ -9742,7 +9742,7 @@ function construire(){
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques. Les trous enlevés au doigt ne changent pas.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
-  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0))),aide('Commence ici : ton image devient le dessin à découper.')));
+  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0))),aide('Commence ici : ton image devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes.')));
   $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
 }
 function duree(s){
@@ -9964,9 +9964,12 @@ function nouveau(){
    puis on suit la ligne où le gris passe le seuil : cela donne des contours lisses. */
 const sourcesCases=new Map();let cibleImage=0;   // même chose par case ; case qui attend un fichier (0 = image principale)
 let baseFusion=null;   // premier dessin d'une fusion, pendant qu'on choisit le second
-function choisirFichier(n,base){cibleImage=n;baseFusion=base;$('fichierImage').click();}
+/* Android peut fermer l'appli pendant qu'on cherche l'image, s'il manque de mémoire : une marque permet de le dire à la réouverture */
+const finChoix=()=>{try{sessionStorage.removeItem('atelier-panneaux.choix');}catch(_){}};
+function choisirFichier(n,base=null){cibleImage=n;baseFusion=base;try{sessionStorage.setItem('atelier-panneaux.choix','1');}catch(_){}$('fichierImage').click();}
+addEventListener('pointerdown',finChoix,true);
 /* Avec une banque remplie, on choisit d'abord dedans ; sinon, directement dans les fichiers du téléphone */
-function choisirImage(n,base=null){if(banque.length)ouvrirBanque(n,base);else choisirFichier(n,base);}
+function choisirImage(n,base=null){if(banque.length)ouvrirBanque(n,base,true);else choisirFichier(n,base);}
 let source=null;                  // {nom, dessin, l, h, svg, reglages} : gardé seulement pendant la séance
 function flouter(g,w,h,r){
   if(r<1)return g;
@@ -10054,9 +10057,13 @@ function vectoriser(src,g){
   return {l:w,h,seuil,c:l.map(p=>p.flatMap(q=>[Math.round(q[0]*10)/10,Math.round((h-1-q[1])*10)/10])),points:l.reduce((n,p)=>n+p.length,0),f,mini,M};
 }
 async function lireImage(f){
-  const svg=/svg/i.test(f.type)||/\.svg$/i.test(f.name);let blob=f;
+  // Copie complète d'abord : si Android refuse le fichier, on le sait tout de suite
+  let brut;try{brut=new Blob([await f.arrayBuffer()],{type:f.type});}catch(_){throw new Error('acces');}
+  if(!brut.size)throw new Error('vide');
+  const svg=/svg/i.test(f.type)||/\.svg$/i.test(f.name),debut=await brut.slice(0,16).text();let blob=brut;
+  if(/^%PDF/.test(debut))throw new Error('pdf');
   if(svg){
-    const d=new DOMParser().parseFromString(await f.text(),'image/svg+xml'),n=d.documentElement;
+    const d=new DOMParser().parseFromString(await brut.text(),'image/svg+xml'),n=d.documentElement;
     if(n.nodeName.toLowerCase()!=='svg'||d.querySelector('parsererror'))throw new Error('svg');
     for(const q of [...d.getElementsByTagName('*')].filter(q=>/^(foreignObject|script)$/i.test(q.localName)))q.remove();   // blocs d'Illustrator : ils bloquent la lecture de l'image
     // Taille en pixels : on agrandit pour garder la précision
@@ -10067,16 +10074,37 @@ async function lireImage(f){
   }
   const u=URL.createObjectURL(blob);
   try{
-    const i=new Image();i.src=u;await i.decode();
+    const i=new Image();i.src=u;
+    try{await i.decode();}catch(_){await new Promise((ok,non)=>{if(i.complete&&i.naturalWidth)return ok();i.onload=ok;i.onerror=()=>non(new Error(/ftyp(hei|hev|mif|msf)/.test(debut)?'heic':'format'));i.src=u;});}
     // Copie réduite : une photo de téléphone prendrait trop de mémoire
     const k=Math.min(1,3000/Math.max(i.naturalWidth,i.naturalHeight)),c=el('canvas',{width:Math.max(1,Math.round(i.naturalWidth*k)),height:Math.max(1,Math.round(i.naturalHeight*k))}),x=c.getContext('2d');
     x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);x.getImageData(0,0,1,1);   // refus clair si l'image n'est pas lisible
-    return {nom:f.name,fichier:f,dessin:c,l:c.width,h:c.height,svg,reglages:{cadre:{x0:0,y0:0,x1:c.width,y1:c.height},seuil:null,inverse:false,lissage:1,points:6}};
+    return {nom:f.name,fichier:brut,dessin:c,l:c.width,h:c.height,svg,reglages:{cadre:{x0:0,y0:0,x1:c.width,y1:c.height},seuil:null,inverse:false,lissage:1,points:6}};
   }finally{URL.revokeObjectURL(u);}
 }
+const RAISONS={acces:'Android n’a pas donné le fichier à l’appli. S’il est sur Drive ou un autre nuage, télécharge-le d’abord, puis choisis-le dans Téléchargements.',vide:'Ce fichier est vide. Télécharge-le de nouveau.',pdf:'C’est un PDF, pas une image. Fais une capture d’écran du dessin, ou exporte-le en PNG.',
+  heic:'Cette photo est au format HEIC, que Chrome ne sait pas lire. Enregistre-la en JPG ou PNG.',svg:'Ce SVG est abîmé. Essaie une version PNG.',format:'Ce fichier n’est pas une image lisible. Utilise un JPG, un PNG ou un SVG.'};
+const raison=e=>RAISONS[e&&e.message]||`L’image n’a pas pu être ouverte. Détail à m’envoyer : ${e&&e.message||e}`;
 async function importerImage(f,n=0){
-  const base=baseFusion;baseFusion=null;let s;try{s=await lireImage(f);}catch(_){if(base&&base.pieces)reprendreFusion(n,base);return refuser('Import impossible','Ce fichier n’est pas une image lisible. Utilise un JPG, un PNG ou un SVG.');}
-  utiliserSource(s,n,base);
+  const base=baseFusion;baseFusion=null;const long=setTimeout(()=>informer('Lecture de l’image…'),700);
+  let s;try{s=await lireImage(f);clearTimeout(long);utiliserSource(s,n,base);}catch(e){clearTimeout(long);if(!s&&base&&base.pieces)reprendreFusion(n,base);refuser('Import impossible',`${f.name} : ${raison(e)}`);}
+}
+/* Plusieurs images d'un coup : chacune passe par son réglage, puis elles sont fusionnées. L : fonctions qui lisent une image, une seule à la fois en mémoire. */
+async function importerSerie(L,n,base){
+  const P=base?(base.pieces||[pieceFusion(base)]).slice():[],place=6-P.length,non=[];let seule=null,nouvelles=0;
+  if(L.length>place){informer(`6 images au plus dans une fusion : je garde les ${place} premières.`);L=L.slice(0,place);}
+  const suivant=async i=>{
+    if(i>=L.length){
+      if(non.length)refuser('Images non lues',non.join(' '));
+      if(!nouvelles)return reprendreFusion(n,base);
+      if(P.length===1){garderSource(n,seule);return reglerImage(n);}
+      return composer(n,P,base&&base.reg);
+    }
+    let s;try{s=await L[i]();}catch(e){non.push(`Image ${i+1} : ${raison(e)}`);return suivant(i+1);}
+    reglerImage(n,{source:s,titre:`Régler l’image ${i+1} sur ${L.length}`,note:`Règle ou retouche cette image, puis « Valider » ${i+1<L.length?'passe à la suivante':'ouvre la fusion'}. ✕ la laisse de côté.`,annule:()=>{suivant(i+1);},
+      suite:(v,g)=>{const p=pieceFusion({nom:s.nom,...v});if(base&&base.reg)p.t=0.9;P.push(p);nouvelles++;seule={...s,reglages:g};suivant(i+1);}});
+  };
+  return suivant(0);
 }
 function utiliserSource(s,n,base){
   if(base&&base.planche)return decouperPlanche(s);
@@ -10145,7 +10173,10 @@ function peindreFusion(P,o,cote,ox,oy,w,h,fin){
 /* Fenêtre de placement : un doigt déplace, deux doigts agrandissent */
 function composer(n,P,regl,suite){
   const o=regl||{cache:false,espace:0},T=900,V=2;   // la vue montre 2 fois la taille d'un dessin
-  if(!regl){P[0].x=-0.35;P[1].x=0.35;P[0].t=P[1].t=0.9;}
+  if(!regl){
+    if(P.length===2){P[0].x=-0.35;P[1].x=0.35;P[0].t=P[1].t=0.9;}
+    else{const f=Math.min(0.9,1.8/P.reduce((t,p)=>t+p.l,0));let X=-P.reduce((t,p)=>t+p.l*f,0)/2;for(const p of P){p.t=f;p.x=X+p.l*f/2;X+=p.l*f;}}
+  }
   P=P.map((p,i)=>({...p,no:p.no||i+1}));const reg={decoupe:P[0].plaque,...o};let choix=regl&&!suite?P[P.length-1]:P[1],demande=false;
   const c=el('canvas',{className:'compo',width:T,height:T,ariaLabel:'Placement des images'}),cote=T/V;
   const coins=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{const X=i*p.l*p.t/2,Y=j*p.h*p.t/2,a=p.r*Math.PI/180;return [p.x+X*Math.cos(a)-Y*Math.sin(a),p.y+X*Math.sin(a)+Y*Math.cos(a)];});
@@ -10267,7 +10298,7 @@ function reglerImage(n=0,pour=null,repris=null){
   };
   majEfface();
   peindreAv();calcul();
-  fenetre(pour?pour.titre||'Régler la deuxième image':n?`Régler l’image de la case ${n}`:'Régler l’image',[el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
+  fenetre(pour?pour.titre||'Régler la deuxième image':n?`Régler l’image de la case ${n}`:'Régler l’image',[...(pour&&pour.note?[el('p',{},pour.note)]:[]),el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
     el('div',{className:'avap'},el('figure',{},el('figcaption',{},'Avant'),av),el('figure',{},el('figcaption',{},'Après'),ap)),
     el('div',{className:'boutons'},bouton('Coller au dessin',ajuster,true),bouton('Retoucher au doigt',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();const suite=q=>reglerImage(n,pour,q);retoucher(source,g,suite,()=>suite({...source,reglages:g}));}),remettre,...(pour?[]:[bouton('Découper en plusieurs images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();decouperPlanche(source);}),bouton('Ajouter une autre image',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();choisirImage(n,{nom:source.nom,l:v.l,h:v.h,c:v.c,retour:true});}),
       ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();}),...(source.banque?[]:[bouton('Garder dans ma banque',ev=>{const b=ev.target;b.disabled=true;garderDansBanque(source,g).then(ok=>{b.disabled=false;b.hidden=ok;});})])),
@@ -10276,7 +10307,7 @@ function reglerImage(n=0,pour=null,repris=null){
     if(!v.c.length){informer('Rien à découper avec ces réglages.');return false;}
     if(v.points>60000){informer('Dessin trop détaillé : augmente le lissage ou le nettoyage.');return false;}
     if(source.banque)garderReglages(source.banque,g);
-    if(pour)return void pour.suite(v);
+    if(pour)return void pour.suite(v,g);
     source.reglages=g;const d={nom:source.nom.slice(0,80),l:v.l,h:v.h,c:v.c,ronds:[],px:pointsImage(source,g.cadre)};if(!pour)garderSource(n,source);
     if(n)poserCase(n,{cadrage:imageDe(etat,n)?.cadrage||etat.image.cadrage,...d});else{Object.assign(etat.image,d);etat.ponts.plus=[];etat.ponts.moins=[];etat.ponts.pleins=[];}
     etat.motif.type='image';mode='matiere';valider(true);
@@ -10425,7 +10456,7 @@ async function ajouterFichiers(l,categorie){
   }
   if(n.ok&&navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
   filtre={...VIDE};if(rafraichirBanque)rafraichirBanque();
-  informer(`${n.ok} image(s) ajoutée(s).`+(n.double?` ${n.double} déjà dans la banque.`:'')+(n.non?` ${n.non} fichier(s) sans image ignoré(s).`:''));
+  informer(`${n.ok} image(s) ajoutée(s)${n.ok?' : touche-en une pour l’utiliser':''}.`+(n.double?` ${n.double} déjà dans la banque.`:'')+(n.non?` ${n.non} fichier(s) sans image ignoré(s).`:''));
 }
 async function supprimerBanque(ids){
   try{await enBanque('readwrite',(a,b)=>{for(const i of ids){a.delete(i);b.delete(i);}});}catch(_){return refuser('Suppression impossible','Le navigateur a refusé. Rien n’a été supprimé.');}
@@ -10444,29 +10475,34 @@ function ficheBanque(id){
     el('div',{className:'boutons'},...(f.reglages?[bouton('Oublier ses réglages',ev=>{ev.target.hidden=true;majFiche(id,{reglages:null}).then(()=>informer('Réglages oubliés.'),refusBanque);})]:[]),bouton('Supprimer de la banque',()=>confirmerSuppression([id],()=>w.fermer())))],()=>{
     if(!nom.value.trim()){informer('Donne un nom.');return false;}majFiche(id,{nom:nom.value.trim(),categorie:c.i.value.trim(),favori:fav.checked}).catch(refusBanque);});
 }
-function ouvrirBanque(n=0,base=null){
-  let marques=null;   // images cochées pour la suppression
+/* usage : ouverte pour prendre une image, et non pour ranger */
+function ouvrirBanque(n=0,base=null,usage=false){
+  let marques=null,lot=false;   // images cochées, pour la suppression ou (lot) pour les prendre ensemble
   const annule=()=>{rafraichirBanque=null;reprendreFusion(n,base);};
   const grille=el('div',{className:'banque'}),info=el('p',{}),mot=el('input',{type:'search',ariaLabel:'Chercher dans la banque',placeholder:'Chercher un nom',value:filtre.mot}),cat=el('select',{className:'large',ariaLabel:'Catégorie affichée'});
   mot.addEventListener('input',()=>{filtre.mot=mot.value;peindre();});cat.addEventListener('change',()=>{filtre.categorie=cat.value;peindre();});
   const plat=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
   const prendre=async f=>{let s;try{s=await lireBanque(f.id);}catch(_){return refuser('Image illisible','Cette image n’est plus lisible. Supprime-la, puis ajoute-la de nouveau.');}rafraichirBanque=null;w.fermer();utiliserSource(s,n,base);};
-  const bSup=bouton('',()=>{if(!marques)marques=new Set();else if(!marques.size)marques=null;else return confirmerSuppression([...marques],()=>{marques=null;peindre();});peindre();}),bStop=bouton('Ne rien supprimer',()=>{marques=null;peindre();}),bSauve=bouton('Sauvegarder ma banque',sauverBanque);
+  const prendreLot=()=>{const l=banque.filter(f=>marques.has(f.id)).map(f=>f.id);rafraichirBanque=null;w.fermer();importerSerie(l.map(i=>()=>lireBanque(i)),n,base);};
+  const bLot=bouton('',()=>{if(!marques){marques=new Set();lot=true;}else if(!marques.size)marques=null;else return prendreLot();peindre();});
+  const bSup=bouton('',()=>{lot=false;if(!marques)marques=new Set();else if(!marques.size)marques=null;else return confirmerSuppression([...marques],()=>{marques=null;peindre();});peindre();}),bStop=bouton('Ne rien supprimer',()=>{marques=null;peindre();}),bSauve=bouton('Sauvegarder ma banque',sauverBanque);
   const peindre=()=>{
     const C=categories();if(filtre.categorie&&filtre.categorie!=='★'&&!C.includes(filtre.categorie))filtre.categorie='';mot.value=filtre.mot;
     cat.replaceChildren(...[['','Toutes les catégories'],['★','★ Favoris'],...C.map(c=>[c,c])].map(([v,t])=>el('option',{value:v},t)));cat.value=filtre.categorie;
     if(marques)for(const i of marques)if(!banque.some(f=>f.id===i))marques.delete(i);
     const L=banque.filter(f=>(!filtre.categorie||(filtre.categorie==='★'?f.favori:f.categorie===filtre.categorie))&&(!filtre.mot||plat(f.nom+' '+f.categorie).includes(plat(filtre.mot.trim()))));
-    info.textContent=marques?`Touche les images à supprimer. Choisies : ${marques.size}.`:!banque.length?'Ta banque est vide. Appuie sur « Ajouter des images » : tu peux en choisir plusieurs d’un coup.':`${L.length} image(s)${L.length<banque.length?` sur ${banque.length}`:''}. Touche une image pour l’utiliser${base&&!base.planche?' dans la fusion':n?` dans la case ${n}`:''}.`;
-    bSup.textContent=!marques?'Supprimer des images':marques.size?`Supprimer ${marques.size} image(s)`:'Annuler';bSup.setAttribute('aria-pressed',!!marques);bStop.hidden=!marques||!marques.size;bSup.hidden=bSauve.hidden=mot.hidden=cat.hidden=!banque.length;
+    info.textContent=marques?`Touche les images à ${lot?'prendre, 6 au plus':'supprimer'}. Choisies : ${marques.size}.`:!banque.length?'Ta banque est vide. Appuie sur « Ajouter des images » : tu peux en choisir plusieurs d’un coup.':`${L.length} image(s)${L.length<banque.length?` sur ${banque.length}`:''}. Touche une image pour l’utiliser${base&&!base.planche?' dans la fusion':n?` dans la case ${n}`:''}.`;
+    bSup.textContent=!marques?'Supprimer des images':marques.size?`Supprimer ${marques.size} image(s)`:'Annuler';bSup.setAttribute('aria-pressed',!!marques);bStop.hidden=!marques||!marques.size||lot;bSup.hidden=bSauve.hidden=mot.hidden=cat.hidden=!banque.length;if(marques&&lot)bSup.hidden=true;
+    bLot.textContent=!marques?'Prendre plusieurs images':marques.size?`Prendre ${marques.size} image(s)`:'Annuler';bLot.hidden=banque.length<2||!!(base&&base.planche)||!!(marques&&!lot);
     grille.replaceChildren(...L.map(f=>{
       const v=el('button',{type:'button',className:'voir',ariaLabel:(marques?'Cocher ':'Utiliser ')+f.nom,onclick:()=>{if(!marques)return prendre(f);marques.has(f.id)?marques.delete(f.id):marques.add(f.id);peindre();}},el('img',{src:f.vignette,alt:''}),el('span',{},(f.favori?'★ ':'')+f.nom),...(f.petite?[el('small',{},'Trop petite')]:[]));
       return el('div',{className:marques&&marques.has(f.id)?'marque':''},v,...(marques?[]:[el('button',{type:'button',className:'modif',ariaLabel:'Modifier '+f.nom,onclick:()=>ficheBanque(f.id)},'Modifier')]));}));
   };
   const w=fenetre('Ma banque d’images',[
-    el('div',{className:'boutons'},bouton('Ajouter des images',()=>$('fichierBanque').click(),true),bouton('Prendre un fichier sans le ranger',()=>{rafraichirBanque=null;w.fermer();choisirFichier(n,base);})),
-    mot,cat,el('div',{className:'boutons tri'},bSup,bStop),info,grille,el('div',{className:'boutons'},bSauve,bouton('Ouvrir une banque',()=>$('fichierSauveBanque').click())),
-    el('p',{className:'aide'},'Les images restent sur cet appareil. Si tu effaces les données de Chrome, elles disparaissent : pense à « Sauvegarder ma banque ». « Ouvrir une banque » ajoute les images d’une sauvegarde, sur ta tablette par exemple.')],annule,'large',annule);
+    el('div',{className:'boutons'},...(usage?[1,0]:[0,1]).map((q,i)=>q?bouton('Prendre un fichier sans le ranger',()=>{rafraichirBanque=null;w.fermer();choisirFichier(n,base);},!i):bouton('Ajouter des images',()=>$('fichierBanque').click(),!i))),
+    el('p',{className:'aide'},'« Prendre un fichier » met l’image dans ton dessin. « Ajouter des images » les range seulement dans la banque : touche-les ensuite pour les utiliser.'),
+    mot,cat,el('div',{className:'boutons tri'},bLot,bSup,bStop),info,grille,el('div',{className:'boutons'},bSauve,bouton('Ouvrir une banque',()=>$('fichierSauveBanque').click())),
+    el('p',{className:'aide'},'Les images restent sur cet appareil. Si tu effaces les données de Chrome, elles disparaissent : pense à « Sauvegarder ma banque ». « Ouvrir une banque » ajoute les images d’une sauvegarde, sur ta tablette par exemple.')],()=>{if(marques&&lot&&marques.size)return void prendreLot();if(usage){informer('Touche d’abord une image pour l’utiliser. ✕ pour fermer.');return false;}annule();},'large',annule);
   rafraichirBanque=peindre;peindre();
 }
 const enTexte=b=>new Promise((ok,non)=>{const l=new FileReader();l.onload=()=>ok(l.result);l.onerror=()=>non(l.error);l.readAsDataURL(b);});
@@ -10718,12 +10754,12 @@ function qualiteImages(){
 
 /* Bouton du haut. S'il y a déjà des cases ou des couches, on demande où va l'image. */
 function importerIci(){
-  if(etat.motif.type!=='image'||!res.tableaux.length)return choisirImage(0);
+  if(etat.motif.type!=='image'||!res.tableaux.length)return choisirFichier(0);
   const boite=etat.lightbox.actif,T=res.tableaux.map(t=>t.n).sort((a,b)=>a-b),libre=T.find(n=>!imageDe(etat,n));
   const ou=el('select',{ariaLabel:'Où va l’image',className:'large'},...[...T.map(n=>[String(n),`${boite?'Couche':'Case'} ${n} (${(imageDe(etat,n)||{nom:'pas encore d’image'}).nom})`]),['planche','Une planche : plusieurs images d’un coup'],...(boite?[['seul','Nouveau panneau simple, sans lightbox']]:[['0','Image principale : les cases sans image']])].map(([v,t])=>el('option',{value:v},t)));
   ou.value=String(libre||(boite?'planche':T[0]));
   fenetre('Où va l’image ?',[el('p',{className:'aide'},`Ton projet a plusieurs ${boite?'couches':'cases'}. Choisis où mettre la nouvelle image, puis Valider pour la prendre.`),ou],()=>{
-    const v=ou.value;if(v==='planche')choisirImage(0,{planche:true});else if(v==='seul'){quitterLightbox();valider(true);choisirImage(0);}else choisirImage(+v);
+    const v=ou.value;if(v==='planche')choisirFichier(0,{planche:true});else if(v==='seul'){quitterLightbox();valider(true);choisirFichier(0);}else choisirFichier(+v);
   });
 }
 
@@ -11148,6 +11184,7 @@ $('nom').onclick=()=>{
 };
 new ResizeObserver(()=>{vue.libre?dessiner():recentrer();}).observe($('toile'));
 calculMaintenant();
+try{if(sessionStorage.getItem('atelier-panneaux.choix')){finChoix();informer('Android a fermé l’appli pendant le choix de l’image. Ferme d’autres onglets, puis recommence.');}}catch(_){}
 // Installation et ouverture sans internet, seulement quand l'appli vient du site
 if(/^http/.test(location.protocol)){
   document.head.append(el('link',{rel:'manifest',href:'manifest.json'}));
