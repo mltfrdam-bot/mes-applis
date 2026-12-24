@@ -236,6 +236,8 @@ public class LienMontre {
         try {
             org.json.JSONObject o = new org.json.JSONObject(etat);
             if (!o.has("fref")) { Fantome f = fantomeEnvoye(app); if (f != null) o.put("fref", f.ref); }
+            File r = new File(ServiceSeance.dossierDonnees(app), "fantome-montre-retire.txt");   // « Retirer » : la montre efface ce fantôme de sa mémoire
+            if (r.exists() && r.length() > 0 && r.length() < 40) { String t = new String(java.nio.file.Files.readAllBytes(r.toPath()), StandardCharsets.UTF_8).trim(); if (!t.isEmpty()) o.put("fnon", t); }
             return o.toString();
         } catch (Exception e) { return etat; }
     }

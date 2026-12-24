@@ -40,6 +40,7 @@ import * as MU from '../utils/muscu'
 //   gros chiffre = montre, dessous ceinture et appuis ; GO / FIN lancent et finissent la serie sur le telephone ; - / OK / + valident.
 //   Home-trainer : si le telephone ne repond plus, l'ecran velo RESTE (avant : le fantome prenait sa place) et le dit ; le releve note les coupures.
 let rep = null, repR = null, repHor = null, repEnCours = false, repOrdre = 0, repVal = null, repEnvoye = '', repEnvoiMs = 0, repMsg = '', repReste = [], repVide = false
+let demN = 0, demVu = 0, ouvertMs = 0, htSeanceMs = 0
 let htVuMs = 0, htGardeMs = 0, coupeMs = 0, quitteMs = 0, jal = []
 function jaloner(t) { const d = new Date(); jal.push(t2(d.getHours()) + ':' + t2(d.getMinutes()) + ' ' + t); if (jal.length > 12) jal.shift() }
 // 🎾 2.2.0 (22/12/2026) : TENNIS. Quand le Journal est en seance Tennis, la page compte coup droit / revers / service en direct.
@@ -109,6 +110,8 @@ function garderEnr() { try { const m = memo(); if (m) m.setItem('enr', enr ? JSO
 function lireEnr() { try { const m = memo(); const t = m && m.getItem('enr', ''); return t ? JSON.parse(t) : null } catch (e) { return null } }
 function enAttente() { try { const m = memo(); const t = m && m.getItem('sorties', ''); return t ? JSON.parse(t) : [] } catch (e) { return [] } }
 function garderAttente(l) { try { const m = memo(); if (m) m.setItem('sorties', JSON.stringify(l.slice(-5))) } catch (e) {} }
+// 2.3.1 : le fantome n'a de sens que dehors : la montre donne une distance, et cette seance n'est pas un home-trainer
+function dehors() { return mSec > 0 && mD !== null && !htVu && !(htSeanceMs && Date.now() - mSec * 1000 < htSeanceMs) }
 function kmTxt(m) { return (Math.max(0, m) / 1000).toFixed(2).replace('.', ',') + ' km' }
 
 function vibrer(ms) { try { const V = capteurs.Vibrator; if (!V) return; const v = new V(); v.start(); setTimeout(() => { try { v.stop() } catch (e) {} }, ms || 300) } catch (e) {} }
@@ -148,7 +151,7 @@ DataWidget(
   BasePage({
     build() {
       chargerMemo(); tenModele = lireJson('coupsModele'); tenVeilleChoix = !!lireJson('coupsVeille'); tenDernier = lireJson('coupsFin') || 0; test = lireTest(); sessTest = enTest()
-      htVuMs = lireJson('htVuMs') || 0; if (quitteMs) { jaloner('page rouverte apres ' + Math.round((Date.now() - quitteMs) / 1000) + ' s'); quitteMs = 0 }
+      ouvertMs = Date.now(); htVuMs = lireJson('htVuMs') || 0; htSeanceMs = lireJson('htSeanceMs') || 0; if (quitteMs) { jaloner('page rouverte apres ' + Math.round((Date.now() - quitteMs) / 1000) + ' s'); quitteMs = 0 }
       enr = lireEnr()                                                     // sortie en cours (page refermee puis rouverte)
       enAttente().forEach((n) => { if (!file.some((x) => x.id === n.id)) file.push(n) })   // sorties pas encore recues par le Journal
       this.dessiner('attente')
@@ -187,6 +190,7 @@ DataWidget(
         if (file.length) this.envoyer()
         this.repVider()
         if (nTour % 4 === 0) sonder()                // toutes les 12 s
+        this.majAttente()
         this.lireMontre()                            // 👻 distance et temps de la montre (fantôme montre)
         if (cote !== 'c' && cote !== 'b' && cote !== 'g' && Date.now() - ecranMs > 15000) { cote = 'c'; this.dessiner(mode) }   // retour seul au centre (pas depuis Musique ni Sensation)
         // seance en pause (temps fige 9 s) : la sortie part tout de suite (la fin la completera)
@@ -236,11 +240,22 @@ DataWidget(
       else if (mode === 'velo' && dernierHt) this.afficherVelo(dernierHt)
       else if (mode === 'tennis') this.majTennis()
       else if (mode === 'reps') this.majReps()
-      else if (mode === 'attente') { ecrire(w.titre, attTitre || 'Journal'); ecrire(w.sous, attSous || 'Connexion au telephone...') }
+      else if (mode === 'attente') this.majAttente()
       ecrire(w.bu, 'Bu ' + bu / 10 + ' cl' + (raisins ? ' . ' + raisins + ' raisin' + (raisins > 1 ? 's' : '') : ''))
       this.afficherMusique(); this.majEncourage()
     },
     ecranAttente() { w.titre = T(70, 120, 340, 70, 40, 0xffffff, 'Journal'); w.sous = T(70, 195, 340, 150, 28, 0x9e9e9e, 'Connexion au telephone...', true) },
+    // 2.3.1 : l'ecran d'attente dit toujours la verite sur le lien (avant : l'ancien texte restait quand ca coupait)
+    majAttente() {
+      if (mode !== 'attente' || !w.titre) return
+      const s = Math.round((Date.now() - ouvertMs) / 1000)
+      if (koSuite >= 2 || (!lienOk && s > 10)) {
+        const jf = /HTTP|Unable|refus|fail|ECONN/i.test(derniereErreur) && derniereErreur.indexOf('Zepp') < 0
+        ecrire(w.titre, 'Telephone absent'); couleur(w.titre, 0xef5350)
+        ecrire(w.sous, (jf ? 'Zepp repond, mais pas le Journal. Ouvre le Journal' : 'Zepp ne repond pas. Ouvre Zepp sur le telephone') + '\nJ\'essaie encore... ' + s + ' s')
+      } else if (!lienOk) { ecrire(w.titre, 'Connexion...'); couleur(w.titre, 0xffb300); ecrire(w.sous, 'Au telephone, ' + s + ' s') }
+      else { ecrire(w.titre, attTitre || 'Telephone OK'); couleur(w.titre, attTitre === 'Telephone OK' || !attTitre ? 0x66bb6a : 0xffffff); ecrire(w.sous, attSous || 'Je lis la seance...') }
+    },
     ecranDetails() {
       w.prev = T(20, 70, 440, 64, 46, 0xffd54f, '')
       w.reste = T(20, 140, 440, 56, 40, 0xffffff, '')
@@ -461,14 +476,16 @@ DataWidget(
     demander() {
       if (enCours) return
       enCours = true
-      const t0 = Date.now()
-      let fini = false
-      setTimeout(() => { if (!fini) { fini = true; enCours = false; lienKo++; derniereErreur = 'pas de reponse (5 s)'; this.sansTel() } }, 5000)
+      const t0 = Date.now(), num = ++demN
+      let fini = false, tard = false
+      // 2.3.1 : au demarrage, on redemande plus vite ; une reponse tardive est gardee (Zepp met parfois plus de 5 s a se reveiller)
+      setTimeout(() => { if (!fini) { tard = fini = true; enCours = false; lienKo++; derniereErreur = 'pas de reponse'; this.sansTel() } }, lienOk ? 5000 : 3000)
       try {
         this.request({ method: 'etat' })
           .then((r) => {
-            if (fini) return
-            fini = true; enCours = false; dernierDelai = Date.now() - t0
+            if (fini && !tard) return
+            if (tard) { tard = false; if (num < demVu || !r || r.ok === false) return; lienOk++; koSuite = 0; coupeMs = 0; this.majAttente(); if (!enCours) this.demander(); return }   // le lien marche : on redemande un etat frais
+            demVu = num; fini = true; enCours = false; dernierDelai = Date.now() - t0
             if (!r || r.ok === false) { lienKo++; derniereErreur = (r && r.err) || 'reponse vide'; this.sansTel(); return }
             lienOk++; if (koSuite >= 2 && coupeMs) jaloner('telephone absent ' + Math.round((Date.now() - coupeMs) / 1000) + ' s'); koSuite = 0; coupeMs = 0
             this.afficher(r)
@@ -483,8 +500,9 @@ DataWidget(
       if (rep) { this.majReps(); this.majPied(); return }
       // 🚲 2.3.0 : au home-trainer, l'ecran velo reste (FC, watts, cadence et temps viennent de la montre)
       if (koSuite >= 2 && (mode === 'velo' || (mSec > 0 && Date.now() - htVuMs < 600000))) { telF = null; htVu = true; this.dessiner('velo'); ecrire(w.panneau, 'Telephone absent'); this.majPied(); return }
-      if (koSuite >= 2) { telF = null; if (fantM && !ten && mSec > 0 && !enTest() && !sessTest) { this.dessiner('fantome'); this.afficherFantome(null) } }
-      this.majPied()
+      if (koSuite >= 2) { telF = null; if (fantM && !ten && dehors() && !enTest() && !sessTest) { this.dessiner('fantome'); this.afficherFantome(null) }
+        else if (!ten && mode === 'fantome' && !dehors()) this.dessiner('attente') }
+      this.majAttente(); this.majPied()
     },
     afficher(r) {
       this.suivreTest(r.test || null)
@@ -496,22 +514,23 @@ DataWidget(
       if (ten) this.tenFin()
       if (r.reps && !r.test) { this.reps(r); return }
       if (rep) { this.repArreter(); vibrer(400) }
+      if (r.fnon && fantM && String(fantM.ref) === String(r.fnon) && String(r.fref || '') !== String(r.fnon)) { fantM = null; mEtat = null; garderJson('fantome', null) }   // « Retirer » dans le Journal
       if (r.fref && (!fantM || fantM.ref !== r.fref)) this.chargerFantome(r.fref)
       else if (r.fref && fantM && fantM.ref === r.fref && confirmeRef !== r.fref) this.confirmer()   // deja en memoire : le dire au Journal
       if (!r.seance && htVuMs) { htVuMs = 0; garderJson('htVuMs', null) }
-      if (!r.seance && fantM && mSec > 0 && !htVu) { telF = null; this.dessiner('fantome'); this.afficherFantome(null); this.majPied(); return }
+      if (!r.seance && fantM && dehors()) { telF = null; this.dessiner('fantome'); this.afficherFantome(null); this.majPied(); return }
       if (!r.seance) {
-        if (mSec > 0 && htVu) { attTitre = 'Velo'; attSous = 'La seance du telephone est finie' }
-        else if (mSec > 0) { attTitre = 'Sortie montre'; attSous = 'Enregistree : ' + kmTxt(mD || 0) + (fantM ? '' : '\nPas de fantome') }
-        else { attTitre = 'Pas de seance'; attSous = fantM ? 'Fantome pret : ' + kmTxt(fantM.dist) + '\nLance la seance sur la montre' : 'Lance la seance dans le Journal sur le telephone' }
-        this.dessiner('attente'); ecrire(w.titre, attTitre); ecrire(w.sous, attSous)
+        if (htVu || (htSeanceMs && mSec > 0 && Date.now() - mSec * 1000 < htSeanceMs)) { attTitre = 'Velo'; attSous = 'La seance du telephone est finie' }
+        else if (dehors()) { attTitre = 'Sortie montre'; attSous = 'Enregistree : ' + kmTxt(mD || 0) + (fantM ? '' : '\nPas de fantome') }
+        else { attTitre = 'Telephone OK'; attSous = 'Demarre la seance sur le telephone' }
+        this.dessiner('attente'); this.majAttente()
         this.majPied(); return
       }
       if (r.debut && r.debut !== seanceDebut) { seanceDebut = r.debut; bu = 0 }
-      actTel = r.act || ''; if (r.ht) { htVu = true; htVuMs = Date.now(); if (htVuMs - htGardeMs > 30000) { htGardeMs = htVuMs; garderJson('htVuMs', htVuMs) } }
+      actTel = r.act || ''; if (r.ht) { htVu = true; htVuMs = Date.now(); if (htVuMs - htGardeMs > 30000) { htGardeMs = htVuMs; htSeanceMs = htVuMs; garderJson('htVuMs', htVuMs); garderJson('htSeanceMs', htSeanceMs) } }
       if (r.gourde && r.gourde !== gourde) { gourde = r.gourde; cleVue = '' }
       if (r.ht) { dernierHt = r.ht; this.dessiner('velo'); this.afficherVelo(r.ht) }
-      else if (r.f || r.gps || (fantM && mSec > 0)) { telF = r.f || null; if (r.f) telVuMs = Date.now(); this.dessiner('fantome'); this.afficherFantome(r.f || null) }
+      else if (r.f || r.gps || (fantM && dehors())) { telF = r.f || null; if (r.f) telVuMs = Date.now(); this.dessiner('fantome'); this.afficherFantome(r.f || null) }
       else { this.dessiner('boire'); ecrire(w.titre, String(r.act || 'Seance')) }
       ecrire(w.bu, 'Bu : ' + bu / 10 + ' cl')
       this.majPied()
