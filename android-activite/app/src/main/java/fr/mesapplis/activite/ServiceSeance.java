@@ -1383,6 +1383,13 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         return true;
     }
 
+    /** ⏹ essai 131 : Stop rampe → récup (mesure du cœur) puis retour au calme. */
+    boolean planStopRampe() {
+        PlanSeance p = plan; if (p == null || p.fini) return false;
+        h.post(() -> { int no = p.blocNo(); if (p.stopRampe()) { journal("Stop rampe au bloc " + no, -1, -1); planAppliquer(p); } });
+        return true;
+    }
+
     boolean planArreter() {
         PlanSeance p = plan; if (p == null || p.fini) return false;
         h.post(() -> { p.arreter(); planAppliquer(p); });

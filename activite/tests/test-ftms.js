@@ -58,6 +58,8 @@ test("Séance préparée : annonces (texte de la page, sinon automatique, 10 sec
 test("Séance préparée : ⏭ bloc suivant, ⏹ arrêt (repasse en libre), durées dites", () => {
   assert.strictEqual(p.suivV, 200); assert.strictEqual(p.suivReste, 1200); assert.strictEqual(p.stopFini, true); assert.strictEqual(p.stopMode, 0); assert.ok(p.stopDit.startsWith("Séance préparée arrêtée"));
   assert.deepStrictEqual([p.d1, p.d2], ["1 minute 30", "45 secondes"]); });
+test("⏹ essai 131 : Stop rampe → récup mesurée tout de suite, puis retour au calme ; sans récup plus loin, rien", () => {
+  assert.deepStrictEqual([p.rOk, p.rBloc, p.rPan, p.rDit, p.rEtat.restTotal, p.rEtat.val, p.rEtat.recup, p.rEncore, p.rSuite], [true, 4, "Récup", "Rampe arrêtée. Récup", 360, 50, false, false, 5]); });
 test("Séance préparée (essai 75) : panneau du bloc donné une fois à l'entrée (V6, Effort V8, Récup V4), rien pour un bloc sans panneau", () => {
   assert.strictEqual(p.panneaux, "0:V6;9:Effort 1 minute V8;19:Récup V4;"); });
 /* essai 42 : 🗺️ parcours GPX/FIT (ParcoursHt.java), inertie (Braquets), journal des changements (Velo) */

@@ -38,5 +38,6 @@ test("📝 essai 130 : consigne écrite en continu sur la route 3D", () => {
   const g = N.guide3d({ plan: { nom: "Rampe", bloc: 2, nb: 9, mode: 1, val: 80, reste: 125, dit: "Palier 1 : 3 minutes à 80 watts. Cadence 85. Reste assis.", suiv: "Palier 2 : 3 minutes à 100 watts. Souffle." } });
   assert.deepStrictEqual(g, { titre: "Palier 1 · 2/9", temps: "2:05", cible: "80 W", texte: "Cadence 85. Reste assis.", suite: "Palier 2 : 3 minutes à 100 watts", bouton: "suivant" });
   assert.strictEqual(N.guide3d({ plan: { bloc: 1, nb: 2, mode: 0, val: 0, reste: 9, dit: "10 minutes libre." } }).texte, "10 minutes libre.");
+  assert.strictEqual(N.guide3d({ plan: { bloc: 3, nb: 9, mode: 1, val: 80, reste: 9, recup: true, dit: "Palier 1 : 3 minutes à 80 watts." } }).bouton, "rampe"); assert.strictEqual(N.guide3d({ plan: { bloc: 1, nb: 9, mode: 1, val: 65, reste: 9, recup: true, dit: "Échauffement : 5 minutes à 65 watts." } }).bouton, "suivant");
   assert.ok(N.guide3d({ plan: { fini: true } }).titre.includes("terminée")); assert.strictEqual(N.guide3d({ ftp: { type: "rampe", phase: "Palier 3", reste: -1, cible: 140 } }).cible, "140 W"); assert.strictEqual(N.guide3d({}), null); });
 console.log("\n" + n + " tests réussis.");

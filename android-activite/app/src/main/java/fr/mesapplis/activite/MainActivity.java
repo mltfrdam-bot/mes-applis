@@ -871,6 +871,7 @@ public class MainActivity extends Activity {
         @JavascriptInterface public boolean routeArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.routeArreter(); }
         /** Essai 41 : 🧩 séance préparée (texte : nom puis une ligne par bloc, voir PlanSeance). */
         @JavascriptInterface public boolean planDemarrer(String texte) { ServiceSeance s = ServiceSeance.actif; return s != null && s.planDemarrer(texte); }
+        @JavascriptInterface public boolean planStopRampe() { ServiceSeance s = ServiceSeance.actif; return s != null && s.planStopRampe(); }
         @JavascriptInterface public boolean planSuivant() { ServiceSeance s = ServiceSeance.actif; return s != null && s.planSuivant(); }
         @JavascriptInterface public boolean planArreter() { ServiceSeance s = ServiceSeance.actif; return s != null && s.planArreter(); }
         @JavascriptInterface public boolean ftpDemarrer(String reglages) { ServiceSeance s = ServiceSeance.actif; return s != null && s.ftpDemarrer(reglages); }

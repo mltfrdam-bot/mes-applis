@@ -97,6 +97,21 @@ final class PlanSeance {
     /** ⏭ passe au bloc suivant. */
     void suivant() { if (!fini) { ecoule += Math.max(0, blocs.get(b).duree - tB); entrer(b + 1); } }
 
+    /** essai 131 : n° du prochain bloc « Récup » après le bloc en cours, -1 s'il n'y en a pas. */
+    private int recupSuivante() {
+        for (int i = Math.max(0, b + 1); i < blocs.size(); i++) if (blocs.get(i).panneau.toLowerCase(Locale.ROOT).startsWith("récup")) return i;
+        return -1;
+    }
+
+    /** ⏹ essai 131 : fin de la rampe — saute les paliers restants et entre dans la récup (mesure du cœur), puis la suite. */
+    boolean stopRampe() {
+        int r = fini || b < 0 ? -1 : recupSuivante();
+        if (r < 0) return false;
+        ecoule += Math.max(0, blocs.get(b).duree - tB);
+        for (int i = b + 1; i < r; i++) ecoule += blocs.get(i).duree;
+        dire("Rampe arrêtée."); entrer(r); return true;
+    }
+
     /** ⏹ arrête la séance préparée (l'enregistrement de la séance continue). */
     void arreter() { if (!fini) { arrete = true; entrer(blocs.size()); } }
 
@@ -109,9 +124,10 @@ final class PlanSeance {
         StringBuilder m = new StringBuilder("[");
         for (int i = 0; i < moyennes.size(); i++) m.append(i == 0 ? "" : ",").append(moyennes.get(i));
         return String.format(Locale.ROOT,
-                "{\"nom\":\"%s\",\"bloc\":%d,\"nb\":%d,\"mode\":%d,\"val\":%.1f,\"reste\":%d,\"restTotal\":%d,\"dit\":\"%s\",\"suiv\":\"%s\",\"moy\":%d,\"fini\":%b,\"arrete\":%b,\"moys\":%s}",
+                "{\"nom\":\"%s\",\"bloc\":%d,\"nb\":%d,\"mode\":%d,\"val\":%.1f,\"reste\":%d,\"restTotal\":%d,\"dit\":\"%s\",\"recup\":%b,\"suiv\":\"%s\",\"moy\":%d,\"fini\":%b,\"arrete\":%b,\"moys\":%s}",
                 esc(nom), b + 1, blocs.size(), mode, valeur, k == null ? 0 : k.duree - tB, Math.max(0, total - ecoule),
                 k == null ? "" : esc(k.annonce.isEmpty() ? defaut(k) : k.annonce),   // essai 130 : consigne du bloc, écrite en continu sur la route 3D
+                !fini && recupSuivante() >= 0,
                 s == null ? "" : esc(s.annonce.isEmpty() ? defaut(s) : s.annonce), n == 0 ? 0 : Math.round((double) somme / n), fini, arrete, m.append(']'));
     }
 

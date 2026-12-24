@@ -22,6 +22,13 @@ public class EssaiPlanSeance {
         PlanSeance r = PlanSeance.lire("R\n10|4|0|Échauffement.|V6\n10|4|1|Effort.|Effort 1 minute V8\n10|4|0||Récup V4\n10|0|0|");
         StringBuilder pn = new StringBuilder(); for (int t = 0; t < 40; t++) { r.seconde(t, 100); String x = r.prendrePanneau(); if (x != null) pn.append(t).append(':').append(x).append(';'); }
         sb.append("\"panneaux\":\"").append(pn).append("\",");
+        // essai 131 : ⏹ Stop rampe
+        PlanSeance z = PlanSeance.lire("Z\n180|1|80|Palier 1|\n180|1|100|Palier 2|\n180|1|120|Palier 3|\n60|1|50|Récup|Récup\n300|1|50|Calme|");
+        z.seconde(0, 80); z.seconde(10, 80); z.prendrePanneau(); z.prendreADire();
+        sb.append("\"rOk\":").append(z.stopRampe()).append(",\"rBloc\":").append(z.blocNo()).append(",\"rPan\":\"").append(z.prendrePanneau()).append("\",\"rDit\":\"").append(z.prendreADire())
+          .append("\",\"rEtat\":").append(z.etatJson()).append(",\"rEncore\":").append(z.stopRampe()).append(',');
+        for (int t = 11; t < 72; t++) z.seconde(t, 50);
+        sb.append("\"rSuite\":").append(z.blocNo()).append(',');
         // durée des annonces
         sb.append("\"d1\":\"").append(PlanSeance.duree(90)).append("\",\"d2\":\"").append(PlanSeance.duree(45)).append("\"");
         System.out.println(sb.append('}'));
