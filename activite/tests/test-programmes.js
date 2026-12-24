@@ -34,4 +34,9 @@ test("Mélange vélo + muscu : deux séances ; test et distance seule signalés"
   assert.ok(R.ht.some(x => x.nom === "Mix 1 — vélo")); assert.ok(R.muscu.some(x => x.nom === "Mix 1 — muscu"));
   assert.ok(R.notes.some(x => x.includes("Test FTP rampe"))); assert.ok(R.notes.some(x => x.includes("Vélo dist"))); });
 test("Sans ligne de titres : rien, avec un message", () => { const r = N.programmesLire("a\tb\nc\td"); assert.strictEqual(r.ht.length + r.muscu.length, 0); assert.ok(r.notes[0].includes("titres")); });
+test("📝 essai 130 : consigne écrite en continu sur la route 3D", () => {
+  const g = N.guide3d({ plan: { nom: "Rampe", bloc: 2, nb: 9, mode: 1, val: 80, reste: 125, dit: "Palier 1 : 3 minutes à 80 watts. Cadence 85. Reste assis.", suiv: "Palier 2 : 3 minutes à 100 watts. Souffle." } });
+  assert.deepStrictEqual(g, { titre: "Palier 1 · 2/9", temps: "2:05", cible: "80 W", texte: "Cadence 85. Reste assis.", suite: "Palier 2 : 3 minutes à 100 watts", bouton: "suivant" });
+  assert.strictEqual(N.guide3d({ plan: { bloc: 1, nb: 2, mode: 0, val: 0, reste: 9, dit: "10 minutes libre." } }).texte, "10 minutes libre.");
+  assert.ok(N.guide3d({ plan: { fini: true } }).titre.includes("terminée")); assert.strictEqual(N.guide3d({ ftp: { type: "rampe", phase: "Palier 3", reste: -1, cible: 140 } }).cible, "140 W"); assert.strictEqual(N.guide3d({}), null); });
 console.log("\n" + n + " tests réussis.");

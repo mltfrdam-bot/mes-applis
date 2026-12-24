@@ -109,8 +109,9 @@ final class PlanSeance {
         StringBuilder m = new StringBuilder("[");
         for (int i = 0; i < moyennes.size(); i++) m.append(i == 0 ? "" : ",").append(moyennes.get(i));
         return String.format(Locale.ROOT,
-                "{\"nom\":\"%s\",\"bloc\":%d,\"nb\":%d,\"mode\":%d,\"val\":%.1f,\"reste\":%d,\"restTotal\":%d,\"suiv\":\"%s\",\"moy\":%d,\"fini\":%b,\"arrete\":%b,\"moys\":%s}",
+                "{\"nom\":\"%s\",\"bloc\":%d,\"nb\":%d,\"mode\":%d,\"val\":%.1f,\"reste\":%d,\"restTotal\":%d,\"dit\":\"%s\",\"suiv\":\"%s\",\"moy\":%d,\"fini\":%b,\"arrete\":%b,\"moys\":%s}",
                 esc(nom), b + 1, blocs.size(), mode, valeur, k == null ? 0 : k.duree - tB, Math.max(0, total - ecoule),
+                k == null ? "" : esc(k.annonce.isEmpty() ? defaut(k) : k.annonce),   // essai 130 : consigne du bloc, écrite en continu sur la route 3D
                 s == null ? "" : esc(s.annonce.isEmpty() ? defaut(s) : s.annonce), n == 0 ? 0 : Math.round((double) somme / n), fini, arrete, m.append(']'));
     }
 

@@ -1797,6 +1797,18 @@ function programmesLire(texte) { const lignes = String(texte || "").split(/\r?\n
     if (etapes.length) R.ht.push({ nom: mix ? nom + " — vélo" : nom, etapes });
     if (S.muscu.length) R.muscu.push({ nom: mix ? nom + " — muscu" : nom, exos: S.muscu }); });
   return R; }
+/* 📝 essai 130 : consigne écrite en continu sur la route 3D (séance préparée ou test FTP) → {titre, temps, cible, texte, suite, bouton} ou null */
+function guide3d(k) { const mm = (s) => Math.floor(s / 60) + ":" + String(Math.max(0, s) % 60).padStart(2, "0"), p = k && k.plan, f = k && k.ftp;
+  if (p) { if (p.fini) return { titre: p.arrete ? "Séance arrêtée" : "Séance terminée 👏", temps: "", cible: "", texte: "Pédale doucement 2 minutes. Bois. Puis 📊 Données et arrête la séance.", suite: "", bouton: "" };
+    const dit = String(p.dit || ""), i = dit.indexOf(" : "), titre = i > 0 && i < 40 ? dit.slice(0, i) : "Bloc " + p.bloc;
+    let t = i > 0 && i < 40 ? dit.slice(i + 3) : dit; const q = t.indexOf(". "); if (i > 0 && i < 40 && q > 0) t = t.slice(q + 2);   // durée et watts déjà affichés en grand
+    const s = String(p.suiv || ""), qs = s.indexOf(". ");
+    return { titre: titre + " · " + p.bloc + "/" + p.nb, temps: mm(p.reste), cible: p.mode === 1 ? Math.round(p.val) + " W" : "", texte: t, suite: qs > 0 ? s.slice(0, qs) : s.replace(/\.$/, ""), bouton: "suivant" }; }
+  if (f) { if (f.fini) return { titre: f.ftp > 0 ? "FTP : " + f.ftp + " W" : "Test terminé", temps: "", cible: "", texte: "Pédale doucement 5 minutes. Bois. Puis 📊 Données et arrête la séance.", suite: "", bouton: "" };
+    const ph = String(f.phase || ""), rampe = f.type === "rampe" || f.type === "douce", ech = /^Échauf/.test(ph), rec = /^Récup/.test(ph);
+    return { titre: ph, temps: f.reste >= 0 ? mm(f.reste) : "", cible: f.cible > 0 ? f.cible + " W" : "", bouton: "ftpStop", suite: "",
+      texte: ech ? "Pédale tranquille, cadence 85. Bois une gorgée." : rec ? "Tout doux. Respire et bois." : f.type === "vfc" ? "Reste assis, cadence 85. Arrête quand tu ne peux plus dire une phrase entière." : rampe ? "Reste assis, cadence 85. Tiens le plus longtemps possible. Douleur ou vertige : arrête." : "Effort régulier, 80 à 90 tours. Ne pars pas trop vite." }; }
+  return null; }
 /* essai 44 : 👻 fantôme du parcours — distance (m, depuis le début du profil) et cardio toutes les 5 s de la vraie sortie, arrêts compris ; null sans heures */
 function parcoursFantome(pts, d0, total) { const T = [], X = [], F = []; let d = 0, prec = null; const avecD = pts.some(p => p.d != null && p.la == null);
   pts.forEach(p => { if (avecD) { if (p.d != null) d = Math.max(d, p.d); } else if (p.la != null && p.lo != null) { if (prec) d += fitDistance(prec, p); prec = p; } else return;
@@ -2117,7 +2129,7 @@ const N = { capMoitie, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, r
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
-  respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES, teBrut, teSeance, teTxt, teCalage, teCorosNoter, teCorosListe, teTable, teTableInv };
+  respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES, teBrut, teSeance, teTxt, teCalage, teCorosNoter, teCorosListe, teTable, teTableInv, guide3d };
 g.Noyau = N;
 if (typeof module !== "undefined" && module.exports) module.exports = N;
 })(typeof window !== "undefined" ? window : globalThis);
