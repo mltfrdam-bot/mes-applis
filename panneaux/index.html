@@ -123,6 +123,7 @@ dialog::backdrop{background:rgba(20,30,24,.45)}
 }
 @media (max-width:480px){header h1{display:none}}
 .boutons button:disabled{opacity:.5}
+.cocheTable{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}.cocheTable input{width:28px;height:28px;flex:none}.cocheTable+p{margin:0}
 .compo.table{position:sticky;top:0;z-index:2;height:44vh;box-shadow:0 2px 6px rgba(0,0,0,.18)}
 </style>
 </head>
@@ -7863,7 +7864,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.0';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '7.1';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -8092,6 +8093,7 @@ function normaliser(brut){
     const T={l:nb(t.l,50,3000),h:nb(t.h,50,3000),couches:t.couches.slice(0,7).map(c=>({rendu:c&&c.rendu==='d'?'d':'b',fin:c&&c.fin==='pied'?'pied':'cadre',seul:!!(c&&c.seul),signe:String(c&&c.signe||'').slice(0,60)})),pieces:[]};
     for(const p of t.pieces.slice(0,12)){const v={};if(!p||!lireDessin(p,v)||!v.c.length||!Number.isInteger(p.couche)||p.couche<0||p.couche>=T.couches.length||!nombres([p.x,p.y,p.t,p.r],4)||!(p.t>0))continue;
       T.pieces.push({nom:v.nom,l:v.l,h:v.h,c:v.c,inv:p.inv===true,plaque:p.plaque===true,x:p.x,y:p.y,t:p.t,r:p.r,m:p.m===-1?-1:1,couche:p.couche});}
+    if(t.gonfle===true)T.gonfle=true;
     if(T.couches.length&&T.pieces.length)e.table=T;
   }
   if(Array.isArray(brut.matieres)){
@@ -9615,6 +9617,7 @@ function construire(){
   const peigne=()=>etat.lightbox.montage!=='cadres',M=(...l)=>()=>l.includes(etat.lightbox.montage),aideMontage=(t,...l)=>siVisible(aide(t),M(...l));
   const boite=Object.assign(section('Lightbox',false,aide('Un tableau lumineux : plusieurs couches de bois ou de papier, l’une derrière l’autre, et une lumière au fond.'),
     tableau(ligneCoche('lightbox.actif',()=>{const b=enBoite();etat.lightbox.actif=false;if(b)activerLightbox(Math.max(0,...etat.images.map(x=>x.n)));else quitterLightbox();})),
+    siVisible(outil('Remettre les traits d’origine',()=>{etat.image.epaissir=0;valider();},'« Épaissir les traits » est en marche : il gonfle le dessin et bouche les détails. Ce bouton le remet à 0.'),()=>etat.image.epaissir>0),
     outil('Table de travail',()=>ouvrirTable(),'Toutes les couches ensemble, à la même échelle : place, agrandis et retouche chaque image en voyant les autres.',true),
     siVisible(el('div',{},tableau(ligneChoix('lightbox.montage'),ligneChoix('lightbox.feuille')),siVisible(tableau(...N('lightbox.fl','lightbox.fh')),()=>etat.lightbox.feuille==='perso'),
       tableau(...N('lightbox.par','lightbox.n')),siVisible(tableau(...N('lightbox.entre','lightbox.cadre')),()=>!peigne()),
@@ -9785,7 +9788,7 @@ function construire(){
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques. Les trous enlevés au doigt ne changent pas.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
-  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable())),aide('Commence ici : ton image devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
+  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau)),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » l’efface pour repartir de zéro.'),aide('Commence ici : ton image devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
   $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
 }
 function duree(s){
@@ -9999,6 +10002,7 @@ async function importer(f){
 }
 function nouveau(){
   fenetre('Nouveau projet',[el('p',{},'Le projet affiché sera remplacé. Tes matières sont gardées. Le bouton Annuler permet de revenir en arrière.')],()=>{
+    brouillon=null;avantLightbox=null;
     const n=etatDepart();n.matieres=etat.matieres;n.machine=etat.machine;n.decoupe=etat.decoupe;n.grille=etat.grille;n.reprises=etat.reprises;for(const k of ['matiere','paroi','barre','scie'])n.structure[k]=etat.structure[k];source=null;sourcesCases.clear();etat=n;valider(true);
   });
 }
@@ -10918,7 +10922,7 @@ function pieceGardee(q){const p=pieceFusion(q);p.plaque=q.plaque;if(p.inv!==q.in
 /* Une image déjà posée dans une couche devient une pièce, à la place où elle se trouve */
 function pieceDeCouche(q,l,h){const p=pieceFusion(q);return poserImage(p,{x:0,y:0,s:Math.min(l/q.l,h/q.h)*Math.max(q.l,q.h)},0,1);}
 function tableDepuisProjet(){
-  const g=etat.table,T={l:g?g.l:400,h:g?g.h:400,couches:[],P:[]},ajoute=(p,c)=>{p.k=c;T.P.push(p);},nouvelle=(rendu,fin='cadre',seul=false)=>{const c={rendu,fin,seul};T.couches.push(c);return c;};
+  const g=etat.table,T={l:g?g.l:400,h:g?g.h:400,gonfle:!!(g&&g.gonfle),couches:[],P:[]},ajoute=(p,c)=>{p.k=c;T.P.push(p);},nouvelle=(rendu,fin='cadre',seul=false)=>{const c={rendu,fin,seul};T.couches.push(c);return c;};
   if(etat.lightbox.actif&&etat.images.length){
     for(let n=1;n<=etat.lightbox.n;n++){
       const q=imageDe(etat,n)||(etat.image.c.length?etat.image:null),c0=g&&g.couches[n-1];
@@ -11005,7 +11009,9 @@ function ouvrirTable(T=null,choisie=null){
     el('p',{className:'aide'},'Rendu : « Découpé dans une plaque » garde une plaque percée par le dessin. « En bois » garde le dessin lui-même. Finition : « Avec cadre » tient par le bord ; « Sur pied » découpe la silhouette seule, avec une patte jusqu’à la barre du bas, pour les montages à peignes ou à socle.'),
     el('div',{className:'boutons'},bAv,bRe));
   function quitterPour2(f){return ev=>{change=true;brouillon=null;quitterPour(f)(ev);};}
-  fenetre('Table de travail',[el('p',{className:'aide'},'Glisse une image avec le doigt, écarte deux doigts pour l’agrandir. La couche choisie est en bois, les autres se voient en couleur, en transparence. Un carreau = 5 cm.'),c,images,vide,avec,
+  const net=el('input',{type:'checkbox',checked:!T.gonfle});net.addEventListener('change',()=>{T.gonfle=!net.checked;change=true;});
+  const traits=etat.image.epaissir>0?[el('div',{className:'alerte orange'},el('label',{className:'cocheTable'},net,'Garder les traits comme sur la table'),el('p',{},`« Épaissir les traits » est à ${fr(etat.image.epaissir)} mm dans ce projet : il gonfle le dessin et bouche les détails. Coché, il est remis à 0.`))]:[];
+  fenetre('Table de travail',[...traits,el('p',{className:'aide'},'Glisse une image avec le doigt, écarte deux doigts pour l’agrandir. La couche choisie est en bois, les autres se voient en couleur, en transparence. Un carreau = 5 cm.'),c,images,vide,avec,
     el('table',{},el('tbody',{},ligne('Largeur de la table (cm)',tL),ligne('Hauteur de la table (cm)',tH))),el('p',{className:'aide'},'Une taille virtuelle, la même pour toutes les couches. À la découpe, l’ensemble est réduit à ta feuille en gardant les proportions.'),
     ...(repris?[el('div',{className:'boutons'},bouton('Revenir au dessin posé',quitterPour(()=>ouvrirTable(tableDepuisProjet()))))]:[])],()=>{
     if(!T.P.length){informer('Ajoute d’abord une image.');return false;}
@@ -11018,13 +11024,15 @@ function ouvrirTable(T=null,choisie=null){
 function poserTable(T){
   const L=T.couches.map(c=>imageDeCouche(T,c)),i=L.findIndex(q=>!q.c.length&&!(q.forme&&q.forme.length));if(i>=0){informer(`Couche ${i+1} : rien à découper. Agrandis son image ou change son rendu.`);return false;}
   const pied=T.couches.some(c=>c.fin==='pied');
+  // La découpe doit ressembler à la table : un ancien « Épaissir les traits » gonflerait le dessin
+  if(etat.image.epaissir>0&&!T.gonfle){etat.image.epaissir=0;informer('« Épaissir les traits » est remis à 0 : le dessin sera comme sur la table.');}
   if(L.length===1&&!pied){
     if(etat.lightbox.actif)quitterLightbox();garderSource(0,null);const {forme,...q}=L[0];Object.assign(etat.image,{...q,ronds:[],px:0});Object.assign(etat.ponts,{plus:[],moins:[],pleins:[]});etat.motif.type='image';mode='matiere';
   }else{
     if(L.length===1){L.push({cadrage:'etirer',nom:CADRE_SEUL,l:100,h:100,c:[[0,0,100,0,100,100,0,100]]});T.couches.push({rendu:'b',fin:'cadre',seul:true});}
     etat.images=[];sourcesCases.clear();etat.motif.type='image';if(pied&&etat.lightbox.montage==='cadres')etat.lightbox.montage='peignes';activerLightbox(L.length);L.forEach((q,i)=>poserCase(i+1,q));
   }
-  etat.table={l:T.l,h:T.h,couches:T.couches.map((c,i)=>({rendu:c.rendu,fin:c.fin,seul:!!c.seul,signe:signeImage(L[i])})),pieces:T.P.map(p=>({nom:p.nom,l:p.v.l,h:p.v.h,c:p.v.c,inv:p.inv,plaque:p.plaque,x:arrondir(p.x,2),y:arrondir(p.y,2),t:arrondir(p.t,2),r:p.r,m:p.m,couche:T.couches.indexOf(p.k)}))};
+  etat.table={l:T.l,h:T.h,...(T.gonfle&&etat.image.epaissir>0?{gonfle:true}:{}),couches:T.couches.map((c,i)=>({rendu:c.rendu,fin:c.fin,seul:!!c.seul,signe:signeImage(L[i])})),pieces:T.P.map(p=>({nom:p.nom,l:p.v.l,h:p.v.h,c:p.v.c,inv:p.inv,plaque:p.plaque,x:arrondir(p.x,2),y:arrondir(p.y,2),t:arrondir(p.t,2),r:p.r,m:p.m,couche:T.couches.indexOf(p.k)}))};
   valider(true);
 }
 
@@ -11379,7 +11387,7 @@ function analyser(){
   clearTimeout(attenteFin);if(res.minces)return;
   try{res.minces=chercherMinces(etat,res);}catch(_){res.minces=[];res.alertes.push({niveau:'orange',texte:'Contrôle des parties fines impossible sur ce dessin : vérifie à l’œil.'});}
   calculerAutre();
-  if(res.minces.length)res.alertes.push({niveau:'orange',texte:`${res.minces.length} endroit(s) plus fin(s) que ${fr(etat.reprises.mini)} mm (en orange dans l’aperçu Matière) : risque de casse. Agrandis le dessin${etat.motif.type==='image'?' ou augmente « Épaissir les traits »':' ou la matière entre les trous'}.`});
+  if(res.minces.length)res.alertes.push({niveau:'orange',texte:`${res.minces.length} endroit(s) plus fin(s) que ${fr(etat.reprises.mini)} mm (en orange dans l’aperçu Matière) : risque de casse. Agrandis le dessin${etat.motif.type==='image'?etat.lightbox.actif?' ou monte un peu « Épaissir les traits », 0,5 mm à la fois : trop haut, il bouche les détails':' ou augmente « Épaissir les traits »':' ou la matière entre les trous'}.`});
   preparerMinces();majReglages();dessiner();
 }
 /* Le calcul attend la fin des appuis répétés sur + et − */

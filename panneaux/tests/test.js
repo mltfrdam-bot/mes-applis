@@ -640,7 +640,7 @@ if(!PARTIE){
   const f2=await recevoir('Contour à vide');test('nom vide',f2.suggestedFilename()==='Panneau_contour_a_vide.nc');
   const f3=await recevoir('DXF');if(CAP)await f3.saveAs(CAP+'/essai.dxf');
   const js=p.waitForEvent('download');await p.getByRole('button',{name:'Sauvegarder (JSON)'}).click();const fj=await js;const chemin=path.join(CAP||require('os').tmpdir(),'essai.json');await fj.saveAs(chemin);
-  await p.getByRole('button',{name:'Nouveau projet'}).click();await p.getByRole('button',{name:'✓ Valider'}).click();test('nouveau',await val('panneau.mh')===20);
+  await p.getByRole('button',{name:'Nouveau projet'}).last().click();await p.getByRole('button',{name:'✓ Valider'}).click();test('nouveau',await val('panneau.mh')===20);
   await p.setInputFiles('#fichier',chemin);await p.getByRole('button',{name:'✓ Valider'}).click();test('ouvrir JSON',await val('panneau.mh')===21);
   await p.getByRole('button',{name:'Nouvelle matière'}).click();await p.getByLabel('Nom de la matière').fill('Peuplier');await p.keyboard.press('Enter');test('nouvelle matière',await val('decoupe.matiere')==='Peuplier');
   await p.getByLabel('Augmenter Puissance',{exact:true}).click();await p.getByRole('button',{name:'Enregistrer dans cette matière'}).click();test('matière enregistrée',await p.evaluate(()=>etat.matieres.find(m=>m.nom==='Peuplier').puissance)===95);
@@ -791,6 +791,14 @@ if(!PARTIE){
     // Fermée par ✕ : rien ne change, et la reprise est proposée
     const a0=await p.evaluate(()=>JSON.stringify(etat));await ouvrir();await bt(/^1\. /).click();await taper('Largeur de l’image en cm','10');await bt('Annuler et fermer').click();await att();test('table : ✕ ne change rien',await p.evaluate(()=>JSON.stringify(etat))===a0);
     await ouvrir();await bt(/^1\. /).click();test('table : reprise après ✕',await p.getByLabel('Largeur de l’image en cm').inputValue()==='10');await bt('Revenir au dessin posé').click();await att(500);await bt(/^1\. /).click();test('table : retour au dessin posé',await p.getByLabel('Largeur de l’image en cm').inputValue()==='32');
+    // Un ancien « Épaissir les traits » ne gonfle plus le dessin de la table
+    const ep=()=>p.evaluate(()=>{if(aAttendre())calculMaintenant();return [etat.image.epaissir,!!etat.table.gonfle];}),coche=()=>p.getByLabel('Garder les traits comme sur la table'),net0=await p.evaluate(()=>{calculMaintenant();return JSON.stringify(res.plaques.map(t=>t.r.trous.map(x=>x.nominal)));});
+    await bt('Annuler et fermer').click();test('table : pas de case si rien n’est épaissi',await coche().count()===0);await p.evaluate(()=>{brouillon=null;etat.image.epaissir=3;valider(true);});await att(400);
+    test('table : le gonflement se voit',await p.evaluate(()=>{if(aAttendre())calculMaintenant();return JSON.stringify(res.plaques.map(t=>t.r.trous.map(x=>x.nominal)));})!==net0);
+    await ouvrir();test('table : prévenu du gonflement',await coche().isChecked());await coche().uncheck();await ok(1000);test('table : gonflement voulu gardé',String(await ep())==='3,true',await ep());
+    await ouvrir();test('table : choix retenu',!await coche().isChecked());await coche().check();await ok(1000);test('table : traits comme sur la table',String(await ep())==='0,false',await ep());
+    await p.evaluate(()=>{etat.image.epaissir=2;valider();});await att(500);await bt('Remettre les traits d’origine').click();await att(400);test('table : bouton des traits d’origine',String(await ep())==='0,false'&&!await bt('Remettre les traits d’origine').isVisible().catch(()=>false));
+    await ouvrir();await bt(/^1\. /).click();
     // Ordre des couches, dans la table puis dans la section Lightbox
     await bt('Reculer la couche').click();test('table : couche reculée',/^2\. anneau/.test(await p.locator('dialog button[aria-pressed=true]').first().textContent()));await ok(1200);
     const ordre=()=>p.evaluate(()=>etat.table.pieces.slice().sort((a,b)=>a.couche-b.couche).map(q=>q.nom.slice(0,3)).join()+'/'+etat.images.map(q=>q.nom.slice(0,3)).join());test('table : ordre posé',await ordre()==='bon,ann/bon,ann',await ordre());await p.evaluate(()=>echangerCouches(1,2));test('table : suit l’échange des couches',await ordre()==='ann,bon/ann,bon',await ordre());
@@ -802,7 +810,10 @@ if(!PARTIE){
     await p.evaluate(()=>{poserCase(1,{...JSON.parse(JSON.stringify(imageDe(etat,2))),forme:undefined,nom:'autre'});valider(true);});await ouvrir();test('table : couche changée ailleurs',await p.getByRole('button',{name:/^1\. autre/}).count()===1);await bt('Annuler et fermer').click();
     // Fusion en cours : ses images arrivent séparées
     await p.evaluate(()=>{brouillon=null;etat.table=null;quitterLightbox();etat.images=[];valider(true);});await p.setInputFiles('#fichierImage',[anneau,bonhomme]);await att(500);await ok();await ok();await ok();await ok(800);await ouvrir();test('table : reprend une fusion',await p.locator('dialog').getByRole('button',{name:/^[12]\. /}).count()===2);await bt('Annuler et fermer').click();
-    for(const [w,h] of [[360,740],[820,1180]]){await p.setViewportSize({width:w,height:h});await att(200);await ouvrir();const z=await p.evaluate(()=>{const d=document.querySelector('dialog');return [d.scrollWidth<=d.clientWidth+1,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('table : écran '+w,z.every(Boolean),z);if(CAP)await p.screenshot({path:`${CAP}/table_${w}.png`});await bt('Annuler et fermer').click();}
+    // « Nouveau projet », en haut : plus rien de l'ancien dessin
+    await p.evaluate(()=>{etat.image.epaissir=3;valider();});await att(400);await p.locator('#debut').getByRole('button',{name:'Nouveau projet'}).click();await ok(900);
+    test('nouveau projet : tout est parti',await p.evaluate(()=>!etat.table&&!etat.image.epaissir&&!etat.images.length&&!etat.image.c.length&&!etat.lightbox.actif&&!etat.plaques.actif&&!source&&!sourcesCases.size));await ouvrir();test('nouveau projet : table vide',/vide/.test(await p.locator('dialog').textContent())&&await p.locator('dialog').getByRole('button',{name:/^\d\. /}).count()===0);await bt('Annuler et fermer').click();if(CAP)await p.screenshot({path:CAP+'/debut.png'});
+    for(const [w,h] of [[360,740],[820,1180]]){await p.setViewportSize({width:w,height:h});await p.evaluate(()=>{etat.image.epaissir=3;valider();});await att(400);await ouvrir();const z=await p.evaluate(()=>{const d=document.querySelector('dialog');return [d.scrollWidth<=d.clientWidth+1,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('table : écran '+w,z.every(Boolean),z);if(CAP)await p.screenshot({path:`${CAP}/table_${w}.png`});await bt('Annuler et fermer').click();}
   }
   // Import en premier, retouche au doigt, trous enlevés, finesse de l'image, couche « cadre seul »
   if(PARTIE==='retouche'){
