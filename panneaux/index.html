@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.5';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '7.6';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9856,7 +9856,7 @@ function construire(){
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques. Les trous enlevés au doigt ne changent pas.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
-  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets)),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
+  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets)),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
   $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
 }
 function duree(s){
@@ -10400,7 +10400,8 @@ async function lireImage(f){
   let brut;try{brut=new Blob([await f.arrayBuffer()],{type:f.type});}catch(_){throw new Error('acces');}
   if(!brut.size)throw new Error('vide');
   const svg=/svg/i.test(f.type)||/\.svg$/i.test(f.name),debut=await brut.slice(0,16).text();let blob=brut;
-  if(/^%PDF/.test(debut))throw new Error('pdf');
+  if(/^%PDF/.test(debut))throw new Error('pdf');if(/^AC10\d\d/.test(debut))throw new Error('dwg');if(/^AutoCAD Binary/.test(debut))throw new Error('dxfbinaire');
+  if(/\.dxf$/i.test(f.name)||/^\s*(999\s[^\n]*\n\s*)?0\s+SECTION/.test(debut))return sourceDxf(f.name,await brut.text());
   if(svg){
     const d=new DOMParser().parseFromString(await brut.text(),'image/svg+xml'),n=d.documentElement;
     if(n.nodeName.toLowerCase()!=='svg'||d.querySelector('parsererror'))throw new Error('svg');
@@ -10422,11 +10423,122 @@ async function lireImage(f){
   }finally{URL.revokeObjectURL(u);}
 }
 const RAISONS={acces:'Android n’a pas donné le fichier à l’appli. S’il est sur Drive ou un autre nuage, télécharge-le d’abord, puis choisis-le dans Téléchargements.',vide:'Ce fichier est vide. Télécharge-le de nouveau.',pdf:'C’est un PDF, pas une image. Fais une capture d’écran du dessin, ou exporte-le en PNG.',
-  heic:'Cette photo est au format HEIC, que Chrome ne sait pas lire. Enregistre-la en JPG ou PNG.',svg:'Ce SVG est abîmé. Essaie une version PNG.',format:'Ce fichier n’est pas une image lisible. Utilise un JPG, un PNG ou un SVG.'};
+  heic:'Cette photo est au format HEIC, que Chrome ne sait pas lire. Enregistre-la en JPG ou PNG.',svg:'Ce SVG est abîmé. Essaie une version PNG.',format:'Ce fichier n’est pas une image lisible. Utilise un JPG, un PNG, un SVG ou un DXF.',
+  dwg:'C’est un DWG. Dans ton logiciel de dessin, enregistre-le en DXF.',dxfbinaire:'Ce DXF est en binaire. Enregistre-le en DXF texte (ASCII).',dxf:'Ce DXF est abîmé ou vide.',dxfouvert:'Ce DXF n’a aucune forme fermée : rien à découper. Ferme les tracés dans ton logiciel de dessin.'};
 const raison=e=>RAISONS[e&&e.message]||`L’image n’a pas pu être ouverte. Détail à m’envoyer : ${e&&e.message||e}`;
 async function importerImage(f,n=0){
   const base=baseFusion;baseFusion=null;const long=setTimeout(()=>informer('Lecture de l’image…'),700);
   let s;try{s=await lireImage(f);clearTimeout(long);utiliserSource(s,n,base);}catch(e){clearTimeout(long);if(!s&&base&&base.pieces)reprendreFusion(n,base);refuser('Import impossible',`${f.name} : ${raison(e)}`);}
+}
+/* ---------- Import DXF ----------
+   On lit les traits, on les met bout à bout, et seules les formes fermées sont gardées. */
+const UNITES_DXF={1:25.4,2:304.8,4:1,5:10,6:1000,8:0.0000254,9:0.0254,14:100};
+function lireDxf(texte,force=0){
+  const L=texte.split(/\r\n|\r|\n/),P=[];for(let i=0;i+1<L.length;i+=2){const c=parseInt(L[i],10);if(!Number.isFinite(c))throw new Error('dxf');P.push([c,L[i+1].trim()]);}
+  if(!P.length)throw new Error('dxf');
+  // Découpage en objets : chacun commence par un code 0
+  const O=[];for(const q of P){if(q[0]===0)O.push({t:q[1].toUpperCase(),d:[]});else if(O.length)O[O.length-1].d.push(q);}
+  const val=(o,c,d=0)=>{const q=o.d.find(z=>z[0]===c),v=q?parseFloat(q[1]):NaN;return Number.isFinite(v)?v:d;},txt=(o,c)=>{const q=o.d.find(z=>z[0]===c);return q?q[1]:'';},tous=(o,c)=>o.d.filter(z=>z[0]===c).map(z=>parseFloat(z[1])).filter(Number.isFinite);
+  let unite=0;{const i=P.findIndex(q=>q[0]===9&&q[1]==='$INSUNITS');if(i>=0&&P[i+1])unite=parseInt(P[i+1][1],10)||0;}
+  const mm=force||UNITES_DXF[unite]||1,blocs=new Map(),corps=[],ignores={};let section='',bloc=null;
+  for(let i=0;i<O.length;i++){const o=O[i];
+    if(o.t==='SECTION'){section=txt(o,2).toUpperCase();continue;}if(o.t==='ENDSEC'){section='';continue;}
+    if(section==='BLOCKS'){if(o.t==='BLOCK'){bloc={x:val(o,10),y:val(o,20),E:[]};blocs.set(txt(o,2),bloc);continue;}if(o.t==='ENDBLK'){bloc=null;continue;}}
+    const ou=section==='ENTITIES'?corps:section==='BLOCKS'&&bloc?bloc.E:null;if(!ou)continue;
+    if(o.t==='POLYLINE'){o.v=[];while(i+1<O.length&&O[i+1].t==='VERTEX')o.v.push(O[++i]);if(O[i+1]&&O[i+1].t==='SEQEND')i++;}
+    ou.push(o);
+  }
+  const S=[],calques=new Set();let total=0;
+  const arc=(cx,cy,rx,a0,a1)=>{const r=Math.abs(rx)*mm,pas=r>0.02?2*Math.acos(Math.max(0.5,1-0.01/r)):1,n=Math.max(6,Math.min(720,Math.ceil(Math.abs(a1-a0)/pas)));return Array.from({length:n+1},(_,i)=>{const a=a0+(a1-a0)*i/n;return [cx+rx*Math.cos(a),cy+rx*Math.sin(a)];});};
+  // Arrondi entre deux sommets : b = tangente du quart de l'angle
+  const poly=(V,ferme)=>{const R=[];for(let i=0;i<V.length;i++){const a=V[i],b=V[(i+1)%V.length];R.push([a[0],a[1]]);if(i===V.length-1&&!ferme)break;
+      if(a[2]){const dx=b[0]-a[0],dy=b[1]-a[1],d=Math.hypot(dx,dy);if(d>0){const h=(1/a[2]-a[2])/4,cx=(a[0]+b[0])/2-dy*h,cy=(a[1]+b[1])/2+dx*h,ray=Math.hypot(a[0]-cx,a[1]-cy),t0=Math.atan2(a[1]-cy,a[0]-cx);R.push(...arc(cx,cy,ray,t0,t0+4*Math.atan(a[2])).slice(1,-1));}}}
+    return R;};
+  const spline=o=>{
+    const g=Math.max(1,val(o,71,3)),K=tous(o,40),X=tous(o,10),Y=tous(o,20),W=tous(o,41),n=X.length;if(n<2||K.length<n+g+1){const a=tous(o,11),b=tous(o,21);return a.map((x,i)=>[x,b[i]]);}
+    const R=[],point=(u,k)=>{const d=[];for(let j=0;j<=g;j++){const i=k-g+j,w=W[i]||1;d.push([X[i]*w,Y[i]*w,w]);}for(let q=1;q<=g;q++)for(let j=g;j>=q;j--){const i=k-g+j,z=K[i+g-q+1]-K[i],a=z?(u-K[i])/z:0;d[j]=d[j].map((v,c)=>(1-a)*d[j-1][c]+a*v);}return [d[g][0]/d[g][2],d[g][1]/d[g][2]];};
+    for(let k=g;k<n;k++)if(K[k+1]>K[k])for(let i=R.length?1:0;i<=16;i++)R.push(point(K[k]+(K[k+1]-K[k])*i/16,k));
+    return R;
+  };
+  const lire=(E,f,niveau,parent)=>{for(const o of E){
+    if(val(o,67)===1)continue;const c=txt(o,8)||'0',calque=c==='0'&&parent?parent:c,mir=val(o,230,1)<0;let pts=null,ferme=false;
+    if(++total>200000)throw new Error('dxf');
+    if(o.t==='LINE')pts=[[val(o,10),val(o,20)],[val(o,11),val(o,21)]];
+    else if(o.t==='CIRCLE'){pts=arc(val(o,10),val(o,20),val(o,40),0,2*Math.PI).slice(0,-1);ferme=true;}
+    else if(o.t==='ARC'){const a=val(o,50)*Math.PI/180;let b=val(o,51)*Math.PI/180;while(b<=a+1e-9)b+=2*Math.PI;pts=arc(val(o,10),val(o,20),val(o,40),a,b);}
+    else if(o.t==='ELLIPSE'){const ux=val(o,11),uy=val(o,21),k=val(o,40,1),a=val(o,41,0);let b=val(o,42,2*Math.PI);while(b<=a+1e-9)b+=2*Math.PI;ferme=b-a>2*Math.PI-1e-4;const u=arc(0,0,Math.hypot(ux,uy),a,b),m=Math.hypot(ux,uy)||1;pts=u.map(([x,y])=>[val(o,10)+(x*ux-y*k*uy)/m,val(o,20)+(x*uy+y*k*ux)/m]);if(ferme)pts.pop();}
+    else if(o.t==='LWPOLYLINE'){const V=[];for(const [q,v] of o.d){const w=parseFloat(v)||0;if(q===10)V.push([w,0,0]);else if(V.length&&q===20)V[V.length-1][1]=w;else if(V.length&&q===42)V[V.length-1][2]=w;}ferme=(val(o,70)&1)===1;pts=poly(V,ferme);}
+    else if(o.t==='POLYLINE'&&!(val(o,70)&80)){ferme=(val(o,70)&1)===1;pts=poly(o.v.filter(v=>!(val(v,70)&16)).map(v=>[val(v,10),val(v,20),val(v,42)]),ferme);}
+    else if(o.t==='SPLINE')pts=spline(o);
+    else if(o.t==='INSERT'&&niveau<8&&blocs.has(txt(o,2))){
+      const b=blocs.get(txt(o,2)),sx=val(o,41,1)||1,sy=val(o,42,1)||1,a=val(o,50)*Math.PI/180,nx=Math.min(200,Math.max(1,val(o,70,1))),ny=Math.min(200,Math.max(1,val(o,71,1)));
+      for(let i=0;i<nx;i++)for(let j=0;j<ny;j++)lire(b.E,([x,y])=>{const p=(x-b.x)*sx+i*val(o,44),q=(y-b.y)*sy+j*val(o,45),X=val(o,10)+p*Math.cos(a)-q*Math.sin(a),Y=val(o,20)+p*Math.sin(a)+q*Math.cos(a);return f([mir?-X:X,Y]);},niveau+1,calque);
+      continue;
+    }else{const nom=/TEXT|ATTRIB|ATTDEF/.test(o.t)?'texte':o.t==='HATCH'?'hachure':/DIMENSION|LEADER/.test(o.t)?'cote':'';if(nom)ignores[nom]=(ignores[nom]||0)+1;continue;}
+    pts=pts.map(([x,y])=>f([mir?-x:x,y])).map(([x,y])=>[x*mm,y*mm]).filter((p,i,t)=>p.every(Number.isFinite)&&(!i||Math.hypot(p[0]-t[i-1][0],p[1]-t[i-1][1])>1e-6));
+    if(pts.length>1){S.push({pts,ferme,calque});calques.add(calque);}
+  }};
+  lire(corps,p=>p,0,'');if(!S.length)throw new Error('dxf');
+  return {S,calques:[...calques].sort((a,b)=>a.localeCompare(b,'fr',{numeric:true})),unite:UNITES_DXF[unite]?unite:0,mm,ignores};
+}
+/* Met les traits bout à bout (0,1 mm d'écart admis). Renvoie les boucles et le nombre de traits restés ouverts */
+function bouclerDxf(S){
+  const T=0.1,B=[],libres=new Set(),G=new Map(),proche=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1])<=T,cle=(x,y)=>x+','+y,cases=p=>{const x=Math.floor(p[0]/T),y=Math.floor(p[1]/T);return [x,y];};
+  for(const q of S){if(q.ferme||q.pts.length>3&&proche(q.pts[0],q.pts[q.pts.length-1])){const c=q.pts.slice();if(proche(c[0],c[c.length-1]))c.pop();if(c.length>2)B.push(c);}else libres.add(q);}
+  for(const q of libres)for(const p of [q.pts[0],q.pts[q.pts.length-1]]){const k=cle(...cases(p));if(!G.has(k))G.set(k,[]);G.get(k).push(q);}
+  const suite=p=>{const [x,y]=cases(p);let m=null,d=1/0;for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)for(const q of G.get(cle(x+i,y+j))||[])if(libres.has(q))for(const [e,s] of [[q.pts[0],1],[q.pts[q.pts.length-1],-1]]){const z=Math.hypot(e[0]-p[0],e[1]-p[1]);if(z<=T&&z<d){d=z;m={q,s};}}return m;};
+  let ouverts=0;
+  for(const q of [...libres]){
+    if(!libres.has(q))continue;libres.delete(q);let c=q.pts.slice(),n=1,m,ferme=false;
+    for(let sens=0;sens<2&&!ferme;sens++){while(!(ferme=c.length>3&&proche(c[0],c[c.length-1]))&&(m=suite(c[c.length-1]))){libres.delete(m.q);const z=m.s>0?m.q.pts:m.q.pts.slice().reverse();for(let i=1;i<z.length;i++)c.push(z[i]);n++;}if(!ferme)c.reverse();}
+    if(ferme){c.pop();if(c.length>2)B.push(c);}else ouverts+=n;
+  }
+  // Une forme dessinée deux fois au même endroit s'annulerait : on n'en garde qu'une
+  const vus=new Set(),R=B.filter(c=>{const b=etendue([c]),a=Math.abs(aireCl(versCl(c)));if(a<0.01)return false;const k=[b.x0,b.y0,b.x1,b.y1].map(v=>Math.round(v*5)).join()+'/'+Math.round(a*2);if(vus.has(k))return false;vus.add(k);return true;});
+  return {B:R,ouverts};
+}
+/* Le DXF comme une image ordinaire, pour la table de travail, la fusion et la banque */
+function sourceDxf(nom,texte){
+  const D=lireDxf(texte),{B}=bouclerDxf(D.S);if(!B.length)throw new Error('dxfouvert');
+  const b=etendue(B),g=Math.max(b.x1-b.x0,b.y1-b.y0),m=g*0.03,k=2200/(g+2*m),l=Math.max(8,Math.round((b.x1-b.x0+2*m)*k)),h=Math.max(8,Math.round((b.y1-b.y0+2*m)*k)),d=B.map(c=>'M'+c.map(p=>nb((p[0]-b.x0+m)*k)+' '+nb((b.y1+m-p[1])*k)).join('L')+'Z').join('');
+  const c=el('canvas',{width:l,height:h}),x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,l,h);x.fillStyle='#000';x.fill(new Path2D(d),'evenodd');
+  return {nom,depart:{lissage:0,points:0},fichier:new Blob([`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${l} ${h}"><rect width="${l}" height="${h}" fill="#fff"/><path fill-rule="evenodd" d="${d}"/></svg>`],{type:'image/svg+xml'}),dessin:c,l,h,svg:true,dxf:texte,reglages:{cadre:{x0:0,y0:0,x1:l,y1:h},seuil:null,inverse:false,lissage:0,points:0}};
+}
+/* Une forme rectangulaire qui entoure toutes les autres : le bord de la feuille */
+function bordDxf(B){
+  const b=etendue(B),i=B.findIndex(c=>{const z=etendue([c]);return Math.abs(z.x0-b.x0)<0.05&&Math.abs(z.y0-b.y0)<0.05&&Math.abs(z.x1-b.x1)<0.05&&Math.abs(z.y1-b.y1)<0.05&&Math.abs(aireCl(versCl(c)))>0.985*(b.x1-b.x0)*(b.y1-b.y0);});return B.length>1?i:-1;
+}
+/* Dessin exact, en mm : ce que donne le DXF avec les choix de la fenêtre */
+function dessinDxf(B,o){
+  const i=o.bord?bordDxf(B):-1,F=B.filter((_,j)=>j!==i),b=i>=0?etendue([B[i]]):etendue(F),m=i>=0?0:10,L=arrondir(b.x1-b.x0+2*m,1),H=arrondir(b.y1-b.y0+2*m,1),g=2,x0=(b.x0+b.x1)/2-L/2+g,y0=(b.y0+b.y1)/2-H/2+g,l=L-2*g,h=H-2*g;   // 2 mm : la plus petite marge du panneau
+  const c=F.map(q=>q.flatMap(p=>[arrondir(p[0]-x0,3),arrondir(p[1]-y0,3)])),z=etendue(F);if(o.pieces){const e=i>=0?0:4;c.unshift([e,e,l-e,e,l-e,h-e,e,h-e]);}
+  return {L,H,image:{l,h,c},coupe:!o.pieces&&(z.x0<x0-0.01||z.y0<y0-0.01||z.x1>x0+l+0.01||z.y1>y0+h+0.01)};
+}
+function ouvrirDxf(s,n=0){
+  let D=lireDxf(s.dxf),calques=new Set(D.calques),R=null;const seul=!n&&!etat.plaques.actif&&!etat.structure.actif&&!etat.barres.nv&&!etat.barres.nh,o={bord:true,pieces:false};
+  const c=el('canvas',{className:'compo',width:900,height:620,ariaLabel:'Dessin du DXF'}),info=el('p',{}),notes=el('div',{}),case_=(t,v,f)=>{const i=el('input',{type:'checkbox',checked:v});i.addEventListener('change',()=>{f(i.checked);maj();});return el('label',{className:'cocheTable'},i,t);};
+  const cBord=case_('Le grand rectangle est le bord de la feuille',true,v=>{o.bord=v;}),sP=el('select',{ariaLabel:'Ce que le dessin représente'},el('option',{value:'t'},'Des trous dans la feuille'),el('option',{value:'p'},'Des pièces de bois à garder'));sP.addEventListener('change',()=>{o.pieces=sP.value==='p';maj();});
+  const sU=el('select',{ariaLabel:'Unité du fichier'},...[[1,'Millimètres'],[10,'Centimètres'],[25.4,'Pouces'],[1000,'Mètres']].map(([v,t])=>el('option',{value:v},t)));sU.value=D.mm;if(!sU.value)sU.value=1;sU.addEventListener('change',()=>{D=lireDxf(s.dxf,+sU.value);maj();});
+  const maj=()=>{
+    const {B,ouverts}=bouclerDxf(D.S.filter(q=>calques.has(q.calque))),x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle='#fff';x.fillRect(0,0,900,620);R=null;cBord.hidden=bordDxf(B)<0;
+    const ig=Object.entries(D.ignores).map(([t,k])=>`${k} ${t}(s)`);notes.replaceChildren(...(ouverts?[el('p',{className:'alerte orange'},`${ouverts} trait(s) ouvert(s) ignoré(s) : l’appli ne découpe que des formes fermées.`)]:[]),...(ig.length?[el('p',{className:'alerte orange'},`Ignoré : ${ig.join(', ')}.`)]:[]),...(D.unite?[]:[el('p',{className:'alerte orange'},'Le fichier ne dit pas son unité. Vérifie la taille ci-dessus et change l’unité si besoin.')]));
+    if(!B.length){info.textContent='Aucune forme fermée dans ces calques.';return;}
+    R=dessinDxf(B,o);const {L,H,image:im}=R,k=Math.min(880/L,600/H),X=450-L*k/2,Y=310+H*k/2;x.setTransform(k,0,0,-k,X,Y);x.fillStyle='#d9b27c';const p=new Path2D();p.rect(0,0,L,H);for(const q of im.c){for(let i=0;i<q.length;i+=2)p[i?'lineTo':'moveTo'](q[i]+2,q[i+1]+2);p.closePath();}x.fill(p,'evenodd');x.strokeStyle='#1557b0';x.lineWidth=1.5/k;x.stroke(p);
+    info.textContent=`${im.c.length-(o.pieces?1:0)} forme(s) fermée(s). Feuille : ${fr(L)} x ${fr(H)} mm.`+(seul?' Le dessin garde sa vraie taille.':' Le dessin sera mis à la taille de sa case.');
+    if(R.coupe)notes.append(el('p',{className:'alerte orange'},'Des formes touchent le bord : l’appli garde 2 mm de bois autour.'));if(seul&&(L<20||H<20||L>3000||H>3000))notes.append(el('p',{className:'alerte rouge'},'Cette taille est impossible : entre 20 et 3 000 mm. Vérifie l’unité.'));
+  };
+  fenetre('Importer un DXF',[c,info,notes,el('table',{},el('tbody',{},el('tr',{},el('th',{},'Unité du fichier'),el('td',{className:'val'},sU)),el('tr',{},el('th',{},'Le dessin'),el('td',{className:'val'},sP)))),cBord,
+    ...(D.calques.length>1?[el('p',{className:'aide'},'Calques à prendre. Décoche ceux des cotes, des textes ou de la gravure.'),...D.calques.slice(0,40).map(q=>case_(q==='0'?'Calque 0':q,true,v=>{v?calques.add(q):calques.delete(q);}))]:[]),
+    el('p',{className:'aide'},'En beige, le bois. En blanc, ce qui sera vide. Un morceau de bois entouré de vide reçoit des ponts, comme pour une image.')],()=>{
+    if(!R||seul&&(R.L<20||R.H<20||R.L>3000||R.H>3000)){informer('Rien à importer avec ces réglages.');return false;}
+    const q={cadrage:'contenir',nom:s.nom.replace(/\.dxf$/i,'').slice(0,80),...R.image};garderSource(n,null);if(n)sourcesCases.delete(n);etat.motif.type='image';
+    if(n)poserCase(n,q);else{
+      Object.assign(etat.image,{...q,ronds:[],px:0,nx:1,ny:1,ecart:0,epaissir:0});delete etat.image.px;Object.assign(etat.ponts,{plus:[],moins:[],pleins:[]});
+      if(seul){Object.assign(etat.panneau,{l:R.L,h:R.H,mh:2,mb:2,mg:2,md:2,rayon:0,trous:false});Object.assign(etat.motif,{echelle:100,rotation:0,dx:0,dy:0,miroir:false,finesse:0});}
+    }
+    mode=etat.lightbox.actif?'lightbox':'matiere';valider(true);
+  },'large');
+  maj();
 }
 /* Plusieurs images d'un coup : chacune passe par son réglage, puis elles sont fusionnées. L : fonctions qui lisent une image, une seule à la fois en mémoire. */
 async function importerSerie(L,n,base){
@@ -10447,6 +10559,7 @@ async function importerSerie(L,n,base){
   return suivant(0);
 }
 function utiliserSource(s,n,base){
+  if(s.dxf&&!base)return ouvrirDxf(s,n);
   if(base&&base.planche)return decouperPlanche(s);
   if(base&&base.fin)return importerSerie([async()=>s],n,base);
   if(base&&base.pieces)return reglerImage(n,{source:s,titre:`Régler l’image ${base.pieces.length+1}`,annule:()=>reprendreFusion(n,base),suite:v=>composer(n,[...base.pieces,Object.assign(pieceFusion({nom:s.nom,...v}),{t:0.9})],base.reg)});
