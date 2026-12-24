@@ -54,7 +54,7 @@ td.val{padding:0}
 .pas input{flex:1;min-width:0;border:0;text-align:right;padding:0 4px;font-variant-numeric:tabular-nums;background:#fff}
 .pas span{align-self:center;width:52px;padding-left:2px;color:var(--doux);font-size:13px;flex:none}
 td select{width:100%;height:46px;border:0;background:#fff;padding:0 6px}
-td.coche label{display:flex;align-items:center;gap:10px;height:46px;padding:0 8px;touch-action:manipulation}
+td.coche label,label.coche{display:flex;align-items:center;gap:10px;height:46px;padding:0 8px;touch-action:manipulation}
 input[type=checkbox]{width:26px;height:26px;accent-color:var(--vert)}
 td.mesure{text-align:right;font-variant-numeric:tabular-nums}
 .note{padding:8px 12px;margin:0}
@@ -7860,7 +7860,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '6.0';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '6.1';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -10121,7 +10121,7 @@ const garderSource=(n,s)=>{if(n)sourcesCases.set(n,s);else source=s;};
    On fusionne ces dessins entre eux ; le résultat est en bois, ou découpé dans une seule plaque. */
 function pieceFusion(v){
   const vues={},face=i=>vues[i]||(vues[i]=faceFusion(v,i)),bois=face(false),plaque=bois.bord>0.7&&bois.vide>0.005;
-  return {nom:v.nom,face,plaque,inv:plaque,...face(plaque),x:0,y:0,t:1,r:0,m:1};
+  return {nom:v.nom,v,face,plaque,inv:plaque,...face(plaque),x:0,y:0,t:1,r:0,m:1};
 }
 /* Distance (en points) au point marqué le plus proche */
 function distancePoints(marque,w,h){
@@ -10155,7 +10155,52 @@ function faceFusion(v,inv){
 /* Échange le bois et le vide d'une image, sans que rien ne bouge à l'écran */
 function inverserPiece(p){
   const f=p.face(!p.inv),s=p.t/p.part,X=(f.cx-p.cx)*s*p.m,Y=(f.cy-p.cy)*s,a=p.r*Math.PI/180;
-  Object.assign(p,f,{inv:!p.inv,t:borner(s*f.part,0.1,2.5),x:p.x+X*Math.cos(a)-Y*Math.sin(a),y:p.y+X*Math.sin(a)+Y*Math.cos(a)});
+  Object.assign(p,f,{inv:!p.inv,t:s*f.part,x:p.x+X*Math.cos(a)-Y*Math.sin(a),y:p.y+X*Math.sin(a)+Y*Math.cos(a)});
+}
+/* Place une pièce : x, y, s = centre et grand côté de son image entière, à l'échelle de la fenêtre de fusion */
+function poserImage(p,{x,y,s},r,m){const a=r*Math.PI/180,X=p.cx*s*m,Y=p.cy*s;return Object.assign(p,{r,m,t:s*p.part,x:x+X*Math.cos(a)-Y*Math.sin(a),y:y+X*Math.sin(a)+Y*Math.cos(a)});}
+const REGL_NET=(l,h)=>({cadre:{x0:0,y0:0,x1:l,y1:h},seuil:128,inverse:false,lissage:0,points:3,effaces:[]});
+/* Retouche d'une seule image d'une fusion : les autres se voient en transparence. suite reçoit la nouvelle liste. */
+function retoucherPiece(P,p,suite,annule){
+  // Feuille serrée sur le dessin, avec un bord libre autour pour déplacer un morceau. Le bord ne s'ajoute pas d'une retouche à l'autre.
+  const v=p.v,M=Math.max(v.l,v.h),G=p.part*M,b=Math.round(G*0.12),l=Math.ceil(p.l*G)+2*b,h=Math.ceil(p.h*G)+2*b,X0=l/2-v.l/2-p.cx*M,Y0=h/2-v.h/2-p.cy*M,c=el('canvas',{width:l,height:h}),x=c.getContext('2d');
+  x.fillStyle=p.plaque?'#000':'#fff';x.fillRect(0,0,l,h);x.fillStyle='#000';x.fillRect(X0,Y0,v.l,v.h);x.beginPath();
+  for(const q of v.c){for(let i=0;i<q.length;i+=2)x[i?'lineTo':'moveTo'](X0+q[i]+0.5,Y0+v.h-0.5-q[i+1]);x.closePath();}x.fillStyle='#fff';x.fill('evenodd');
+  if(!p.plaque)for(const q of [[X0,Y0,v.l,2],[X0,Y0+v.h-2,v.l,2],[X0,Y0,2,v.h],[X0+v.l-2,Y0,2,v.h]])x.fillRect(...q);
+  const k=p.t/G,fond=el('canvas',{width:l,height:h}),z=fond.getContext('2d'),A=new DOMMatrix().translate(p.x,p.y).rotate(p.r).scale(p.m,1).scale(k).translate(-l/2,-h/2).inverse();
+  for(const q of P)if(q!==p){z.setTransform(A.multiply(new DOMMatrix().translate(q.x,q.y).rotate(q.r).scale(q.m,1)));z.drawImage(q.net.dessin,-q.l*q.t/2,-q.h*q.t/2,q.l*q.t,q.h*q.t);}
+  z.setTransform(1,0,0,1,0,0);z.globalCompositeOperation='source-in';z.fillStyle='#e07b00';z.fillRect(0,0,l,h);
+  const g=REGL_NET(l,h);
+  retoucher({nom:p.nom,dessin:c,l,h,svg:true,reglages:g},g,q=>{
+    if(q.dessin===c)return suite(P,p);
+    const w=vectoriser(q,g);if(p.plaque?!w.c.length:!w.f.some(n=>n<=0)){informer('Il ne reste rien de cette image : elle n’a pas été changée.');return suite(P,p);}
+    const u=pieceFusion({nom:p.nom,l:w.l,h:w.h,c:w.c});u.plaque=p.plaque;if(u.inv!==p.inv)Object.assign(u,u.face(p.inv),{inv:p.inv});u.no=p.no;
+    poserImage(u,{x:p.x,y:p.y,s:k*Math.max(l,h)},p.r,p.m);suite(P.map(q=>q===p?u:q),u);
+  },annule,{fond,titre:`Retoucher : ${p.nom}`});
+}
+/* Contour extérieur d'une pièce : un trait qui suit sa silhouette, ou la silhouette pleine. ecart, ep : part du grand côté */
+function masqueContour(p,ecart,ep,plein,cote){
+  const g=Math.max(p.l,p.h),L=Math.max(1,Math.round(p.l/g*cote)),H=Math.max(1,Math.round(p.h/g*cote)),b=Math.ceil((ecart+ep)*cote)+6,w=L+2*b,h=H+2*b,c=el('canvas',{width:w,height:h}),x=c.getContext('2d',{willReadFrequently:true});
+  x.drawImage(cote>600?p.net.plein:p.vite.plein,b,b,L,H);const I=x.getImageData(0,0,w,h),a=I.data;let m=new Uint8Array(w*h);for(let o=0;o<m.length;o++)m[o]=a[4*o+3]>=128?1:0;
+  // Agrandit de d points, puis bouche les creux fermés : il ne reste que le tour extérieur
+  const grossir=(m,d)=>{const D=distancePoints(m,w,h),loin=new Uint8Array(w*h),pile=[0];loin[0]=1;const voir=o=>{if(!loin[o]&&D[o]>d){loin[o]=1;pile.push(o);}};while(pile.length){const o=pile.pop(),X=o%w;if(X)voir(o-1);if(X<w-1)voir(o+1);if(o>=w)voir(o-w);if(o<(h-1)*w)voir(o+w);}return loin.map(n=>1-n);};
+  const S=grossir(m,ecart*cote),T=grossir(S,ep*cote);for(let o=0;o<m.length;o++){const n=T[o]&&(plein||!S[o]);a[4*o]=a[4*o+1]=a[4*o+2]=0;a[4*o+3]=n?255:0;}
+  x.putImageData(I,0,0);return {c,w,h,b,L,H};
+}
+function faireContour(p,suite,annule){
+  let ecart=2,ep=1.5,plein=false,att=false;const c=el('canvas',{className:'compo',width:640,height:640,ariaLabel:'Aperçu du contour'});
+  const peindre=()=>{att=false;const m=masqueContour(p,ecart/100,ep/100,plein,400),x=c.getContext('2d'),k=Math.min(600/m.w,600/m.h);x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,640,640);
+    x.setTransform(k,0,0,k,320-m.w*k/2,320-m.h*k/2);const y=m.c.getContext('2d');y.globalCompositeOperation='source-in';y.fillStyle='#1557b0';y.fillRect(0,0,m.w,m.h);x.drawImage(m.c,0,0);x.globalAlpha=plein?0.9:1;const t=el('canvas',{width:m.L,height:m.H}),z=t.getContext('2d');z.drawImage(p.vite.dessin,0,0,m.L,m.H);z.globalCompositeOperation='source-in';z.fillStyle='#d9b27c';z.fillRect(0,0,m.L,m.H);x.drawImage(t,m.b,m.b);x.globalAlpha=1;};
+  const plus=()=>{if(!att){att=true;requestAnimationFrame(peindre);}},gl=(t,min,max,v,f,a)=>{const i=el('input',{type:'range',min,max,step:0.5,value:v,ariaLabel:t});i.addEventListener('input',()=>{f(+i.value);plus();});return el('label',{className:'glisse'},t,i,el('small',{className:'aide'},a));};
+  const forme=el('select',{ariaLabel:'Forme du contour'},el('option',{value:'trait'},'Un trait autour'),el('option',{value:'plein'},'Silhouette pleine'));forme.addEventListener('change',()=>{plein=forme.value==='plein';plus();});
+  fenetre('Contour du dessin',[el('p',{className:'aide'},'En beige : ton dessin. En bleu : le contour. Il devient une image à part, que tu peux déplacer, agrandir, retoucher ou enlever.'),c,
+    el('table',{},el('tbody',{},el('tr',{},el('th',{},'Forme'),el('td',{},forme)))),el('p',{className:'aide'},'« Un trait autour » suit le bord extérieur. « Silhouette pleine » remplit tout l’intérieur, pour un fond ou une pièce sur pied.'),
+    gl('Écart avec le dessin',0,12,ecart,v=>{ecart=v;},'Le vide laissé entre le dessin et le contour. 0 = collé.'),gl('Épaisseur du trait',0.5,10,ep,v=>{ep=v;},'Largeur du contour. Trop fin, il casse à la découpe.')],()=>{
+    const m=masqueContour(p,ecart/100,ep/100,plein,1400),t=el('canvas',{width:m.w,height:m.h}),x=t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,m.w,m.h);x.drawImage(m.c,0,0);
+    const w=vectoriser({dessin:t,l:m.w,h:m.h,svg:true},{...REGL_NET(m.w,m.h),lissage:1}),u=pieceFusion({nom:'Contour '+p.nom.replace(/\.\w+$/,''),l:w.l,h:w.h,c:w.c});
+    poserImage(u,{x:p.x,y:p.y,s:p.t*Math.max(m.w,m.h)/Math.max(m.L,m.H)},p.r,p.m);suite(u);
+  },'large',annule);
+  peindre();
 }
 /* Peint les dessins, du fond vers l'avant. cote : points par unité. Renvoie un calque transparent. */
 function peindreFusion(P,o,cote,ox,oy,w,h,fin){
@@ -10178,7 +10223,7 @@ function composer(n,P,regl,suite){
     if(P.length===2){P[0].x=-0.35;P[1].x=0.35;P[0].t=P[1].t=0.9;}
     else{const f=Math.min(0.9,1.8/P.reduce((t,p)=>t+p.l,0));let X=-P.reduce((t,p)=>t+p.l*f,0)/2;for(const p of P){p.t=f;p.x=X+p.l*f/2;X+=p.l*f;}}
   }
-  P=P.map((p,i)=>({...p,no:p.no||i+1}));const reg={decoupe:P[0].plaque,...o};let choix=regl&&!suite?P[P.length-1]:P[1],demande=false;
+  P=P.map((p,i)=>({...p,no:p.no||i+1}));const reg={decoupe:P[0].plaque,...o};let choix=P.find(p=>p.no===reg.choisi)||(regl&&!suite?P[P.length-1]:P[1]),demande=false;delete reg.choisi;
   const c=el('canvas',{className:'compo',width:T,height:T,ariaLabel:'Placement des images'}),cote=T/V;
   const coins=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{const X=i*p.l*p.t/2,Y=j*p.h*p.t/2,a=p.r*Math.PI/180;return [p.x+X*Math.cos(a)-Y*Math.sin(a),p.y+X*Math.sin(a)+Y*Math.cos(a)];});
   const tour=()=>{const E=P.flatMap(coins),X=E.map(q=>q[0]),Y=E.map(q=>q[1]);return [Math.min(...X),Math.min(...Y),Math.max(...X),Math.max(...Y)];};
@@ -10210,6 +10255,8 @@ function composer(n,P,regl,suite){
   const autres=()=>{const E=P.filter(p=>p!==choix).flatMap(coins),X=E.map(q=>q[0]),Y=E.map(q=>q[1]);return {x:(Math.min(...X)+Math.max(...X))/2,y:(Math.min(...Y)+Math.max(...Y))/2,bas:Math.max(...Y)};};
   fenetre(P.length>2?`Fusionner ${P.length} images`:'Fusionner deux images',[el('p',{className:'aide'},'Glisse une image avec le doigt pour la déplacer, écarte deux doigts pour l’agrandir. Le cadre bleu montre l’image choisie. Le bois est en beige, les découpes en blanc.'),c,
     el('div',{className:'boutons'},...B,...(suite?[]:[...(P.length<6?[bouton('+ Ajouter une image',fermerPuis(()=>choisirImage(n,{pieces:P,reg})),true)]:[]),...(P.length>2?[bouton('Enlever l’image choisie',fermerPuis(()=>composer(n,P.filter(p=>p!==choix),reg)))]:[])])),
+    el('div',{className:'boutons'},bouton('Retoucher cette image',fermerPuis(()=>{const p=choix;retoucherPiece(P,p,(Q,q)=>composer(n,Q,{...reg,choisi:q.no},suite),()=>composer(n,P,{...reg,choisi:p.no},suite));})),bouton('Faire son contour',()=>{if(P.length>=6)return informer('6 images au plus dans une fusion.');const p=choix,d=c.closest('dialog');d.close();d.remove();faireContour(p,u=>{u.no=Math.max(...P.map(q=>q.no))+1;const Q=P.slice();Q.splice(P.indexOf(p),0,u);composer(n,Q,{...reg,choisi:u.no},suite);},()=>composer(n,P,{...reg,choisi:p.no},suite));})),
+    el('p',{className:'aide'},'« Retoucher cette image » : gomme, pinceau et morceaux sur l’image choisie seulement. « Faire son contour » ajoute un tour extérieur, comme une image de plus.'),
     el('div',{className:'boutons'},bouton('Inverser le bois',()=>{inverserPiece(choix);maj();}),bouton(P.length>2?'Centrer sur les autres':'Centrer sur l’autre',()=>{const a=autres();choix.x=a.x;choix.y=a.y;plusTard();}),bouton('Aligner en bas',()=>{choix.y+=autres().bas-Math.max(...coins(choix).map(q=>q[1]));plusTard();}),bouton('Passer devant',()=>{P.sort((a,b)=>(a===choix)-(b===choix));plusTard();}),bouton('Miroir',()=>{choix.m*=-1;plusTard();})),
     el('p',{className:'aide'},'« Inverser le bois » échange le bois et le vide de l’image choisie. Les autres ne changent pas.'),
     el('table',{},el('tbody',{},el('tr',{},el('th',{},'Les dessins sont'),el('td',{},rendu)))),el('p',{className:'aide'},'« Découpés dans une plaque » : les découpes de toutes les images se réunissent dans une seule plaque. « En bois » : ce sont les dessins qui restent en bois.'),
@@ -10302,7 +10349,7 @@ function reglerImage(n=0,pour=null,repris=null){
   fenetre(pour?pour.titre||'Régler la deuxième image':n?`Régler l’image de la case ${n}`:'Régler l’image',[...(pour&&pour.note?[el('p',{},pour.note)]:[]),el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
     el('div',{className:'avap'},el('figure',{},el('figcaption',{},'Avant'),av),el('figure',{},el('figcaption',{},'Après'),ap)),
     el('div',{className:'boutons'},bouton('Coller au dessin',ajuster,true),bouton('Retoucher au doigt',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();const suite=q=>reglerImage(n,pour,q);retoucher(source,g,suite,()=>suite({...source,reglages:g}));}),remettre,...(pour?[]:[bouton('Découper en plusieurs images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();decouperPlanche(source);}),bouton('Ajouter une autre image',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();choisirImage(n,{nom:source.nom,l:v.l,h:v.h,c:v.c,retour:true});}),
-      ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();}),...(source.banque?[]:[bouton('Garder dans ma banque',ev=>{const b=ev.target;b.disabled=true;garderDansBanque(source,g).then(ok=>{b.disabled=false;b.hidden=ok;});})])),
+      ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),...(pour?[]:[bouton('Faire son contour',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();const p=pieceFusion({nom:source.nom,l:v.l,h:v.h,c:v.c});p.t=0.9;p.no=1;faireContour(p,u=>{u.no=2;composer(n,[u,p],{cache:false,espace:0,decoupe:p.plaque,choisi:2});},()=>reglerImage(n));})]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();}),...(source.banque?[]:[bouton('Garder dans ma banque',ev=>{const b=ev.target;b.disabled=true;garderDansBanque(source,g).then(ok=>{b.disabled=false;b.hidden=ok;});})])),
     el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},inv,'Inverser : le blanc devient du bois'))))),lSeuil,lNet,lLisse,el('p',{className:'aide'},'« Coller au dessin » serre le cadre sur les bords du dessin. Si l’image a déjà un cadre ou un fond, trace d’abord un rectangle à l’intérieur, ou efface-les.'),etatI],()=>{
     calcul();
     if(!v.c.length){informer('Rien à découper avec ces réglages.');return false;}
@@ -10327,18 +10374,25 @@ function retoucherImage(n=0){
     for(const l of im.c){for(let i=0;i<l.length;i+=2)i?x.lineTo(l[i]+0.5,im.h-0.5-l[i+1]):x.moveTo(l[0]+0.5,im.h-0.5-l[1]);x.closePath();}x.fillStyle='#fff';x.fill('evenodd');
     s={nom:im.nom,dessin:c,l:im.l,h:im.h,svg:true,points:im.px||0,reglages:{cadre:{x0:0,y0:0,x1:im.l,y1:im.h},seuil:null,inverse:false,lissage:0,points:3}};
   }
-  retoucher(s,{effaces:[],...JSON.parse(JSON.stringify(s.reglages))},q=>reglerImage(n,null,q));
+  const entier=()=>retoucher(s,{effaces:[],...JSON.parse(JSON.stringify(s.reglages))},q=>reglerImage(n,null,q));
+  if(!s.fusion)return entier();
+  // Dessin fusionné : ses images sont encore séparées en mémoire
+  const L=s.fusion.P.slice().sort((a,b)=>a.no-b.no),c=el('select',{ariaLabel:'Quelle partie retoucher',className:'large'},...L.map(p=>el('option',{value:p.no},`Image ${p.no} : ${p.nom}`)),el('option',{value:'tout'},'Le dessin entier, tout soudé'));
+  fenetre('Retoucher quelle image ?',[el('p',{className:'aide'},'Choisis une image : elle seule change, même là où une autre la chevauche. « Le dessin entier » soude tout : ensuite, les images ne se séparent plus.'),c],()=>{
+    if(c.value==='tout')return void entier();const p=L.find(p=>p.no===+c.value),reg=s.fusion.reg;retoucherPiece(s.fusion.P,p,(Q,q)=>composer(n,Q,{...reg,choisi:q.no}));
+  });
 }
-function retoucher(source,g,suite,annule=null){
+function retoucher(source,g,suite,annule=null,{fond=null,titre='Retoucher l’image'}={}){
   const W=source.l,H=source.h,bois=g.inverse?'#fff':'#000',vide=g.inverse?'#000':'#fff',t=el('canvas',{width:W,height:H}),x=t.getContext('2d'),c=el('canvas',{className:'retouche',ariaLabel:'Image à retoucher'}),z=c.getContext('2d');
-  let gestes=[],refaits=[],outil='gomme',taille=16,sel=null,trait=null,v=null,doigt=null,carte=null,pris=new Set(),calque=null;const D=new Map();
+  let gestes=[],refaits=[],outil='gomme',taille=16,sel=null,trait=null,v=null,doigt=null,carte=null,pris=new Set(),calque=null,flot=null,voirFond=!!fond;const D=new Map();
   const peindreTrait=(q,de)=>{x.strokeStyle=x.fillStyle=q.c;x.lineWidth=q.ep;x.lineCap=x.lineJoin='round';const P=q.pts;if(P.length===1){x.beginPath();x.arc(P[0][0],P[0][1],q.ep/2,0,7);x.fill();return;}x.beginPath();const i=Math.max(0,de);x.moveTo(...P[i]);for(let j=i+1;j<P.length;j++)x.lineTo(...P[j]);x.stroke();};
   const rejouer=()=>{
-    carte=null;pris.clear();calque=null;x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(source.dessin,0,0);
+    carte=null;pris.clear();calque=null;flot=null;x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(source.dessin,0,0);
     for(const q of gestes){
       if(q.t==='origine')x.drawImage((source.avant||source).dessin,0,0);
       else if(q.t==='trait')peindreTrait(q,0);
       else if(q.t==='morceaux')x.drawImage(q.im,0,0,W,H);
+      else if(q.t==='pose'){if(q.trou)x.drawImage(q.trou,0,0,W,H);x.drawImage(q.im,q.dx,q.dy,W,H);}
       else{const [a,b,d,e]=q.r;x.fillStyle=vide;if(q.garder){x.fillRect(0,0,W,b);x.fillRect(0,e,W,H-e);x.fillRect(0,b,a,e-b);x.fillRect(d,b,W-d,e-b);}else x.fillRect(a,b,d-a,e-b);}
     }
   };
@@ -10372,7 +10426,11 @@ function retoucher(source,g,suite,annule=null){
     }
     marquer();
   };
-  const effacerMorceaux=()=>{const C=lireCarte();poser({t:'morceaux',im:peindreMorceaux(C,pris,i=>i?[0,0,0,255]:[255,255,255,255],2)});};
+  const trouer=C=>peindreMorceaux(C,pris,i=>i?[0,0,0,255]:[255,255,255,255],2);
+  const effacerMorceaux=()=>{poser({t:'morceaux',im:trouer(lireCarte())});};
+  // Les morceaux pris se décollent et suivent le doigt jusqu'à « Poser ici »
+  const decoller=copie=>{const C=lireCarte(),im=peindreMorceaux(C,pris,()=>[0,0,0,255],1),y=im.getContext('2d');y.globalCompositeOperation='source-in';y.drawImage(t,0,0,C.w,C.h);const e=copie?Math.max(W,H)*0.05:0;flot={im,trou:copie?null:trouer(C),bleu:calque,dx:e,dy:e};maj();};
+  const poserFlot=()=>{const q=flot;flot=null;poser({t:'pose',im:q.im,trou:q.trou,dx:q.dx,dy:q.dy});};
   const garderMorceaux=()=>{
     const C=lireCarte(),i0=+[...pris][0][0],p=el('canvas',{width:C.w,height:C.h}),y=p.getContext('2d'),I=y.createImageData(C.w,C.h),a=I.data,n=i0?0:255;
     for(let o=0;o<C.sombre.length;o++)if(!pris.has(cle(cleEn(C,o)))){a[4*o]=a[4*o+1]=a[4*o+2]=n;a[4*o+3]=255;}
@@ -10381,32 +10439,34 @@ function retoucher(source,g,suite,annule=null){
   const cadrer=()=>{const k=Math.min(c.clientWidth/W,c.clientHeight/H)*0.97;v={k,x:(c.clientWidth-W*k)/2,y:(c.clientHeight-H*k)/2,mini:k};};
   const montrer=()=>{
     if(!c.isConnected||!c.clientWidth)return;const r=devicePixelRatio||1,w=Math.round(c.clientWidth*r),h=Math.round(c.clientHeight*r);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}if(!v)cadrer();
-    z.setTransform(1,0,0,1,0,0);z.fillStyle='#c9cfcb';z.fillRect(0,0,w,h);z.setTransform(r*v.k,0,0,r*v.k,r*v.x,r*v.y);z.imageSmoothingEnabled=v.k<3;z.drawImage(t,0,0);if(calque)z.drawImage(calque,0,0,W,H);
+    z.setTransform(1,0,0,1,0,0);z.fillStyle='#c9cfcb';z.fillRect(0,0,w,h);z.setTransform(r*v.k,0,0,r*v.k,r*v.x,r*v.y);z.imageSmoothingEnabled=v.k<3;z.drawImage(t,0,0);if(voirFond){z.globalAlpha=0.7;z.drawImage(fond,0,0,W,H);z.globalAlpha=1;}if(flot){if(flot.trou)z.drawImage(flot.trou,0,0,W,H);z.drawImage(flot.bleu,flot.dx,flot.dy,W,H);}else if(calque)z.drawImage(calque,0,0,W,H);
     if(sel){z.strokeStyle='#1557b0';z.lineWidth=2/v.k;z.setLineDash([7/v.k,5/v.k]);z.fillStyle='rgba(21,87,176,.12)';z.fillRect(sel[0],sel[1],sel[2]-sel[0],sel[3]-sel[1]);z.strokeRect(sel[0],sel[1],sel[2]-sel[0],sel[3]-sel[1]);z.setLineDash([]);}
     if(doigt&&(outil==='gomme'||outil==='pinceau')){z.strokeStyle='#e07b00';z.lineWidth=2/v.k;z.beginPath();z.arc(doigt[0],doigt[1],epaisseur()/2,0,7);z.stroke();}
   };
   const epaisseur=()=>Math.max(1,taille/1000*Math.max(W,H));
   const poser=q=>{gestes.push(q);refaits=[];rejouer();maj();};
-  const AIDES={gomme:'Gomme : enlève du bois, il devient du vide. Pour effacer un trait en trop.',pinceau:'Pinceau : ajoute du bois. Pour relier deux morceaux ou reboucher un trou.',zone:'Zone : entoure une partie, puis choisis de la garder seule ou de l’effacer.',morceau:'Morceau : touche un morceau, il est pris en entier. Touche-en d’autres pour les ajouter, ou encore le même pour l’enlever. Glisse le doigt en travers pour prendre tous ceux du cadre.',main:'Déplacer : glisse l’image avec un doigt. Avec les autres outils, utilise deux doigts.'};
-  const B={};for(const [k,n] of [['gomme','Gomme'],['pinceau','Pinceau'],['zone','Zone'],['morceau','Morceau'],['main','Déplacer']])B[k]=bouton(n,()=>{outil=k;sel=null;pris.clear();calque=null;maj();});
+  const AIDES={gomme:'Gomme : enlève du bois, il devient du vide. Pour effacer un trait en trop.',pinceau:'Pinceau : ajoute du bois. Pour relier deux morceaux ou reboucher un trou.',zone:'Zone : entoure une partie, puis choisis de la garder seule ou de l’effacer.',morceau:'Morceau : touche un morceau, il est pris en entier. Tu peux l’effacer, le déplacer ou le copier. Touche-en d’autres pour les ajouter, ou encore le même pour l’enlever. Glisse le doigt en travers pour prendre tous ceux du cadre.',main:'Déplacer : glisse l’image avec un doigt. Avec les autres outils, utilise deux doigts.'};
+  const B={};for(const [k,n] of [['gomme','Gomme'],['pinceau','Pinceau'],['zone','Zone'],['morceau','Morceau'],['main','Déplacer']])B[k]=bouton(n,()=>{outil=k;sel=null;pris.clear();calque=null;flot=null;maj();});
   const bAn=bouton('↶ Annuler le geste',()=>{if(gestes.length){refaits.push(gestes.pop());rejouer();maj();}}),bRe=bouton('↷ Refaire le geste',()=>{if(refaits.length){gestes.push(refaits.pop());rejouer();maj();}}),
     bG=bouton('Garder seulement la zone',()=>{const q=sel;sel=null;poser({t:'zone',r:q,garder:true});},true),bE=bouton('Effacer la zone',()=>{const q=sel;sel=null;poser({t:'zone',r:q});},true),bO=bouton('Image d’origine',()=>{sel=null;poser({t:'origine'});}),
     zoom=f=>{const X=c.clientWidth/2,Y=c.clientHeight/2;grossir(f,X,Y);montrer();},grossir=(f,X,Y)=>{const k=borner(v.k*f,v.mini*0.6,Math.max(12,v.mini*4));f=k/v.k;v.x=X-(X-v.x)*f;v.y=Y-(Y-v.y)*f;v.k=k;};
   const texte=el('p',{className:'aide'}),reglage=el('input',{type:'range',min:3,max:120,value:taille,ariaLabel:'Taille de l’outil'}),ligneT=el('label',{className:'glisse'},'Taille de l’outil',reglage,el('small',{className:'aide'},'Petite pour un détail, grande pour nettoyer un fond.'));
   reglage.addEventListener('input',()=>{taille=+reglage.value;});
-  const zoneB=el('div',{className:'boutons'},bG,bE),bME=bouton('',effacerMorceaux,true),bMG=bouton('Garder seulement ceux-là',garderMorceaux),bMR=bouton('Ne rien prendre',()=>{pris.clear();marquer();}),morceauB=el('div',{className:'boutons'},bME,bMG,bMR);
-  const maj=()=>{for(const k in B)B[k].setAttribute('aria-pressed',k===outil);texte.textContent=AIDES[outil];bAn.disabled=!gestes.length;bRe.disabled=!refaits.length;ligneT.hidden=outil!=='gomme'&&outil!=='pinceau';zoneB.hidden=outil!=='zone'||!sel||!!trait;morceauB.hidden=outil!=='morceau';for(const b of [bME,bMG,bMR])b.disabled=!pris.size;bME.textContent=pris.size>1?`Effacer les ${pris.size} morceaux`:'Effacer ce morceau';bO.hidden=!source.avant&&!gestes.length;montrer();};
+  const zoneB=el('div',{className:'boutons'},bG,bE),bME=bouton('',effacerMorceaux,true),bMG=bouton('Garder seulement ceux-là',garderMorceaux),bMR=bouton('Ne rien prendre',()=>{pris.clear();marquer();}),bMD=bouton('Le déplacer',()=>flot?poserFlot():decoller(false)),bMC=bouton('Le copier',()=>{if(flot){flot=null;maj();}else decoller(true);}),morceauB=el('div',{className:'boutons'},bME,bMG,bMR,bMD,bMC);
+  const vFond=el('input',{type:'checkbox',checked:voirFond});vFond.addEventListener('change',()=>{voirFond=vFond.checked;montrer();});
+  const maj=()=>{for(const k in B)B[k].setAttribute('aria-pressed',k===outil);texte.textContent=AIDES[outil];bAn.disabled=!gestes.length;bRe.disabled=!refaits.length;ligneT.hidden=outil!=='gomme'&&outil!=='pinceau';zoneB.hidden=outil!=='zone'||!sel||!!trait;morceauB.hidden=outil!=='morceau';for(const b of [bME,bMG,bMR])b.disabled=!pris.size||!!flot;bMD.disabled=bMC.disabled=!pris.size;bMD.textContent=flot?'✓ Poser ici':pris.size>1?'Les déplacer':'Le déplacer';bMC.textContent=flot?'Ne pas poser':pris.size>1?'Les copier':'Le copier';bMD.classList.toggle('principal',!!flot);if(flot)texte.textContent='Glisse le doigt sur l’image pour amener le morceau à sa place, puis « Poser ici ».';bME.textContent=pris.size>1?`Effacer les ${pris.size} morceaux`:'Effacer ce morceau';bO.hidden=!source.avant&&!gestes.length;montrer();};
   const ecran=ev=>{const b=c.getBoundingClientRect();return [ev.clientX-b.left,ev.clientY-b.top];},dans=p=>[(p[0]-v.x)/v.k,(p[1]-v.y)/v.k];
   c.addEventListener('pointerdown',ev=>{
     c.setPointerCapture(ev.pointerId);D.set(ev.pointerId,ecran(ev));
     if(D.size>1){if(trait){const m=trait.t==='trait';trait=null;sel=null;doigt=null;if(m)rejouer();maj();}return;}   // deuxième doigt : c'était un déplacement
-    const q=dans(ecran(ev));if(outil==='zone'||outil==='morceau'){trait={t:'sel',a:q,b:q};sel=null;maj();}
+    if(flot)return;const q=dans(ecran(ev));if(outil==='zone'||outil==='morceau'){trait={t:'sel',a:q,b:q};sel=null;maj();}
     else if(outil!=='main'){trait={t:'trait',c:outil==='gomme'?vide:bois,ep:epaisseur(),pts:[q.map(n=>arrondir(n,1))]};doigt=q;peindreTrait(trait,0);montrer();}
   });
   c.addEventListener('pointermove',ev=>{
     const a=D.get(ev.pointerId);if(!a)return;const n=ecran(ev),q=dans(n);D.set(ev.pointerId,n);
     if(D.size===2){let o;for(const [id,p] of D)if(id!==ev.pointerId)o=p;const d0=Math.hypot(a[0]-o[0],a[1]-o[1]),d1=Math.hypot(n[0]-o[0],n[1]-o[1]);v.x+=(n[0]-a[0])/2;v.y+=(n[1]-a[1])/2;if(d0>5)grossir(d1/d0,(n[0]+o[0])/2,(n[1]+o[1])/2);return montrer();}
     if(D.size>2)return;
+    if(flot){flot.dx+=(n[0]-a[0])/v.k;flot.dy+=(n[1]-a[1])/v.k;return montrer();}
     if(!trait){if(outil==='main'){v.x+=n[0]-a[0];v.y+=n[1]-a[1];montrer();}return;}
     if(trait.t==='sel')trait.b=q;
     if(trait.t==='sel')sel=[Math.min(trait.a[0],q[0]),Math.min(trait.a[1],q[1]),Math.max(trait.a[0],q[0]),Math.max(trait.a[1],q[1])].map((n,i)=>Math.round(borner(n,0,i%2?H:W)));
@@ -10420,9 +10480,10 @@ function retoucher(source,g,suite,annule=null){
   c.addEventListener('pointerup',fin);c.addEventListener('pointercancel',fin);
   c.addEventListener('wheel',ev=>{ev.preventDefault();grossir(Math.exp(-ev.deltaY*(ev.deltaMode?0.05:0.0015)),...ecran(ev));montrer();},{passive:false});
   rejouer();
-  fenetre('Retoucher l’image',[c,el('div',{className:'boutons outils'},...Object.values(B)),texte,zoneB,morceauB,ligneT,
+  fenetre(titre,[...(fond?[el('label',{className:'coche'},vFond,'Voir les autres images (en orange)')]:[]),c,el('div',{className:'boutons outils'},...Object.values(B)),texte,zoneB,morceauB,ligneT,
     el('div',{className:'boutons'},bAn,bRe,bouton('Agrandir',()=>zoom(1.5)),bouton('Réduire',()=>zoom(1/1.5)),bouton('Voir tout',()=>{cadrer();montrer();}),bO),
-    el('p',{className:'aide'},'Deux doigts : agrandir et déplacer. L’image d’origine est gardée tant que l’appli reste ouverte. Valider ouvre les réglages, pour voir le résultat.')],()=>{
+    el('p',{className:'aide'},'Deux doigts : agrandir et déplacer. L’image d’origine est gardée tant que l’appli reste ouverte. '+(fond?'Seule cette image change. Valider revient à la fusion.':'Valider ouvre les réglages, pour voir le résultat.'))],()=>{
+    if(flot)poserFlot();
     const i=gestes.map(q=>q.t).lastIndexOf('origine'),reste=gestes.slice(i+1),origine=source.avant||source;
     if(!reste.length){suite(i>=0&&source.avant?{...origine,reglages:g}:{...source,reglages:g});return;}
     suite({...source,dessin:t,fichier:null,banque:0,fusion:null,points:source.points??(source.svg||source.fusion?0:source.l),avant:origine,reglages:g});
