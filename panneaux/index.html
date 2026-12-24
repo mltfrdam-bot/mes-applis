@@ -120,6 +120,7 @@ dialog::backdrop{background:rgba(20,30,24,.45)}
  #vue{border-bottom:0;border-left:2px solid var(--trait)}
 }
 @media (max-width:480px){header h1{display:none}}
+.boutons button:disabled{opacity:.5}
 </style>
 </head>
 <body>
@@ -7859,7 +7860,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '5.9';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '6.0';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9498,7 +9499,7 @@ function construire(){
     genre('hexagones',...N('hexagones.taille','hexagones.matiere','hexagones.arrondi')),
     genre('vagues',...N('vagues.largeur','vagues.longueur','vagues.matiere','vagues.bouts','vagues.hauteur','vagues.onde'),ligneCoche('vagues.decale')),
     siVisible(el('div',{},nomImage,outil('Importer une image ou un SVG',choisir,'JPG, PNG ou SVG. Le mieux : un dessin noir sur fond blanc, net, avec des formes pleines.',true),noteQualite,outil('Régler l’image',()=>reglerImage(),'Recadrage, seuil noir et blanc, nettoyage, lissage et inversion.'),
-      outil('Retoucher l’image',()=>{const T=res.tableaux.filter(t=>imageDe(etat,t.n));if(!T.length)return retoucherImage(0);const c=el('select',{ariaLabel:'Image à retoucher',className:'large'},...T.sort((a,b)=>a.n-b.n).map(t=>el('option',{value:t.n},`${etat.lightbox.actif?'Couche':'Case'} ${t.n} : ${imageDe(etat,t.n).nom}`)),...(etat.image.c.length?[el('option',{value:0},`Image principale : ${etat.image.nom}`)]:[]));fenetre('Quelle image ?',[c],()=>{retoucherImage(+c.value);});},'Gomme, pinceau et zone, au doigt : efface un détail, relie deux traits, garde une seule partie.'),
+      outil('Retoucher l’image',()=>{const T=res.tableaux.filter(t=>imageDe(etat,t.n));if(!T.length)return retoucherImage(0);const c=el('select',{ariaLabel:'Image à retoucher',className:'large'},...T.sort((a,b)=>a.n-b.n).map(t=>el('option',{value:t.n},`${etat.lightbox.actif?'Couche':'Case'} ${t.n} : ${imageDe(etat,t.n).nom}`)),...(etat.image.c.length?[el('option',{value:0},`Image principale : ${etat.image.nom}`)]:[]));fenetre('Quelle image ?',[c],()=>{retoucherImage(+c.value);});},'Gomme, pinceau, zone et morceau entier, au doigt : efface un détail, relie deux traits, garde une seule partie.'),
       outil('Enlever un trou au doigt',()=>changerModeTrous(!modeTrous),'Touche un trou de l’aperçu : il reste en bois, il n’est pas découpé. Touche-le encore pour le remettre. Le bouton « Trous » de l’aperçu fait la même chose.'),
       outil('Ma banque d’images',()=>ouvrirBanque(0),'Tes images rangées dans l’appli, avec leurs réglages. Tu peux en ajouter, les classer et supprimer celles qui ne servent pas.'),
       outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),
@@ -10330,39 +10331,76 @@ function retoucherImage(n=0){
 }
 function retoucher(source,g,suite,annule=null){
   const W=source.l,H=source.h,bois=g.inverse?'#fff':'#000',vide=g.inverse?'#000':'#fff',t=el('canvas',{width:W,height:H}),x=t.getContext('2d'),c=el('canvas',{className:'retouche',ariaLabel:'Image à retoucher'}),z=c.getContext('2d');
-  let gestes=[],refaits=[],outil='gomme',taille=16,sel=null,trait=null,v=null,doigt=null;const D=new Map();
+  let gestes=[],refaits=[],outil='gomme',taille=16,sel=null,trait=null,v=null,doigt=null,carte=null,pris=new Set(),calque=null;const D=new Map();
   const peindreTrait=(q,de)=>{x.strokeStyle=x.fillStyle=q.c;x.lineWidth=q.ep;x.lineCap=x.lineJoin='round';const P=q.pts;if(P.length===1){x.beginPath();x.arc(P[0][0],P[0][1],q.ep/2,0,7);x.fill();return;}x.beginPath();const i=Math.max(0,de);x.moveTo(...P[i]);for(let j=i+1;j<P.length;j++)x.lineTo(...P[j]);x.stroke();};
   const rejouer=()=>{
-    x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(source.dessin,0,0);
+    carte=null;pris.clear();calque=null;x.fillStyle='#fff';x.fillRect(0,0,W,H);x.drawImage(source.dessin,0,0);
     for(const q of gestes){
       if(q.t==='origine')x.drawImage((source.avant||source).dessin,0,0);
       else if(q.t==='trait')peindreTrait(q,0);
+      else if(q.t==='morceaux')x.drawImage(q.im,0,0,W,H);
       else{const [a,b,d,e]=q.r;x.fillStyle=vide;if(q.garder){x.fillRect(0,0,W,b);x.fillRect(0,e,W,H-e);x.fillRect(0,b,a,e-b);x.fillRect(d,b,W-d,e-b);}else x.fillRect(a,b,d-a,e-b);}
     }
+  };
+  /* Outil « Morceau » : l'image est découpée en morceaux d'un seul tenant, de bois (0) et de vide (1). Le fond, qui fait tout le tour, ne se prend pas. */
+  const lireCarte=()=>{
+    if(carte)return carte;const k=Math.min(1,2000/Math.max(W,H)),w=Math.max(1,Math.round(W*k)),h=Math.max(1,Math.round(H*k)),p=el('canvas',{width:w,height:h}),y=p.getContext('2d',{willReadFrequently:true});y.drawImage(t,0,0,w,h);
+    const d=y.getImageData(0,0,w,h).data,seuil=vectoriser({...source,dessin:t},g).seuil,sombre=new Int8Array(w*h),clair=new Int8Array(w*h);
+    for(let o=0;o<sombre.length;o++){const n=0.299*d[4*o]+0.587*d[4*o+1]+0.114*d[4*o+2]<seuil;sombre[o]=n?0:1;clair[o]=n?1:0;}
+    const M=[morceauxImage(sombre,w,h),morceauxImage(clair,w,h)];for(const m of M)for(const q of m.L)if(q)q.fond=q.bord&&q.x1-q.x0>0.95*w&&q.y1-q.y0>0.95*h;
+    return carte={k,w,h,sombre,M};
+  };
+  const cleEn=(C,o)=>{const i=C.sombre[o];return {i,n:C.M[i].num[o],m:C.M[i].L[C.M[i].num[o]]};},cle=q=>q.i+':'+q.n;
+  /* Peint des morceaux : couleur(i) donne [r,v,b,a] pour un morceau sombre (0) ou clair (1). gros : déborde un peu, pour ne pas laisser de liseré */
+  const peindreMorceaux=(C,choisis,couleur,gros)=>{
+    const p=el('canvas',{width:C.w,height:C.h}),y=p.getContext('2d'),I=y.createImageData(C.w,C.h),a=I.data;
+    for(const q of choisis){const [i,n]=q.split(':').map(Number),{num,L}=C.M[i],m=L[n],col=couleur(i);
+      for(let Y=m.y0;Y<=m.y1;Y++)for(let X=m.x0;X<=m.x1;X++)if(num[Y*C.w+X]===n)for(let b=Math.max(0,Y-gros);b<=Math.min(C.h-1,Y+gros);b++)for(let e=Math.max(0,X-gros);e<=Math.min(C.w-1,X+gros);e++){
+        const o=b*C.w+e;if(num[o]&&num[o]!==n)continue;a[4*o]=col[0];a[4*o+1]=col[1];a[4*o+2]=col[2];a[4*o+3]=col[3];}}
+    y.putImageData(I,0,0);return p;
+  };
+  const marquer=()=>{calque=pris.size?peindreMorceaux(lireCarte(),pris,()=>[21,87,176,200],0):null;maj();};
+  const prendreMorceaux=(a,b)=>{   // a, b : coins du geste, en points de l'image
+    const C=lireCarte(),X=[a[0],b[0]].map(n=>n*C.k),Y=[a[1],b[1]].map(n=>n*C.k),x0=Math.min(...X),x1=Math.max(...X),y0=Math.min(...Y),y1=Math.max(...Y);
+    if(Math.max(x1-x0,y1-y0)/C.k*v.k>=10){
+      let n=0;C.M.forEach((M,i)=>M.L.forEach((m,j)=>{if(m&&!m.fond&&m.x0>=x0&&m.x1<=x1&&m.y0>=y0&&m.y1<=y1){pris.add(i+':'+j);n++;}}));
+      if(!n)informer('Aucun morceau entier dans ce cadre.');
+    }else{
+      const R=Math.ceil(16/v.k*C.k),px=Math.floor(X[1]),py=Math.floor(Y[1]);let m=null;
+      for(let j=Math.max(0,py-R);j<=Math.min(C.h-1,py+R);j++)for(let i=Math.max(0,px-R);i<=Math.min(C.w-1,px+R);i++){const d=(i-px)**2+(j-py)**2;if(d>R*R||m&&d>=m.d)continue;const q=cleEn(C,j*C.w+i);if(!q.m.fond&&q.m.aire>3)m={d,q};}
+      if(!m)informer('C’est le fond. Touche un morceau du dessin.');else{const q=cle(m.q);pris.has(q)?pris.delete(q):pris.add(q);}
+    }
+    marquer();
+  };
+  const effacerMorceaux=()=>{const C=lireCarte();poser({t:'morceaux',im:peindreMorceaux(C,pris,i=>i?[0,0,0,255]:[255,255,255,255],2)});};
+  const garderMorceaux=()=>{
+    const C=lireCarte(),i0=+[...pris][0][0],p=el('canvas',{width:C.w,height:C.h}),y=p.getContext('2d'),I=y.createImageData(C.w,C.h),a=I.data,n=i0?0:255;
+    for(let o=0;o<C.sombre.length;o++)if(!pris.has(cle(cleEn(C,o)))){a[4*o]=a[4*o+1]=a[4*o+2]=n;a[4*o+3]=255;}
+    y.putImageData(I,0,0);poser({t:'morceaux',im:p});
   };
   const cadrer=()=>{const k=Math.min(c.clientWidth/W,c.clientHeight/H)*0.97;v={k,x:(c.clientWidth-W*k)/2,y:(c.clientHeight-H*k)/2,mini:k};};
   const montrer=()=>{
     if(!c.isConnected||!c.clientWidth)return;const r=devicePixelRatio||1,w=Math.round(c.clientWidth*r),h=Math.round(c.clientHeight*r);if(c.width!==w||c.height!==h){c.width=w;c.height=h;}if(!v)cadrer();
-    z.setTransform(1,0,0,1,0,0);z.fillStyle='#c9cfcb';z.fillRect(0,0,w,h);z.setTransform(r*v.k,0,0,r*v.k,r*v.x,r*v.y);z.imageSmoothingEnabled=v.k<3;z.drawImage(t,0,0);
+    z.setTransform(1,0,0,1,0,0);z.fillStyle='#c9cfcb';z.fillRect(0,0,w,h);z.setTransform(r*v.k,0,0,r*v.k,r*v.x,r*v.y);z.imageSmoothingEnabled=v.k<3;z.drawImage(t,0,0);if(calque)z.drawImage(calque,0,0,W,H);
     if(sel){z.strokeStyle='#1557b0';z.lineWidth=2/v.k;z.setLineDash([7/v.k,5/v.k]);z.fillStyle='rgba(21,87,176,.12)';z.fillRect(sel[0],sel[1],sel[2]-sel[0],sel[3]-sel[1]);z.strokeRect(sel[0],sel[1],sel[2]-sel[0],sel[3]-sel[1]);z.setLineDash([]);}
     if(doigt&&(outil==='gomme'||outil==='pinceau')){z.strokeStyle='#e07b00';z.lineWidth=2/v.k;z.beginPath();z.arc(doigt[0],doigt[1],epaisseur()/2,0,7);z.stroke();}
   };
   const epaisseur=()=>Math.max(1,taille/1000*Math.max(W,H));
   const poser=q=>{gestes.push(q);refaits=[];rejouer();maj();};
-  const AIDES={gomme:'Gomme : enlève du bois, il devient du vide. Pour effacer un trait en trop.',pinceau:'Pinceau : ajoute du bois. Pour relier deux morceaux ou reboucher un trou.',zone:'Zone : entoure une partie, puis choisis de la garder seule ou de l’effacer.',main:'Déplacer : glisse l’image avec un doigt. Avec les autres outils, utilise deux doigts.'};
-  const B={};for(const [k,n] of [['gomme','Gomme'],['pinceau','Pinceau'],['zone','Zone'],['main','Déplacer']])B[k]=bouton(n,()=>{outil=k;sel=null;maj();});
+  const AIDES={gomme:'Gomme : enlève du bois, il devient du vide. Pour effacer un trait en trop.',pinceau:'Pinceau : ajoute du bois. Pour relier deux morceaux ou reboucher un trou.',zone:'Zone : entoure une partie, puis choisis de la garder seule ou de l’effacer.',morceau:'Morceau : touche un morceau, il est pris en entier. Touche-en d’autres pour les ajouter, ou encore le même pour l’enlever. Glisse le doigt en travers pour prendre tous ceux du cadre.',main:'Déplacer : glisse l’image avec un doigt. Avec les autres outils, utilise deux doigts.'};
+  const B={};for(const [k,n] of [['gomme','Gomme'],['pinceau','Pinceau'],['zone','Zone'],['morceau','Morceau'],['main','Déplacer']])B[k]=bouton(n,()=>{outil=k;sel=null;pris.clear();calque=null;maj();});
   const bAn=bouton('↶ Annuler le geste',()=>{if(gestes.length){refaits.push(gestes.pop());rejouer();maj();}}),bRe=bouton('↷ Refaire le geste',()=>{if(refaits.length){gestes.push(refaits.pop());rejouer();maj();}}),
     bG=bouton('Garder seulement la zone',()=>{const q=sel;sel=null;poser({t:'zone',r:q,garder:true});},true),bE=bouton('Effacer la zone',()=>{const q=sel;sel=null;poser({t:'zone',r:q});},true),bO=bouton('Image d’origine',()=>{sel=null;poser({t:'origine'});}),
     zoom=f=>{const X=c.clientWidth/2,Y=c.clientHeight/2;grossir(f,X,Y);montrer();},grossir=(f,X,Y)=>{const k=borner(v.k*f,v.mini*0.6,Math.max(12,v.mini*4));f=k/v.k;v.x=X-(X-v.x)*f;v.y=Y-(Y-v.y)*f;v.k=k;};
   const texte=el('p',{className:'aide'}),reglage=el('input',{type:'range',min:3,max:120,value:taille,ariaLabel:'Taille de l’outil'}),ligneT=el('label',{className:'glisse'},'Taille de l’outil',reglage,el('small',{className:'aide'},'Petite pour un détail, grande pour nettoyer un fond.'));
   reglage.addEventListener('input',()=>{taille=+reglage.value;});
-  const zoneB=el('div',{className:'boutons'},bG,bE);
-  const maj=()=>{for(const k in B)B[k].setAttribute('aria-pressed',k===outil);texte.textContent=AIDES[outil];bAn.disabled=!gestes.length;bRe.disabled=!refaits.length;ligneT.hidden=outil==='zone'||outil==='main';zoneB.hidden=!sel||!!trait;bO.hidden=!source.avant&&!gestes.length;montrer();};
+  const zoneB=el('div',{className:'boutons'},bG,bE),bME=bouton('',effacerMorceaux,true),bMG=bouton('Garder seulement ceux-là',garderMorceaux),bMR=bouton('Ne rien prendre',()=>{pris.clear();marquer();}),morceauB=el('div',{className:'boutons'},bME,bMG,bMR);
+  const maj=()=>{for(const k in B)B[k].setAttribute('aria-pressed',k===outil);texte.textContent=AIDES[outil];bAn.disabled=!gestes.length;bRe.disabled=!refaits.length;ligneT.hidden=outil!=='gomme'&&outil!=='pinceau';zoneB.hidden=outil!=='zone'||!sel||!!trait;morceauB.hidden=outil!=='morceau';for(const b of [bME,bMG,bMR])b.disabled=!pris.size;bME.textContent=pris.size>1?`Effacer les ${pris.size} morceaux`:'Effacer ce morceau';bO.hidden=!source.avant&&!gestes.length;montrer();};
   const ecran=ev=>{const b=c.getBoundingClientRect();return [ev.clientX-b.left,ev.clientY-b.top];},dans=p=>[(p[0]-v.x)/v.k,(p[1]-v.y)/v.k];
   c.addEventListener('pointerdown',ev=>{
     c.setPointerCapture(ev.pointerId);D.set(ev.pointerId,ecran(ev));
-    if(D.size>1){if(trait){trait=null;sel=null;doigt=null;rejouer();maj();}return;}   // deuxième doigt : c'était un déplacement
-    const q=dans(ecran(ev));if(outil==='zone'){trait={t:'sel',a:q};sel=null;maj();}
+    if(D.size>1){if(trait){const m=trait.t==='trait';trait=null;sel=null;doigt=null;if(m)rejouer();maj();}return;}   // deuxième doigt : c'était un déplacement
+    const q=dans(ecran(ev));if(outil==='zone'||outil==='morceau'){trait={t:'sel',a:q,b:q};sel=null;maj();}
     else if(outil!=='main'){trait={t:'trait',c:outil==='gomme'?vide:bois,ep:epaisseur(),pts:[q.map(n=>arrondir(n,1))]};doigt=q;peindreTrait(trait,0);montrer();}
   });
   c.addEventListener('pointermove',ev=>{
@@ -10370,18 +10408,19 @@ function retoucher(source,g,suite,annule=null){
     if(D.size===2){let o;for(const [id,p] of D)if(id!==ev.pointerId)o=p;const d0=Math.hypot(a[0]-o[0],a[1]-o[1]),d1=Math.hypot(n[0]-o[0],n[1]-o[1]);v.x+=(n[0]-a[0])/2;v.y+=(n[1]-a[1])/2;if(d0>5)grossir(d1/d0,(n[0]+o[0])/2,(n[1]+o[1])/2);return montrer();}
     if(D.size>2)return;
     if(!trait){if(outil==='main'){v.x+=n[0]-a[0];v.y+=n[1]-a[1];montrer();}return;}
+    if(trait.t==='sel')trait.b=q;
     if(trait.t==='sel')sel=[Math.min(trait.a[0],q[0]),Math.min(trait.a[1],q[1]),Math.max(trait.a[0],q[0]),Math.max(trait.a[1],q[1])].map((n,i)=>Math.round(borner(n,0,i%2?H:W)));
     else{trait.pts.push(q.map(n=>arrondir(n,1)));doigt=q;peindreTrait(trait,trait.pts.length-2);}
     montrer();
   });
   const fin=ev=>{
     if(!D.delete(ev.pointerId)||!trait)return;const q=trait;trait=null;doigt=null;
-    if(q.t==='trait'){gestes.push(q);refaits=[];}else if(sel&&(sel[2]-sel[0])*v.k<8||sel&&(sel[3]-sel[1])*v.k<8)sel=null;maj();
+    if(q.t==='trait'){gestes.push(q);refaits=[];carte=null;}else if(outil==='morceau'){sel=null;if(ev.type==='pointerup')prendreMorceaux(q.a,q.b);}else if(sel&&(sel[2]-sel[0])*v.k<8||sel&&(sel[3]-sel[1])*v.k<8)sel=null;maj();
   };
   c.addEventListener('pointerup',fin);c.addEventListener('pointercancel',fin);
   c.addEventListener('wheel',ev=>{ev.preventDefault();grossir(Math.exp(-ev.deltaY*(ev.deltaMode?0.05:0.0015)),...ecran(ev));montrer();},{passive:false});
   rejouer();
-  fenetre('Retoucher l’image',[c,el('div',{className:'boutons outils'},...Object.values(B)),texte,zoneB,ligneT,
+  fenetre('Retoucher l’image',[c,el('div',{className:'boutons outils'},...Object.values(B)),texte,zoneB,morceauB,ligneT,
     el('div',{className:'boutons'},bAn,bRe,bouton('Agrandir',()=>zoom(1.5)),bouton('Réduire',()=>zoom(1/1.5)),bouton('Voir tout',()=>{cadrer();montrer();}),bO),
     el('p',{className:'aide'},'Deux doigts : agrandir et déplacer. L’image d’origine est gardée tant que l’appli reste ouverte. Valider ouvre les réglages, pour voir le résultat.')],()=>{
     const i=gestes.map(q=>q.t).lastIndexOf('origine'),reste=gestes.slice(i+1),origine=source.avant||source;
