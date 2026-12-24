@@ -5,7 +5,7 @@ let n = 0; const ok = (t) => { n++; console.log("✅ " + t); };
 (async () => {
   assert.strictEqual(fs.readFileSync(path.join(racine, "montre/coups/utils/reconnaitre.js"), "utf8"), fs.readFileSync(path.join(racine, "montre/velo-essai/utils/reconnaitre.js"), "utf8")); ok("même reconnaissance dans l'appli Coups et dans l'extension");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "text-")); fs.mkdirSync(path.join(tmp, "page")); fs.mkdirSync(path.join(tmp, "utils")); fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  ["fantome", "sortie", "coups", "reconnaitre", "muscu", "compter"].forEach(f => fs.writeFileSync(path.join(tmp, "utils", f + ".js"), fs.readFileSync(path.join(racine, "montre/velo-essai/utils", f + ".js"), "utf8").replace("'./reconnaitre'", "'./reconnaitre.js'").replace("'./compter'", "'./compter.js'")));
+  ["fantome", "sortie", "coups", "reconnaitre", "muscu"].forEach(f => fs.writeFileSync(path.join(tmp, "utils", f + ".js"), fs.readFileSync(path.join(racine, "montre/velo-essai/utils", f + ".js"), "utf8").replace("'./reconnaitre'", "'./reconnaitre.js'").replace("'./compter'", "'./compter.js'")));
   const t0 = Date.UTC(2026, 11, 22, 11, 0), M = globalThis.MONTRE = { now: t0, sec: 0, dist: 0, etat: { ok: true, seance: false }, notes: [], memo: {}, widgets: [], tics: [], tel: true, capt: true, geste: null, recevoir: (o) => { MONTRE.page = o; } };
   Date.now = () => M.now; globalThis.setInterval = (f) => { M.tics.push(f); return M.tics.length; }; globalThis.clearInterval = (i) => { M.tics[i - 1] = null; }; globalThis.setTimeout = () => 0;
   const RE = await import(pathToFileURL(path.join(tmp, "utils/reconnaitre.js")).href), D = RE.DEFAUT;

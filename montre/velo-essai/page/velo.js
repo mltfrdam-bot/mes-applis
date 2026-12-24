@@ -39,7 +39,7 @@ import * as MU from '../utils/muscu'
 // 🏋️ 2.3.0 (24/12/2026) : POMPES / MUSCU. Quand le Journal compte des repetitions (r.reps dans /etat), la page compte aussi, au poignet :
 //   gros chiffre = montre, dessous ceinture et appuis ; GO / FIN lancent et finissent la serie sur le telephone ; - / OK / + valident.
 //   Home-trainer : si le telephone ne repond plus, l'ecran velo RESTE (avant : le fantome prenait sa place) et le dit ; le releve note les coupures.
-let rep = null, repR = null, repHor = null, repEnCours = false, repOrdre = 0, repVal = null, repEnvoye = '', repEnvoiMs = 0, repMsg = '', repReste = [], repVide = false
+let rep = null, repR = null, repHor = null, repEnCours = false, repOrdre = 0, repVal = null, repEnvoiMs = 0, repMsg = '', repReste = [], repVide = false
 let demN = 0, demVu = 0, ouvertMs = 0, htSeanceMs = 0
 let htVuMs = 0, htGardeMs = 0, coupeMs = 0, quitteMs = 0, jal = []
 function jaloner(t) { const d = new Date(); jal.push(t2(d.getHours()) + ':' + t2(d.getMinutes()) + ' ' + t); if (jal.length > 12) jal.shift() }
@@ -348,16 +348,16 @@ DataWidget(
       const R = repR, nb = (v) => v === null || v === undefined || v < 0 ? '--' : String(v)
       ecrire(w.rT, String(R.exo || 'Muscu').slice(0, 20)); ecrire(w.rS, 'Serie ' + (R.no || 1) + (R.sp ? '/' + R.sp : '') + (R.tot ? ' . total ' + R.tot : ''))
       if (R.ph === 'valide') { ecrire(w.rN, String(this.repValeur())); couleur(w.rN, 0xffd54f); ecrire(w.rA, 'Montre ' + nb(R.m) + ' . Ceint. ' + nb(R.c) + ' . App. ' + nb(R.t)) }
-      else if (R.ph === 'serie') { ecrire(w.rN, String(rep.n)); couleur(w.rN, 0xffffff); ecrire(w.rA, 'Ceinture ' + nb(R.c) + ' . Appuis ' + nb(R.t)) }
+      else if (R.ph === 'serie') { ecrire(w.rN, String(R.m > 0 ? R.m : 0)); couleur(w.rN, 0xffffff); ecrire(w.rA, 'Ceinture ' + nb(R.c) + ' . Appuis ' + nb(R.t)) }
       else if (R.ph === 'repos') { ecrire(w.rN, duree(R.repos + (Date.now() - R.lu))); couleur(w.rN, R.cible && R.repos + (Date.now() - R.lu) >= R.cible ? 0x66bb6a : 0x9e9e9e); ecrire(w.rA, 'Repos' + (R.cible ? ' / ' + duree(R.cible) : '') + ' . fait ' + nb(R.v)) }
       else { ecrire(w.rN, '0'); couleur(w.rN, 0x9e9e9e); ecrire(w.rA, 'GO au debut de la serie') }
-      ecrire(w.rI, repMsg || (koSuite >= 3 ? 'Telephone absent' : !tenAcc ? 'Capteurs refuses' : rep.nm === 0 ? 'Capteurs muets' : R.ph === 'serie' && rep.noir > 1000 ? 'Capteurs arretes ' + Math.round(rep.noir / 1000) + ' s' : rep.paquets.length ? 'Envoi des mesures ' + rep.paquets.length : 'Capteurs OK'))
+      ecrire(w.rI, repMsg || (koSuite >= 3 ? 'Telephone absent' : !tenAcc ? 'Capteurs refuses' : rep.nm === 0 ? 'Capteurs muets' : R.ph === 'serie' && rep.noir > 1000 ? 'Capteurs arretes ' + Math.round(rep.noir / 1000) + ' s' : rep.paquets.length > 3 ? 'Envoi en retard ' + rep.paquets.length : 'Capteurs OK'))
     },
     // l'etat recu du Journal pendant une seance de repetitions
     reps(r) {
       const R = r.reps, now = Date.now(); telF = null; R.lu = now
       if (rep && rep.debut !== R.debut) this.repArreter()
-      if (!rep) { rep = MU.nouveau(R.debut, now); tenDemarrer(); tenEcran(true); vibrer(200); repVal = null; repEnvoye = ''; if (!repHor) repHor = setInterval(() => this.repTic(), 1000) }
+      if (!rep) { rep = MU.nouveau(R.debut); tenDemarrer(); tenEcran(true); vibrer(200); repVal = null; if (!repHor) repHor = setInterval(() => this.repTic(), 1000) }
       const avant = repR; repR = R
       const quoi = MU.suivre(rep, now, R); if (quoi) vibrer(quoi === 'debut' ? 150 : 400)
       if (!avant || avant.ph !== R.ph || avant.ser !== R.ser) { if (R.ph !== 'valide' || !avant || avant.ser !== R.ser) repVal = null; cleVue = ''; if (R.ph === 'serie' || R.ph === 'valide') cote = 'c' }
@@ -369,17 +369,14 @@ DataWidget(
     repTic() {
       if (!rep) return
       const now = Date.now(); this.demander()
-      if (rep.actif && now - rep.calcul >= 2000) MU.compter(rep, now)
+      if (rep.actif) MU.paquet(rep, now, false)          // 2.4.0 : une fois par seconde, sans calcul
       this.repLive(); if (mode === 'reps') this.majReps()
     },
     repLive() {
-      if (!rep || rep.ser < 0 || (repEnCours && Date.now() - repEnvoiMs < 6000)) return
-      const cap = (tenAcc ? 'a' : '-') + (tenGyro ? 'g' : '-'), s = MU.resume(rep, cap), cle = s.ser + '/' + s.n + '/' + s.fin
-      const brut = cle === repEnvoye && !rep.actif ? rep.paquets[0] : null
-      if (cle === repEnvoye && !brut) return
-      repEnCours = true; const t0 = repEnvoiMs = Date.now()
-      const fin = (ok) => { if (repEnvoiMs !== t0) return; repEnCours = false; if (!ok) return; if (!brut) repEnvoye = cle; else if (rep) rep.paquets = rep.paquets.filter((p) => p !== brut); if (rep && !rep.actif && rep.paquets.length) this.repLive() }
-      try { this.request({ method: 'reps', params: brut || s }).then((r) => fin(!!(r && r.ok))).catch(() => fin(false)) } catch (e) { fin(false) }
+      if (!rep || !rep.paquets.length || (repEnCours && Date.now() - repEnvoiMs < 6000)) return
+      const p = rep.paquets[0]; repEnCours = true; const t0 = repEnvoiMs = Date.now()
+      const fin = (ok) => { if (repEnvoiMs !== t0) return; repEnCours = false; if (ok && rep) { rep.paquets = rep.paquets.filter((x) => x !== p); if (rep.paquets.length) this.repLive() } }
+      try { this.request({ method: 'reps', params: p }).then((r) => fin(!!(r && r.ok))).catch(() => fin(false)) } catch (e) { fin(false) }
     },
     repArreter() {
       if (!rep) return

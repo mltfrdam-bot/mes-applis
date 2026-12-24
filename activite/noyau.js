@@ -724,7 +724,7 @@ function repsBilanBloc(b) { const sers = b.series.concat(b.cur && b.cur.tl.lengt
   if (charges.some(x => x > 0)) { d.charges = charges; d.res += ", " + chargeTxt(d, b.chargeType === "cm" ? "" : "charge ", ""); } const man = sers.reduce((a, x) => a + (x.man || 0), 0); if (man) d.manuels = man; if (sers.some(x => x.cap)) d.caps = sers.map(x => x.cap || null); d.repos = repos; if (b.fant) d.fantome = { nom: b.fant.nom, series: b.fant.series.slice(), repos: b.fant.repos.slice() };
   return { exo: b.exo, fin: b.t0 + Math.round(tl[n - 1] * 1000), donnees: d }; }
 /* ===== 🔢 Compteurs montre + ceinture (24/12/2026) =====
-   Le calcul est identique dans montre/velo-essai/utils/compter.js (test-compter.js vérifie que les deux textes sont les mêmes). */
+   Le même calcul sert pour le poignet (mesures envoyées en continu par la montre) et pour la ceinture. */
 // >>> compteur commun
 /* mesures groupées par dixième de seconde : c.l = [[t, x, y, z]…] ; les unités n'ont pas d'importance (tout est ramené à la pesanteur) */
 function rcNouveau() { return { l: [], b: null }; }
@@ -733,7 +733,7 @@ function rcMoy(u, w) { const n = u.length, h = Math.max(0, Math.floor(w / 2)), r
 function rcRang(l, q) { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0; }
 /* une série = les mesures de « de » à « a » (ms). Rend { n, t: heure de chaque répétition, per: secondes par répétition, net: régularité 0 à 100 } */
 function rcCompter(l, de, a) {
-  const vide = { n: 0, t: [], per: 0, net: 0 }, P = l.filter(p => p[0] >= de && p[0] <= a); if (P.length < 12) return vide;
+  const vide = { n: 0, t: [], per: 0, net: 0, amp: 0 }, P = l.filter(p => p[0] >= de && p[0] <= a); if (P.length < 12) return vide;
   const t0 = P[0][0], N = Math.min(6000, Math.floor((P[P.length - 1][0] - t0) / 100) + 1), X = [[], [], []]; let j = 0;
   for (let i = 0; i < N; i++) { const t = t0 + i * 100; while (j < P.length - 2 && P[j + 1][0] <= t) j++; const p = P[j], q = P[j + 1], u = Math.max(0, Math.min(1, (t - p[0]) / Math.max(1, q[0] - p[0]))); for (let k = 0; k < 3; k++) X[k].push(p[k + 1] + (q[k + 1] - p[k + 1]) * u); }
   const g = rcRang(P.map(p => Math.sqrt(p[1] * p[1] + p[2] * p[2] + p[3] * p[3])), 0.5) || 1;
@@ -766,7 +766,7 @@ function rcCompter(l, de, a) {
   const W = filtreBrut(Math.max(1, Math.round(per / 4)), Math.round(per * 1.5) | 1), dm = Math.max(3, Math.round(m / 2)), forme = (b) => { const f = []; for (let k = 0; k < 3; k++) for (let i = -dm; i <= dm; i++) { const x = b.i + i; f.push(x >= 0 && x < N ? W[k][x] : 0); } return f; };
   const pareil = (f, c) => { let x = 0, y = 0, z = 0; for (let i = 0; i < f.length; i++) { x += f[i] * c[i]; y += f[i] * f[i]; z += c[i] * c[i]; } return { r: x / Math.sqrt(y * z || 1e-9), q: Math.sqrt(y / (z || 1e-9)) }; };
   if (R.length >= 4) for (let tour = 0; tour < 2 && R.length >= 4; tour++) { const F = R.map(forme), c = F[0].map((_, i) => rcRang(F.map(f => f[i]), 0.5)), bon = (f) => { const x = pareil(f, c); return x.r > 0.8 && x.q > 0.45 && x.q < 1.9; }; let ote = false; if (!bon(F[0])) { R.shift(); ote = true; } if (R.length > 3 && !bon(F[F.length - 1])) { R.pop(); ote = true; } if (!ote) break; }
-  return { n: R.length, t: R.map(b => t0 + b.i * 100), per: Math.round(m) / 10, net: Math.max(0, Math.min(100, Math.round(100 * best))) };
+  return { n: R.length, t: R.map(b => t0 + b.i * 100), per: Math.round(m) / 10, net: Math.max(0, Math.min(100, Math.round(100 * best))), amp: Math.round(A * 1000) };
 }
 // <<< compteur commun
 /* « Sans toucher » : la série commence sans compter de répétition ; les appuis restent possibles */
@@ -779,7 +779,7 @@ function capFiable(base, exo, encours) { const l = capSeries(base, exo).concat((
 /* le nombre proposé : les appuis s'il a touché l'écran pour (presque) chaque répétition, sinon le capteur le plus fiable */
 function capPropose(cap, k) { const s = Math.max(cap.m || 0, cap.c || 0), a = cap[k], b = cap[k === "m" ? "c" : "m"]; if (cap.t && cap.t >= 0.6 * s) return { v: cap.t, src: "t" }; if (a) return { v: a, src: k }; if (b) return { v: b, src: k === "m" ? "c" : "m" }; return { v: cap.t || 0, src: "t" }; }
 /* les heures des n répétitions retenues : celles du capteur choisi si le nombre est le même, sinon réparties régulièrement */
-function capHeures(b, sr, v, src, tps, fin) { const l = (src === "t" ? sr.appuis : (tps && tps[src])) || []; if (l.length === v) return { tl: l.map(r1), pile: true }; const de = l.length ? l[0] : sr.deb || 0, z = Math.max(de, Math.min(fin, l.length > 1 ? l[l.length - 1] : fin)); return { tl: Array.from({ length: v }, (_, i) => r1(v === 1 ? z : de + (z - de) * i / (v - 1))), pile: false }; }
+function capHeures(b, sr, v, src, tps, fin) { const l = (src === "t" ? sr.appuis : (tps && tps[src])) || []; if (l.length === v) return { tl: l.map(r1), pile: true }; const pres = l.length > 1 && l.length >= 0.7 * v && l.length <= 1.4 * v, de = pres ? l[0] : sr.deb || 0, z = Math.max(de, Math.min(fin, pres ? l[l.length - 1] : fin));   /* capteur trop loin du vrai nombre : toute la durée de la série */ return { tl: Array.from({ length: v }, (_, i) => r1(v === 1 ? z : de + (z - de) * i / (v - 1))), pile: false }; }
 /* fin de série avec les compteurs : la série est rangée tout de suite avec le nombre proposé (rien à perdre), le repos part, puis il valide ou corrige.
    cap = { m, c, t } (null = capteur absent), tps = { m: [s…], c: [s…] } en secondes depuis le début de l'exercice */
 function repsFinCap(st, maintenant, fc, cap, tps, k) { const b = repsCourant(st); if (!b || b.phase !== "serie" || !b.cur) return null; const sr = b.cur, p = capPropose(cap, k); if (!(p.v > 0)) return null;

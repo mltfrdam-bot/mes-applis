@@ -12,9 +12,9 @@ import java.util.Arrays;
 
 /**
  * 🏋️ Compteurs de répétitions (24/12/2026) : relie l'écran Pompes / Muscu, la ceinture (mesures en direct) et la montre (extension 2.3.0).
- * Le comptage lui-même est dans la page et dans la montre (même calcul, « compteur commun » de noyau.js) ; ici, on fait seulement passer :
+ * Le comptage lui-même est dans la page (N.rcCompter), pour la montre comme pour la ceinture ; ici, on fait seulement passer :
  *  - page → montre : l'état de la séance (exercice, série, repos), servi par GET /etat ;
- *  - montre → page : GO / FIN / validation, et le nombre compté au poignet ;
+ *  - montre → page : GO / FIN / validation, et ses mesures en continu ;
  *  - ceinture → page : les mesures des 40 dernières secondes ;
  * et on garde les mesures brutes de la montre : « donnees/reps/<début>/<série>-<n° du paquet>.json ».
  */
@@ -24,8 +24,7 @@ final class EnregReps {
     private static JSONObject etat = null;
     private static long etatT = 0;
     private static JSONArray ordres = new JSONArray();
-    private static final java.util.Map<Integer, JSONObject> montre = new java.util.TreeMap<>();
-    private static long montreT = 0;
+    private static JSONArray montre = new JSONArray();   // paquets de mesures de la montre pas encore lus par la page (2.4.0 : c'est la page qui compte)
     // ceinture : anneau de mesures (heure en ms, x, y, z)
     private static final int N = 2000;
     private static final long[] T = new long[N];
@@ -38,7 +37,7 @@ final class EnregReps {
     static synchronized void ecrire(String json) {
         try {
             JSONObject o = json == null || json.isEmpty() ? null : new JSONObject(json);
-            if (o == null || etat == null || etat.optLong("debut") != o.optLong("debut")) { montre.clear(); montreT = 0; ordres = new JSONArray(); }
+            if (o == null || etat == null || etat.optLong("debut") != o.optLong("debut")) { montre = new JSONArray(); ordres = new JSONArray(); }
             etat = o; etatT = System.currentTimeMillis();
         } catch (Exception ignored) {}
     }
@@ -62,7 +61,7 @@ final class EnregReps {
         try { ordres.put(new JSONObject(json).put("recu", System.currentTimeMillis())); return "{\"ok\":true}"; } catch (Exception e) { return "{\"ok\":false,\"err\":\"ordre\"}"; }
     }
 
-    /** POST /reps : le nombre compté au poignet, ou un paquet de mesures brutes (« d »). */
+    /** POST /reps : un paquet de mesures du poignet (« d »), gardé et transmis à la page. */
     static synchronized String recevoir(Context app, String corps) {
         try {
             JSONObject o = new JSONObject(corps); long debut = o.optLong("debut"); if (debut <= 0) return "{\"ok\":true}";
@@ -70,9 +69,9 @@ final class EnregReps {
                 File d = dossier(app, debut); d.mkdirs();
                 File f = new File(d, o.optInt("ser") + "-" + o.optInt("k") + ".json"), tmp = new File(f.getPath() + ".tmp");
                 try (FileOutputStream x = new FileOutputStream(tmp)) { x.write(o.toString().getBytes(StandardCharsets.UTF_8)); }
-                f.delete(); return tmp.renameTo(f) ? "{\"ok\":true}" : "{\"ok\":false}";
+                f.delete(); if (!tmp.renameTo(f)) return "{\"ok\":false}";
+                if (etat != null && etat.optLong("debut") == debut && montre.length() < 2000) montre.put(o);
             }
-            if (etat != null && etat.optLong("debut") == debut) { montre.put(o.optInt("ser"), o.put("recu", System.currentTimeMillis())); montreT = System.currentTimeMillis(); }
             return "{\"ok\":true}";
         } catch (Exception e) { return "{\"ok\":false,\"err\":\"reps\"}"; }
     }
@@ -89,8 +88,8 @@ final class EnregReps {
         long de = Math.max(Math.max(0, depuis > suite ? 0 : depuis), suite - N);
         StringBuilder b = new StringBuilder(4000).append("{\"n\":").append(suite).append(",\"c\":[");
         for (long i = de; i < suite; i++) { int k = (int) (i % N); if (i > de) b.append(','); b.append(T[k]).append(',').append(V[3 * k]).append(',').append(V[3 * k + 1]).append(',').append(V[3 * k + 2]); }
-        b.append("],\"o\":").append(ordres).append(",\"mT\":").append(montreT).append(",\"m\":").append(new JSONArray(montre.values())).append('}');
-        ordres = new JSONArray();
+        b.append("],\"o\":").append(ordres).append(",\"m\":").append(montre).append('}');
+        ordres = new JSONArray(); montre = new JSONArray();
         return b.toString();
     }
     /** La montre a demandé l'état il y a combien de ms ? (−1 = jamais pendant cette séance) */
