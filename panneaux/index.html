@@ -125,6 +125,7 @@ dialog::backdrop{background:rgba(20,30,24,.45)}
 .boutons button:disabled{opacity:.5}
 .cocheTable{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:600}.cocheTable input{width:28px;height:28px;flex:none}.cocheTable+p{margin:0}
 .compo.table{position:sticky;top:0;z-index:2;height:44vh;box-shadow:0 2px 6px rgba(0,0,0,.18)}
+.banque .voir em{display:block;font-style:normal;font-size:12px;color:#5b645f;line-height:1.3}.banque .ouvert{outline:3px solid #217346;outline-offset:-1px}
 </style>
 </head>
 <body>
@@ -7864,7 +7865,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.1';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '7.2';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9405,7 +9406,8 @@ function svg(e,r){
 }
 
 /* ---------- 7. État, historique et enregistrement automatique ---------- */
-const CLE='atelier-panneaux.projet';
+const CLE='atelier-panneaux.projet',CLE_PROJET='atelier-panneaux.courant';
+let projet=0,vierge='';   // numéro du projet affiché dans « Mes projets » (0 : pas encore rangé) ; état de départ, inutile à ranger
 const $=id=>document.getElementById(id);
 let etat,res,memoireOk=true;
 let face='avant',autre=null;      // face affichée ; « autre » : résultat de l'autre face, calculé un peu après
@@ -9418,10 +9420,12 @@ function charger(){
   etat=normaliser(b);
   // Projet gardé par la version 1 : on applique les nouveaux réglages de départ, une seule fois
   if(b&&b.version===1){etat.machine.bords=true;etat.panneau.rayon=0;}
-  accorder(etat);instantane=JSON.stringify(etat);
+  accorder(etat);instantane=JSON.stringify(etat);if(!b)vierge=instantane;
+  try{projet=b&&+localStorage.getItem(CLE_PROJET)||0;}catch(_){}
 }
 function sauver(){
-  try{localStorage.setItem(CLE,instantane);memoireOk=true;}catch(_){memoireOk=false;}
+  garderBientot();
+  try{localStorage.setItem(CLE,instantane);localStorage.setItem(CLE_PROJET,projet);memoireOk=true;}catch(_){memoireOk=false;}
 }
 /* À appeler après chaque modification de « etat » */
 function valider(recentre){
@@ -9755,8 +9759,8 @@ function construire(){
     outil('SVG',exporterSvg,'Le même dessin en mm, pour Inkscape ou LightBurn, avec les mêmes calques.'),
     tableau(ligneCoche('machine.dxfKerf')),
     outil('Sauvegarder (JSON)',()=>telecharger(nomFichier(etat)+'.json',JSON.stringify(etat,null,1),'application/json'),'Garde tout ton projet dans un fichier, en sécurité hors de Chrome.'),
-    outil('Ouvrir (JSON)',()=>$('fichier').click(),'Reprend un projet sauvegardé.'),
-    outil('Nouveau projet',nouveau,'Repart du modèle de départ. Tes matières et ta machine sont gardées.'),
+    outil('Ouvrir (JSON)',()=>$('fichier').click(),'Reprend un projet sauvegardé, ou le fichier de tous tes projets.'),
+    outil('Nouveau projet',nouveau,'Repart du modèle de départ. Le dessin affiché reste dans « Mes projets ».'),
     outil('Copier le rapport pour Claude',copierRapport,'Copie tes réglages et les alertes. Colle-les dans notre conversation si quelque chose ne va pas.'),
     note('Atelier Panneaux, version '+EDITION+'.'));
   const imp=el('input',{type:'file',id:'fichier',accept:'.json,application/json',hidden:true});
@@ -9788,7 +9792,7 @@ function construire(){
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques. Les trous enlevés au doigt ne changent pas.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
-  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau)),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » l’efface pour repartir de zéro.'),aide('Commence ici : ton image devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
+  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets)),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
   $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
 }
 function duree(s){
@@ -9991,20 +9995,120 @@ function exporterDxf(){
 }
 async function importer(f){
   let b;try{b=JSON.parse(await f.text());}catch(_){b=null;}
+  if(b&&b.app==='atelier-panneaux-projets'&&Array.isArray(b.projets))return ajouterProjets(b.projets);
   if(!b||b.app!=='atelier-panneaux')return refuser('Ouverture impossible','Ce fichier n’est pas une sauvegarde d’Atelier Panneaux.');
   if(b.version>VERSION)return refuser('Ouverture impossible','Cette sauvegarde vient d’une version plus récente de l’appli.');
   const n=normaliser(b);
-  fenetre('Ouvrir une sauvegarde',[el('p',{},`« ${n.nom} » (${fr(n.panneau.l)} x ${fr(n.panneau.h)} mm) va remplacer le projet affiché. Le bouton Annuler permet de revenir en arrière.`)],()=>{
-    // Tes matières actuelles sont gardées ; celles du fichier s'ajoutent si le nom est nouveau
-    const m=etat.matieres.slice();for(const x of n.matieres)if(!m.some(y=>y.nom===x.nom))m.push(x);
-    source=null;sourcesCases.clear();n.matieres=m;etat=n;valider(true);
-  });
+  fenetre('Ouvrir une sauvegarde',[el('p',{},`« ${n.nom} » (${fr(n.panneau.l)} x ${fr(n.panneau.h)} mm) va s’ouvrir. Le projet affiché reste dans « Mes projets ».`)],()=>{changerProjet(()=>n,0);});
 }
 function nouveau(){
-  fenetre('Nouveau projet',[el('p',{},'Le projet affiché sera remplacé. Tes matières sont gardées. Le bouton Annuler permet de revenir en arrière.')],()=>{
-    brouillon=null;avantLightbox=null;
-    const n=etatDepart();n.matieres=etat.matieres;n.machine=etat.machine;n.decoupe=etat.decoupe;n.grille=etat.grille;n.reprises=etat.reprises;for(const k of ['matiere','paroi','barre','scie'])n.structure[k]=etat.structure[k];source=null;sourcesCases.clear();etat=n;valider(true);
+  fenetre('Nouveau projet',[el('p',{},'On repart du modèle de départ. Le dessin affiché reste dans « Mes projets ». Tes matières et ta machine sont gardées.')],()=>{
+    changerProjet(()=>{const n=etatDepart();n.matieres=etat.matieres;n.machine=etat.machine;n.decoupe=etat.decoupe;n.grille=etat.grille;n.reprises=etat.reprises;for(const k of ['matiere','paroi','barre','scie'])n.structure[k]=etat.structure[k];return n;},-1);
   });
+}
+
+/* ---------- Mes projets ----------
+   Rangés dans le navigateur, à part de la banque : « fiches » (nom, date, vignette) et « etats » (le projet entier, en texte).
+   Un projet rangé suit tout seul chaque changement. */
+let gardeur=null,rafraichirProjets=null,finGarde=Promise.resolve(),changement=false;
+let enProjets=async(m,f)=>{
+  const b=await new Promise((ok,non)=>{const q=indexedDB.open('atelier-panneaux-projets',1);q.onupgradeneeded=()=>{q.result.createObjectStore('fiches',{keyPath:'id',autoIncrement:true});q.result.createObjectStore('etats');};q.onsuccess=()=>ok(q.result);q.onerror=()=>non(q.error);});
+  try{return await new Promise((ok,non)=>{const t=b.transaction(['fiches','etats'],m);let v;t.oncomplete=()=>ok(v&&'result' in v?v.result:v);t.onerror=t.onabort=()=>non(t.error);v=f(t.objectStore('fiches'),t.objectStore('etats'));});}finally{b.close();}
+};
+const fichesProjets=async()=>(await enProjets('readonly',a=>a.getAll())).sort((a,b)=>b.date-a.date);
+function nomLibre(nom,L){let n=nom,i=2;while(L.some(f=>f.nom===n))n=`${nom.slice(0,55)} ${i++}`;return n;}
+/* Petite image du dessin : le panneau à plat, ou les couches l'une sur l'autre */
+function vignetteProjet(){
+  const T=200,c=el('canvas',{width:T,height:T}),x=c.getContext('2d'),boite=!!res.feuilles,P=boite?res.plaques.map(t=>({c:[t.r.contour],t:t.r.trous})).reverse():[{c:res.contours||[res.contour],t:res.trous}];
+  x.fillStyle='#fff';x.fillRect(0,0,T,T);const b=etendue(P.flatMap(q=>q.c)),k=(T-12)/Math.max(b.x1-b.x0,b.y1-b.y0,1),ox=T/2-k*(b.x0+b.x1)/2,oy=T/2+k*(b.y0+b.y1)/2;
+  const trace=p=>{p.forEach((q,i)=>x[i?'lineTo':'moveTo'](ox+k*q[0],oy-k*q[1]));x.closePath();};
+  P.forEach((q,i)=>{const v=P.length>1?i/(P.length-1):1,t=(a,d)=>Math.round(a+(d-a)*v);x.fillStyle=`rgb(${t(110,217)},${t(74,178)},${t(42,124)})`;x.beginPath();q.c.forEach(trace);
+    // Chaque trou est retiré, puis les morceaux de bois gardés dedans sont remis
+    for(const o of q.t){trace(o.nominal);(o.iles||[]).forEach(trace);}x.fill('evenodd');});
+  return c.toDataURL('image/jpeg',0.8);
+}
+/* Range le projet affiché tel qu'il est maintenant. Le texte est pris tout de suite : la suite peut changer de projet */
+function garderProjet(libre=true){   // libre : un nom déjà pris reçoit un numéro
+  clearTimeout(gardeur);gardeur=null;if(aAttendre())calculMaintenant();
+  const id=projet,texte=instantane,e=etat,f={nom:e.nom,date:Date.now(),l:e.panneau.l,h:e.panneau.h,genre:e.lightbox.actif?`Lightbox, ${e.lightbox.n} couches`:e.plaques.actif?`${res.plaques?res.plaques.length:1} plaques`:`${fr(e.panneau.l)} x ${fr(e.panneau.h)} mm`,vignette:vignetteProjet()};
+  const faire=async()=>{
+    if(id){await enProjets('readwrite',(a,b)=>{const q=a.get(id);q.onsuccess=()=>{if(q.result){a.put({...f,id});b.put(texte,id);}};});}
+    else{
+      if(libre)f.nom=nomLibre(f.nom,await fichesProjets());let n;const t=JSON.stringify({...JSON.parse(texte),nom:f.nom});
+      await enProjets('readwrite',(a,b)=>{const q=a.add(f);q.onsuccess=()=>{n=q.result;b.put(t,n);};});
+      if(etat===e||instantane===texte){projet=n;if(etat.nom!==f.nom){etat.nom=f.nom;instantane=JSON.stringify(etat);rafraichir();}try{localStorage.setItem(CLE,instantane);localStorage.setItem(CLE_PROJET,projet);}catch(_){}}
+      if(navigator.storage&&navigator.storage.persist)navigator.storage.persist().catch(()=>{});
+    }
+    if(rafraichirProjets)rafraichirProjets();
+  };
+  return finGarde=finGarde.catch(()=>{}).then(faire);
+}
+const echecGarde=()=>informer('Chrome refuse de garder les projets : plus de place, ou navigation privée. Utilise « Sauvegarder (JSON) ».');
+function garderBientot(){if(!projet||changement)return;clearTimeout(gardeur);gardeur=setTimeout(()=>garderProjet().catch(echecGarde),1200);}
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&gardeur)garderProjet().catch(()=>{});});
+/* Range le projet affiché, puis en montre un autre. id : son numéro, 0 pour un projet à ranger, -1 pour un départ vierge */
+async function changerProjet(faire,id){
+  if(changement)return;let garde=true;
+  try{if(projet?gardeur:instantane!==vierge)await garderProjet();else await finGarde;}catch(_){garde=false;}
+  changement=true;
+  try{
+    const n=faire(),m=etat.matieres.slice();for(const x of n.matieres)if(!m.some(y=>y.nom===x.nom))m.push(x);n.matieres=m;
+    clearTimeout(gardeur);gardeur=null;brouillon=null;avantLightbox=null;source=null;sourcesCases.clear();
+    if(garde){passe.length=futur.length=0;}else{passe.push(instantane);futur.length=0;echecGarde();}
+    etat=n;accorder(etat);instantane=JSON.stringify(etat);projet=id>0?id:0;vierge=id<0?instantane:'';face='avant';mode=etat.lightbox.actif?'lightbox':'matiere';lumiere=false;ecartVue=ouverte(etat)?VUE_OUVERTE:0;vue.libre=false;
+    sauver();rafraichir(true);
+  }finally{changement=false;}
+  if(!id)await garderProjet(false).catch(echecGarde);
+}
+async function ouvrirProjet(id){
+  if(id===projet)return;
+  // Lu avant de quitter le projet affiché : s'il est abîmé, rien ne bouge
+  let n;try{n=normaliser(JSON.parse(await enProjets('readonly',(_,b)=>b.get(id))));}catch(_){return refuser('Projet illisible','Ce projet n’a pas pu être lu. Le projet affiché n’a pas changé.');}
+  await changerProjet(()=>n,id);informer(`« ${etat.nom} » est ouvert.`);
+}
+async function ajouterProjets(L){
+  let ok=0,non=0;
+  try{for(const q of L.slice(0,1000)){
+    let n;try{const b=q.etat;if(!b||b.app!=='atelier-panneaux'||b.version>VERSION)throw 0;n=normaliser(b);}catch(_){non++;continue;}
+    n.nom=nomLibre(n.nom,await fichesProjets());const v=String(q.vignette||'');
+    const f={nom:n.nom,date:q.date>0?+q.date:Date.now(),l:n.panneau.l,h:n.panneau.h,genre:String(q.genre||'').slice(0,40),vignette:/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(v)?v:''};
+    await enProjets('readwrite',(a,b)=>{const z=a.add(f);z.onsuccess=()=>b.put(JSON.stringify(n),z.result);});ok++;
+  }}catch(_){return echecGarde();}
+  if(rafraichirProjets)rafraichirProjets();informer(`${ok} projet(s) ajouté(s) dans « Mes projets ».`+(non?` ${non} illisible(s).`:''));
+}
+async function sauverProjets(){
+  try{
+    if(gardeur)await garderProjet();else await finGarde;const m=['{"app":"atelier-panneaux-projets","version":1,"projets":['];
+    for(const [i,{id,...f}] of (await fichesProjets()).entries())m.push((i?',':'')+JSON.stringify({...f,etat:JSON.parse(await enProjets('readonly',(_,b)=>b.get(id)))}));
+    m.push(']}');telecharger('Mes_projets.json',new Blob(m),'application/json');
+  }catch(_){refuser('Sauvegarde impossible','Les projets n’ont pas pu être lus en entier.');}
+}
+function ficheProjet(f,fermerListe){
+  const nom=el('input',{type:'search',value:f.nom,maxLength:60,ariaLabel:'Nom du projet'}),rate=()=>refuser('Changement impossible','Chrome a refusé. Rien n’a changé.');
+  const w=fenetre('Modifier le projet',[...(f.vignette?[el('img',{src:f.vignette,className:'fiche',alt:f.nom})]:[]),el('label',{},'Nom',nom),el('p',{className:'aide'},`${f.genre}. Modifié le ${new Date(f.date).toLocaleString('fr-FR',{dateStyle:'long',timeStyle:'short'})}.`),
+    el('div',{className:'boutons'},bouton('Faire une copie',async()=>{
+      try{if(f.id===projet&&gardeur)await garderProjet();const L=await fichesProjets(),q=L.find(x=>x.id===f.id),n=nomLibre(q.nom,L),t=JSON.parse(await enProjets('readonly',(_,b)=>b.get(f.id)));t.nom=n;const {id,...g}=q;
+        await enProjets('readwrite',(a,b)=>{const z=a.add({...g,nom:n,date:Date.now()});z.onsuccess=()=>b.put(JSON.stringify(t),z.result);});}catch(_){return rate();}
+      w.fermer();if(rafraichirProjets)rafraichirProjets();informer('Copie ajoutée. Touche-la pour l’ouvrir.');}),
+    bouton('Supprimer ce projet',()=>fenetre('Supprimer ce projet',[el('p',{},`« ${f.nom} »`),el('p',{className:'alerte orange'},'Il quitte « Mes projets » pour de bon.'),...(f.id===projet?[el('p',{},'C’est le projet affiché : il reste à l’écran jusqu’à ce que tu en ouvres un autre.')]:[])],()=>{
+      (async()=>{if(f.id===projet){clearTimeout(gardeur);gardeur=null;}await finGarde.catch(()=>{});await enProjets('readwrite',(a,b)=>{a.delete(f.id);b.delete(f.id);});if(f.id===projet){projet=0;vierge=instantane;sauver();}w.fermer();if(rafraichirProjets)rafraichirProjets();informer('Projet supprimé.');})().catch(rate);})))],()=>{
+    const n=nom.value.trim();if(!n){informer('Donne un nom.');return false;}if(n===f.nom)return;
+    if(f.id===projet){etat.nom=n;valider();garderProjet().catch(echecGarde);return;}
+    enProjets('readwrite',(a,b)=>{const q=b.get(f.id),z=a.get(f.id);q.onsuccess=()=>{b.put(JSON.stringify({...JSON.parse(q.result),nom:n}),f.id);};z.onsuccess=()=>{a.put({...z.result,nom:n});};}).then(()=>rafraichirProjets&&rafraichirProjets(),rate);
+  });
+}
+function ouvrirProjets(){
+  const grille=el('div',{className:'banque'}),info=el('p',{}),fin=()=>{rafraichirProjets=null;},bGarde=bouton('Garder le dessin affiché',()=>garderProjet().then(()=>informer('Projet gardé. Tes changements suivent tout seuls.'),echecGarde),true),bTout=bouton('Sauvegarder tous mes projets',sauverProjets);
+  const peindre=async()=>{
+    let L;try{L=await fichesProjets();}catch(_){info.textContent='Chrome refuse d’ouvrir tes projets. En navigation privée, rien n’est gardé.';return;}
+    bGarde.hidden=L.some(f=>f.id===projet);bTout.hidden=!L.length;info.textContent=L.length?`${L.length} projet(s). Touche un projet pour l’ouvrir.`:'Aucun projet gardé pour l’instant.';
+    grille.replaceChildren(...L.map(f=>el('div',{className:f.id===projet?'ouvert':''},el('button',{type:'button',className:'voir',ariaLabel:'Ouvrir '+f.nom,onclick:()=>{fin();w.fermer();ouvrirProjet(f.id);}},el('img',{src:f.vignette,alt:''}),el('span',{},f.nom),el('em',{},f.id===projet?'Affiché en ce moment':new Date(f.date).toLocaleDateString('fr-FR')),el('em',{},f.genre)),
+      el('button',{type:'button',className:'modif',ariaLabel:'Modifier '+f.nom,onclick:()=>ficheProjet(f)},'Modifier'))));
+  };
+  const w=fenetre('Mes projets',[el('p',{className:'aide'},'Un projet gardé enregistre tout seul chaque changement. Pour essayer autre chose sans l’abîmer : « Modifier », puis « Faire une copie ».'),el('div',{className:'boutons'},bGarde,bouton('Nouveau projet',()=>{fin();w.fermer();nouveau();})),info,grille,
+    el('div',{className:'boutons'},bTout,bouton('Ouvrir un fichier',()=>{fin();w.fermer();$('fichier').click();})),
+    el('p',{className:'aide'},'Tes projets restent sur cet appareil. Si tu effaces les données de Chrome, ils disparaissent : pense à « Sauvegarder tous mes projets ». « Ouvrir un fichier » les remet, sur ton téléphone par exemple.')],fin,'large',fin);
+  rafraichirProjets=peindre;peindre();
 }
 
 /* ---------- 10 bis. Import d'image ----------

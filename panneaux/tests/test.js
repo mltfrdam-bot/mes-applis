@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -640,8 +640,8 @@ if(!PARTIE){
   const f2=await recevoir('Contour à vide');test('nom vide',f2.suggestedFilename()==='Panneau_contour_a_vide.nc');
   const f3=await recevoir('DXF');if(CAP)await f3.saveAs(CAP+'/essai.dxf');
   const js=p.waitForEvent('download');await p.getByRole('button',{name:'Sauvegarder (JSON)'}).click();const fj=await js;const chemin=path.join(CAP||require('os').tmpdir(),'essai.json');await fj.saveAs(chemin);
-  await p.getByRole('button',{name:'Nouveau projet'}).last().click();await p.getByRole('button',{name:'✓ Valider'}).click();test('nouveau',await val('panneau.mh')===20);
-  await p.setInputFiles('#fichier',chemin);await p.getByRole('button',{name:'✓ Valider'}).click();test('ouvrir JSON',await val('panneau.mh')===21);
+  await p.getByRole('button',{name:'Nouveau projet'}).last().click();await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(600);test('nouveau',await val('panneau.mh')===20);
+  await p.setInputFiles('#fichier',chemin);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForTimeout(600);test('ouvrir JSON',await val('panneau.mh')===21);
   await p.getByRole('button',{name:'Nouvelle matière'}).click();await p.getByLabel('Nom de la matière').fill('Peuplier');await p.keyboard.press('Enter');test('nouvelle matière',await val('decoupe.matiere')==='Peuplier');
   await p.getByLabel('Augmenter Puissance',{exact:true}).click();await p.getByRole('button',{name:'Enregistrer dans cette matière'}).click();test('matière enregistrée',await p.evaluate(()=>etat.matieres.find(m=>m.nom==='Peuplier').puissance)===95);
   await p.getByLabel('Format').selectOption('400 x 2440');await p.waitForTimeout(400);await p.getByText('Reprises',{exact:true}).last().click();
@@ -750,6 +750,47 @@ if(!PARTIE){
     await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
     const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
     await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
+  }
+  // Mes projets : rangement, ouverture, suivi des changements, copie, suppression, sauvegarde de tous
+  if(PARTIE==='projets'){
+    const c=await nav.newContext({viewport:{width:820,height:1180},hasTouch:true,acceptDownloads:true}),neuve=async()=>{const p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);await p.waitForTimeout(400);return p;};
+    let p=await neuve();const bt=n=>p.getByRole('button',{name:n}).last(),att=t=>p.waitForTimeout(t||300),ok=async()=>{await bt('✓ Valider').click();await att(500);},liste=()=>p.evaluate(async()=>(await fichesProjets()).map(f=>f.nom).sort().join()),val=c=>p.evaluate(c=>lire(etat,c),c),regler=(c,v)=>p.evaluate(([c,v])=>{ecrire(etat,c,v);valider(true);},[c,v]),
+      ouvrir=async()=>{await p.locator('#debut').getByRole('button',{name:'Mes projets'}).click();await att();},garde=id=>p.evaluate(async id=>JSON.parse(await enProjets('readonly',(_,b)=>b.get(id))),id);
+    // Un dessin de départ inchangé n'encombre pas la liste
+    const neuf=async()=>{await p.locator('#debut').getByRole('button',{name:'Nouveau projet'}).click();await ok();};
+    await neuf();test('projets : départ non rangé',await liste()==='');
+    // Un dessin commencé est rangé quand on repart de zéro, même sans l'avoir demandé
+    await regler('panneau.mh',33);await regler('panneau.l',300);const un=await p.evaluate(()=>JSON.stringify(etat));await neuf();
+    test('projets : ancien dessin rangé',await liste()==='Panneau'&&await val('panneau.mh')===20);test('projets : historique neuf',await p.locator('#annuler').isDisabled());
+    await regler('panneau.mh',44);await ouvrir();test('projets : proposé au rangement',await bt('Garder le dessin affiché').isVisible());await bt('Garder le dessin affiché').click();await att(500);test('projets : nom libre',await liste()==='Panneau,Panneau 2'&&await p.evaluate(()=>etat.nom)==='Panneau 2'&&!await bt('Garder le dessin affiché').isVisible(),await liste());
+    test('projets : affiché en vert',await p.locator('.banque .ouvert').count()===1&&/Panneau 2/.test(await p.locator('.banque .ouvert').textContent()));
+    test('projets : vignettes',await p.evaluate(()=>[...document.querySelectorAll('.banque img')].every(i=>i.naturalWidth===200)));if(CAP)await p.screenshot({path:CAP+'/projets.png'});
+    await p.getByRole('button',{name:'Ouvrir Panneau',exact:true}).click();await att(600);test('projets : rouvert à l’identique',await p.evaluate(()=>JSON.stringify(etat))===un);
+    // Les changements suivent seuls, même après fermeture
+    await regler('panneau.mh',35);await att(1700);const id1=await p.evaluate(()=>projet);test('projets : changement suivi',(await garde(id1)).panneau.mh===35);
+    await regler('panneau.mh',36);await p.reload();await att(600);test('projets : même projet après fermeture',await p.evaluate(()=>projet)===id1&&await val('panneau.mh')===36);
+    await regler('panneau.mh',37);await ouvrir();await bt('Ouvrir Panneau 2').click();await att(600);test('projets : dernier changement gardé en changeant',(await garde(id1)).panneau.mh===37&&await val('panneau.mh')===44&&await p.evaluate(()=>etat.nom)==='Panneau 2');
+    await p.locator('#annuler').isDisabled().then(v=>test('projets : Annuler ne mélange pas',v));await att(1700);test('projets : l’autre n’a pas bougé',(await garde(id1)).panneau.mh===37&&(await garde(id1)).nom==='Panneau');
+    // Renommer, copier, supprimer
+    await ouvrir();await p.getByRole('button',{name:'Modifier Panneau',exact:true}).click();await p.getByLabel('Nom du projet').fill('Tête');await ok();test('projets : renommé',await liste()==='Panneau 2,Tête'&&(await garde(id1)).nom==='Tête');
+    await bt('Modifier Panneau 2').click();await p.getByLabel('Nom du projet').fill('Essai');await ok();await att();test('projets : affiché renommé',await p.evaluate(()=>etat.nom)==='Essai'&&await liste()==='Essai,Tête',await liste());
+    await bt('Modifier Tête').click();await bt('Faire une copie').click();await att(500);test('projets : copie',await liste()==='Essai,Tête,Tête 2',await liste());
+    await bt('Ouvrir Tête 2').click();await att(600);await regler('panneau.mh',50);await att(1700);test('projets : copie indépendante',(await garde(id1)).panneau.mh===37&&await p.evaluate(()=>etat.nom)==='Tête 2');
+    await ouvrir();await bt('Modifier Tête 2').click();await bt('Supprimer ce projet').click();await ok();test('projets : affiché supprimé, dessin gardé à l’écran',await liste()==='Essai,Tête'&&await val('panneau.mh')===50&&await p.evaluate(()=>projet)===0);
+    // Tous les projets dans un fichier, puis remis sur un autre appareil
+    const [d]=await Promise.all([p.waitForEvent('download'),bt('Sauvegarder tous mes projets').click()]),che=await d.path();await bt('Annuler et fermer').click();await neuf();test('projets : supprimé ne revient pas',await liste()==='Essai,Tête',await liste());
+    const c2=await nav.newContext({viewport:{width:360,height:740}}),p2=await c2.newPage();p2.on('pageerror',e=>erreurs.push(e.message));await p2.goto(URL);await p2.waitForTimeout(300);await p2.setInputFiles('#fichier',{name:'x.json',mimeType:'application/json',buffer:require('fs').readFileSync(che)});await p2.waitForTimeout(800);
+    test('projets : remis ailleurs',await p2.evaluate(async()=>(await fichesProjets()).map(f=>f.nom+!!f.vignette).sort().join())==='Essaitrue,Têtetrue');await p2.locator('#debut').getByRole('button',{name:'Mes projets'}).click();await p2.waitForTimeout(300);
+    const z=await p2.evaluate(()=>{const d=document.querySelector('dialog');return [d.scrollWidth<=d.clientWidth+1,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('projets : téléphone',z.every(Boolean),z);if(CAP)await p2.screenshot({path:CAP+'/projets_360.png'});await c2.close();
+    // Ouvrir une sauvegarde JSON devient un projet de plus ; un fichier faux ne change rien
+    await p.setInputFiles('#fichier',{name:'a.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify({...JSON.parse(un),nom:'Venu'}))});await att();await ok();await att(500);test('projets : JSON rangé',await liste()==='Essai,Tête,Venu'&&await p.evaluate(()=>etat.nom)==='Venu',await liste());
+    await p.evaluate(()=>ajouterProjets([{etat:{app:'autre'}},null,{etat:null}]).catch(()=>{throw 0;}));test('projets : illisibles refusés',await liste()==='Essai,Tête,Venu');
+    // Lightbox : table de travail et images retrouvées telles quelles
+    await p.evaluate(()=>{const e=l=>({cadrage:'contenir',nom:'i'+l,l:100,h:100,c:[[20,20,80,20,80,80,20,80]]});etat.motif.type='image';poserCase(1,e(1));poserCase(2,e(2));activerLightbox(2);valider(true);calculMaintenant();});await att(300);const lb=await p.evaluate(()=>JSON.stringify(etat));await ouvrir();await bt('Ouvrir Essai').click();await att(600);test('projets : lightbox quittée',await p.evaluate(()=>mode==='matiere'&&!etat.lightbox.actif));
+    await ouvrir();if(CAP)await p.screenshot({path:CAP+'/projets2.png'});await bt('Ouvrir Venu').click();await att(700);const tri=x=>JSON.stringify(x,(k,v)=>v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.entries(v).sort(([a],[b])=>a<b?-1:1)):v);test('projets : lightbox retrouvée',tri(await p.evaluate(()=>etat))===tri(JSON.parse(lb))&&await p.evaluate(()=>mode==='lightbox'&&res.feuilles.length>0));
+    // Chrome refuse d'enregistrer : on peut quand même repartir, et Annuler ramène le dessin
+    await p.evaluate(()=>{enProjets=async()=>{throw new Error('plein');};});await regler('panneau.rayon',5);await neuf();test('projets : refus de Chrome, rien de perdu',!await val('lightbox.actif')&&!await p.locator('#annuler').isDisabled());await p.locator('#annuler').click();await att(400);test('projets : Annuler ramène le dessin',await p.evaluate(()=>etat.nom)==='Venu'&&await val('lightbox.actif'));
+    await c.close();
   }
   // Table de travail : mêmes proportions pour toutes les couches, finition sur pied, sauvegarde, reprise
   if(PARTIE==='table'){
