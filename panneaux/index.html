@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.3';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '7.4';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7898,7 +7898,7 @@ function etatDepart(){
     image:{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,anneau:0,nom:'',l:0,h:0,c:[],ronds:[]},
     plaques:{actif:false,l:400,h:400,nx:1,ny:6},   // plusieurs plaques découpées à part, posées bord à bord
     lightbox:{actif:false,feuille:'30x30',fl:300,fh:300,n:4,par:4,cadre:10,entre:1,marge:5,ecart:4,
-      montage:'cadres',crans:8,pas:10,jeu:0.1,haut:20,fond:false,tour:4,pied:15,egal:true,c1:1,c2:2,c3:3,c4:4,c5:5,c6:6,c7:7},   // couches superposées, plusieurs par feuille
+      montage:'cadres',crans:8,pas:10,jeu:0.1,haut:20,fond:false,tour:4,pied:15,pions:false,pionD:5,pionJeu:0.1,egal:true,c1:1,c2:2,c3:3,c4:4,c5:5,c6:6,c7:7},   // couches superposées, plusieurs par feuille
     images:[],   // « Tableaux » : images propres à une case, {n, cadrage, nom, l, h, c, ronds, plus, moins}
     ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,epouser:true,plus:[],moins:[],pleins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
@@ -7992,6 +7992,8 @@ const CHAMPS = {
   'lightbox.entre':['Cadres entre deux couches','',0,5,1,0,'Ils écartent les couches pour laisser passer la lumière. Plus il y en a, plus l’effet de profondeur est fort.'],
   'lightbox.crans':['Nombre de crans','',2,20,1,0,'Encoches de chaque peigne. Plus il y en a que de couches, plus tu as de places pour les décaler.'],
   'lightbox.pas':['Écart entre deux crans','mm',4,60,1,1,'Du milieu d’une encoche au milieu de la suivante.'],
+  'lightbox.pionD':['Diamètre des pions','mm',2,12,0.5,1,'Celui de tes tiges de bois rondes. Mesure-les : une tige de 5 mm fait souvent 4,9 ou 5,1.'],
+  'lightbox.pionJeu':['Jeu des pions','mm',-0.2,0.6,0.05,2,'Ajouté au trou. Plus grand : ça glisse mieux. Plus petit : ça serre. Découpe d’abord la pièce d’essai.'],
   'lightbox.tour':['Bord autour du dessin','mm',1,30,1,1,'Couches sur pied : bois gardé tout autour de la silhouette. Plus large : plus solide.'],
   'lightbox.pied':['Largeur du pied','mm',5,100,1,1,'Couches sur pied : largeur de la patte qui descend du dessin jusqu’à la barre du bas.'],
   'lightbox.jeu':['Jeu des encoches','mm',0,1,0.05,2,'Ajouté à l’épaisseur du bois. Plus grand : ça glisse mieux. Plus petit : ça serre. Découpe d’abord la pièce d’essai.'],
@@ -8015,7 +8017,7 @@ for(const i of BARRES_H)CHAMPS['barres.h'+i]=[`Barre horizontale ${i}`,'mm',0,30
 const CHOIX = {
   'motif.type':['Motif',[['lames','Lames et fentes'],['hexagones','Hexagones'],['vagues','Vagues (fentes ondulées)'],['image','Image importée']],'Le dessin répété sur le panneau.'],
   'image.cadrage':['Cadrage',[['contenir','Image entière'],['couvrir','Remplir le panneau'],['etirer','Étirer']],'Entière : tout le dessin est visible. Remplir : les bords qui dépassent sont coupés. Étirer : le dessin est déformé.'],
-  'lightbox.montage':['Montage',[['cadres','1. Fermée : cadres vissés'],['peignes','2. Ouverte : deux peignes'],['pince','3. Ouverte : peignes en bas et en haut'],['plateau','4. Ouverte : peignes sur un socle'],['socle','5. Ouverte : socle à fentes']],'Comment les couches tiennent ensemble. Dans les montages ouverts, chaque couche se déplace d’un cran à l’autre.'],
+  'lightbox.montage':['Montage',[['cadres','1. Fermée : cadres vissés ou à pions'],['peignes','2. Ouverte : deux peignes'],['pince','3. Ouverte : peignes en bas et en haut'],['plateau','4. Ouverte : peignes sur un socle'],['socle','5. Ouverte : socle à fentes']],'Comment les couches tiennent ensemble. Dans les montages ouverts, chaque couche se déplace d’un cran à l’autre.'],
   'lightbox.feuille':['Feuille à découper',[['30x30','30 x 30 cm'],['a4','A4 (21 x 29,7 cm)'],['a3','A3 (29,7 x 42 cm)'],['perso','Autre taille']],'La feuille que tu poses dans la machine. Les pièces y sont rangées toutes seules, au plus grand.'],
   'machine.origine':['Origine',[['coin','Coin avant gauche'],['centre','Centre']],'Le point où tu places la tête avant de lancer. Panneau d’une seule pièce : coin ou centre du panneau. Reprises : coin ou centre de la zone de la machine.'],
   'machine.mode':['Mode laser',[['M4','M4 (puissance adaptée)'],['M3','M3 (puissance constante)']],'M4 baisse la puissance dans les virages et évite de brûler les angles. Garde M4 sauf problème.'],
@@ -8030,6 +8032,7 @@ const CHOIX = {
 };
 /* chemin : [libellé, explication] */
 const COCHES = {
+  'lightbox.pions':['Assembler avec des pions','Des tiges de bois traversent toutes les couches à la place des vis. Un trou est décalé en haut à droite : une couche ne peut pas se monter à l’envers.'],
   'lightbox.fond':['Ajouter une plaque de fond','Une plaque pleine dans le dernier cran, pour coller un ruban de LED.'],
   'lightbox.egal':['Couches réparties régulièrement','Décoche pour choisir le cran de chaque couche. Ça change l’aperçu, pas la découpe.'],
   'lightbox.actif':['Monter en lightbox','Des couches posées l’une derrière l’autre, avec la lumière au fond.'],
@@ -8490,11 +8493,14 @@ function accorder(e){
 /* Projet d'une seule plaque. Numéros comme les cases : de gauche à droite, en partant du haut. */
 function plaqueDe(e,n){
   const q=e.plaques,propre=imageDe(e,n),P=propre||e.ponts;
-  return {...e,nom:`${e.nom} plaque ${n}`,plaque:n,plaques:{...q,actif:false},panneau:{...margesBoite(e),l:q.l,h:q.h},barres:{...e.barres,nv:0,nh:0},
+  return {...e,nom:`${e.nom} plaque ${n}`,plaque:n,plaques:{...q,actif:false},panneau:{...margesBoite(e),...pionsBoite(e),l:q.l,h:q.h},barres:{...e.barres,nv:0,nh:0},
     image:propre?{...e.image,nx:1,ny:1,ecart:0,...propre}:e.image,images:[],ponts:{...e.ponts,plus:P.plus,moins:P.moins,pleins:P.pleins}};
 }
+/* Pions : trous au diamètre de la tige, au milieu du bord des cadres */
+const aPions=e=>e.lightbox.actif&&e.lightbox.pions&&e.lightbox.montage==='cadres',pionsBoite=e=>aPions(e)?{trous:true,diametre:arrondir(e.lightbox.pionD+e.lightbox.pionJeu,2),retrait:arrondir(Math.max(e.lightbox.cadre/2,e.lightbox.pionD/2+2),2)}:{};
 /* Vis d'une plaque : aux coins, et tous les tant de mm s'il y a un tube derrière */
 function visPlaque(e,x){
+  if(e.plaque&&aPions(e)){const {l,h}=e.panneau;return [[x,x],[x,h-x],[l-x,x],[l-x-Math.max(8,2.5*e.lightbox.pionD),h-x]];}
   const {l,h}=e.panneau,pas=e.structure.actif&&e.structure.fixation==='tubes'?e.structure.espacement:1/0,suite=t=>{const n=Math.max(1,Math.ceil((t-2*x)/pas-1e-6));return Array.from({length:n+1},(_,i)=>x+(t-2*x)*i/n);};
   return [...suite(l).flatMap(a=>[[a,x],[a,h-x]]),...suite(h).slice(1,-1).flatMap(b=>[[x,b],[l-x,b]])];
 }
@@ -8547,6 +8553,7 @@ function assembler(e,face){
     if(!R.feuilles){R.feuilles=[];R.bloque=true;R.alertes.push({niveau:'rouge',texte:'Feuille impossible : trop de dessins pour cette taille, ou feuille plus grande que la machine.'});}
     else if(!R.feuilles.length){R.bloque=true;R.alertes.push({niveau:'rouge',texte:`Le montage (${fr(o.L)} mm de profondeur) est trop grand pour ces couches : mets moins de crans ou réduis leur écart.`});}
     else{m.duree=R.feuilles.flatMap(f=>f.passes).reduce((a,q)=>a+q.duree,0);if(!ouvre&&B.entre&&Math.min(p.mh,p.mb,p.mg,p.md)<B.cadre)R.alertes.push({niveau:'orange',texte:`Les cadres d’écartement (${fr(B.cadre)} mm) sont plus larges que les marges : ils peuvent se voir derrière le dessin.`});}
+    if(aPions(e)&&B.cadre<B.pionD+4)R.alertes.push({niveau:'orange',texte:`Cadres trop étroits pour des pions de ${fr(B.pionD)} mm : mets au moins ${fr(Math.ceil(B.pionD+4))} mm dans « Largeur des cadres » et dans les marges.`});
     if(ouvre){
       const Z=cransCouches(e),bloquer=t=>{R.bloque=true;R.alertes.push({niveau:'rouge',texte:t});};
       if(o.ep<1.5)bloquer('Matière trop fine pour un montage à peignes : prends au moins 1,5 mm, ou le montage « Fermée ».');
@@ -8634,12 +8641,21 @@ function cransCouches(e){
   if(b.egal)return Array.from({length:N},(_,i)=>N>1?Math.round(i*(o.n-1)/(N-1)):0);
   return [...COUCHES_7.slice(0,b.n).map(i=>Math.min(o.n,b['c'+i])-1),...(b.fond?[o.n-1]:[])];
 }
+/* Petite pièce avec 5 trous de pion de plus en plus larges */
+const JEUX_PIONS=[-0.1,0,0.1,0.2,0.3];
+function pieceEssaiPions(e){
+  const D=e.lightbox.pionD,k=e.decoupe.kerf/2,p=D+7,l=5*p+6,h=D+14,y=h/2+1,q=pieceDe(grande(booleen(CL.ClipType.ctDifference,[pave(0,0,l,h)],[versCl([[-1,-1],[6,-1],[-1,6]])])),k);
+  return feuilleEssai(e,l,h+4,[...JEUX_PIONS.map((j,i)=>({type:'percage',pts:cercle(6+p*i+p/2-3,y,(D+j)/2-k).map(z=>[z[0]+2,z[1]+2])})),{type:'contour',pts:q.coupe.map(z=>[z[0]+2,z[1]+2])}]);
+}
 /* Petite pièce avec 5 encoches de plus en plus larges */
 function pieceEssai(e){
   const ep=e.decoupe.epaisseur,k=e.decoupe.kerf/2,p=ep+9,l=5*p+6,c=booleen(CL.ClipType.ctDifference,[pave(0,0,l,24)],[...[0,1,2,3,4].map(i=>{const w=ep+i*0.1;return pave(6+p*i+(p-6-w)/2+0.5,12,w,14);}),versCl([[-1,-1],[7,-1],[-1,7]])]),q=pieceDe(grande(c),k);
-  const e2={...e,nom:e.nom+' piece essai',plaques:{...e.plaques,actif:false},lightbox:{...e.lightbox,actif:false},panneau:{...e.panneau,l:l+4,h:28},machine:{...e.machine,origine:'coin',bords:true}},pos=position(e2,0,0,0),bord=rectangle(l+4,28,0);
-  pos.elements=[{type:'contour',pts:q.coupe.map(z=>[z[0]+2,z[1]+2])}];pos.ordre=ordonner(pos.elements,pos.zero);
-  return {e:e2,l:l+4,r:{positions:[pos],reprises:false,double:false,face:'avant',lieu:'Coin avant gauche de la chute',contour:bord,contourCoupe:bord}};
+  return feuilleEssai(e,l,28,[{type:'contour',pts:q.coupe.map(z=>[z[0]+2,z[1]+2])}]);
+}
+function feuilleEssai(e,l,h,elements){
+  const e2={...e,nom:e.nom+' piece essai',plaques:{...e.plaques,actif:false},lightbox:{...e.lightbox,actif:false},panneau:{...e.panneau,l:l+4,h},machine:{...e.machine,origine:'coin',bords:true}},pos=position(e2,0,0,0),bord=rectangle(l+4,h,0);
+  pos.elements=elements;pos.ordre=ordonner(pos.elements,pos.zero);
+  return {e:e2,l:l+4,h,r:{positions:[pos],reprises:false,double:false,face:'avant',lieu:'Coin avant gauche de la chute',contour:bord,contourCoupe:bord}};
 }
 /* Meilleur rangement : celui qui donne les plus grands dessins. Renvoie null si rien ne va. */
 function rangerFeuille(e){
@@ -9624,13 +9640,15 @@ function construire(){
         el('div',{className:'boutons'},bouton('Découpe',()=>exporterFeuille(i,j,'coupe'),true),bouton('Contour à vide',()=>exporterFeuille(i,j,'vide'))));})));
   });
   let dernierMontage=etat.lightbox.montage;majs.push(()=>{const m=etat.lightbox.montage;if(m!==dernierMontage){dernierMontage=m;ecartVue=m==='cadres'?0:VUE_OUVERTE;if(enBoite())mode='lightbox';vue.libre=false;}});
+  const infoPions=note('');majs.push(()=>{const b=etat.lightbox,N=b.n+b.entre*(b.n-1),L=N*etat.decoupe.epaisseur;infoPions.textContent=`Il te faut 4 pions de ${fr(b.pionD)} mm, longs de ${fr(L)} mm : ${N} épaisseurs de ${fr(etat.decoupe.epaisseur)} mm. Une goutte de colle dans les cadres, puis enfile tout.`;});
   const peigne=()=>etat.lightbox.montage!=='cadres',M=(...l)=>()=>l.includes(etat.lightbox.montage),aideMontage=(t,...l)=>siVisible(aide(t),M(...l));
   const boite=Object.assign(section('Lightbox',false,aide('Un tableau lumineux : plusieurs couches de bois ou de papier, l’une derrière l’autre, et une lumière au fond.'),
     tableau(ligneCoche('lightbox.actif',()=>{const b=enBoite();etat.lightbox.actif=false;if(b)activerLightbox(Math.max(0,...etat.images.map(x=>x.n)));else quitterLightbox();})),
     siVisible(outil('Remettre les traits d’origine',()=>{etat.image.epaissir=0;valider();},'« Épaissir les traits » est en marche : il gonfle le dessin et bouche les détails. Ce bouton le remet à 0.'),()=>etat.image.epaissir>0),
     outil('Table de travail',()=>ouvrirTable(),'Toutes les couches ensemble, à la même échelle : place, agrandis et retouche chaque image en voyant les autres.',true),
     siVisible(el('div',{},tableau(ligneChoix('lightbox.montage'),ligneChoix('lightbox.feuille')),siVisible(tableau(...N('lightbox.fl','lightbox.fh')),()=>etat.lightbox.feuille==='perso'),
-      tableau(...N('lightbox.par','lightbox.n')),siVisible(tableau(...N('lightbox.entre','lightbox.cadre')),()=>!peigne()),
+      tableau(...N('lightbox.par','lightbox.n')),siVisible(el('div',{},tableau(...N('lightbox.entre','lightbox.cadre'),ligneCoche('lightbox.pions')),
+        siVisible(el('div',{},tableau(...N('lightbox.pionD','lightbox.pionJeu')),infoPions,outil('Pièce d’essai des pions',()=>exporterEssaiPions(),'Cinq trous de plus en plus larges, à découper dans une chute, pour trouver le bon jeu.')),()=>etat.lightbox.pions)),()=>!peigne()),
       siVisible(el('div',{},tableau(...N('lightbox.crans','lightbox.pas','lightbox.jeu')),siVisible(tableau(...N('lightbox.haut')),M('peignes','pince','plateau')),
         siVisible(tableau(...N('lightbox.tour','lightbox.pied')),()=>etat.images.some(q=>q.forme)),
         tableau(ligneCoche('lightbox.fond'),ligneCoche('lightbox.egal',()=>{if(!etat.lightbox.egal){etat.lightbox.egal=true;const Z=cransCouches(etat);etat.lightbox.egal=false;COUCHES_7.slice(0,etat.lightbox.n).forEach((c,i)=>{etat.lightbox['c'+c]=Z[i]+1;});}})),
@@ -9930,6 +9948,12 @@ function exporterEssai(){
   fenetre('Pièce d’essai',[recap([['Fichier',x.nom],['Chute nécessaire',`${fr(Math.ceil(t.l))} x 28 mm`],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],['Matière',texteMatiere()]]),
     el('p',{},'Pose la pièce avec le coin coupé en bas à gauche. De gauche à droite, le jeu est de :'),recap([0,1,2,3,4].map(i=>[`Encoche ${i+1}`,`${fr(i*0.1)} mm (largeur ${fr(ep+i*0.1,2)} mm)`])),
     el('p',{},'Garde l’encoche où ton bois entre à la main et tient sans tomber, puis mets son jeu dans « Jeu des encoches ».')],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
+}
+function exporterEssaiPions(){
+  const t=pieceEssaiPions(etat),x=fichierPosition(t.e,t.r,0,'coupe'),D=etat.lightbox.pionD;if(x.defauts.length)return refusRelecture(x.nom,x.defauts);
+  fenetre('Pièce d’essai des pions',[recap([['Fichier',x.nom],['Chute nécessaire',`${fr(Math.ceil(t.l))} x ${fr(Math.ceil(t.h))} mm`],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],['Matière',texteMatiere()]]),
+    el('p',{},'Pose la pièce avec le coin coupé en bas à gauche. De gauche à droite, le jeu est de :'),recap(JEUX_PIONS.map((j,i)=>[`Trou ${i+1}`,`${fr(j,2)} mm (diamètre ${fr(D+j,2)} mm)`])),
+    el('p',{},'Garde le trou où ta tige entre à la main sans flotter, puis mets son jeu dans « Jeu des pions ».')],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
 }
 /* Fichiers de la lightbox : une feuille entière à la fois */
 function exporterFeuille(i,j,genre){

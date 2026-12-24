@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -750,6 +750,25 @@ if(!PARTIE){
     await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
     const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
     await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
+  }
+  // Pions : mêmes trous dans toutes les couches et les cadres, un trou décalé, pièce d'essai
+  if(PARTIE==='pions'){
+    await p.evaluate(()=>{etat.motif.type='image';for(let i=0;i<3;i++)poserCase(i+1,{cadrage:'contenir',nom:'c'+i,l:100,h:100,c:[[10+i*5,10,90,10,90,90,10+i*5,90]]});activerLightbox(3);valider(true);calculMaintenant();});
+    const vis0=await p.evaluate(()=>res.plaques[0].r.trous.filter(t=>t.type==='percage').map(t=>[t.cx,t.cy,t.r]));test('pions : vis au départ',vis0.length===4&&vis0.every(t=>t[2]===1.5));
+    for(const [D,jeu,cadre,ep] of [[5,0.1,10,3],[6,0,12,3],[4,-0.1,9,5],[8,0.3,14,3]]){
+      const q=await p.evaluate(([D,jeu,cadre,ep])=>{Object.assign(etat.lightbox,{pions:true,pionD:D,pionJeu:jeu,cadre});Object.assign(etat.panneau,{mh:cadre+2,mb:cadre+2,mg:cadre+2,md:cadre+2});etat.decoupe.epaisseur=ep;valider(true);calculMaintenant();
+        const P=res.feuilles.flatMap(f=>f.pieces),T=P.map(x=>x.trous.filter(t=>t.type==='percage').map(t=>[t.cx,t.cy,t.r].map(v=>+v.toFixed(3))).sort((a,b)=>a[0]-b[0]||a[1]-b[1]));let mini=1/0;
+        for(const x of P)for(const t of x.trous.filter(t=>t.type==='percage'))for(const o of x.trous)if(o.type==='motif')for(const c of [o.nominal])mini=Math.min(mini,distancePoint([t.cx,t.cy],c)-t.r);
+        const l=etat.plaques.l,h=etat.plaques.h,G=T[0],meme=f=>G.every(t=>G.some(o=>Math.hypot(f(t)[0]-o[0],f(t)[1]-o[1])<1));
+        return {n:P.length,T,mini,bord:Math.min(...G.flatMap(t=>[t[0],t[1],l-t[0],h-t[1]].map(v=>v-t[2]))),retourne:meme(t=>[l-t[0],t[1]])||meme(t=>[t[0],h-t[1]])||meme(t=>[l-t[0],h-t[1]]),coupe:Math.max(...P[0].trous.filter(t=>t.type==='percage').map(t=>etendue(t.coupe).x1-etendue(t.coupe).x0)),k:etat.decoupe.kerf,bloque:res.bloque,def:res.feuilles.flatMap(f=>f.passes.flatMap(t=>fichierPosition(t.e,t.r,0,'coupe').defauts)),note:[...document.querySelectorAll('#sectionLightbox p')].map(x=>x.textContent).find(t=>/Il te faut/.test(t))};},[D,jeu,cadre,ep]);
+      const nom=`pions ${D} mm`;test(nom+' : mêmes trous partout',!q.bloque&&!q.def.length&&q.n===5&&q.T.every(t=>JSON.stringify(t)===JSON.stringify(q.T[0]))&&q.T[0].length===4,JSON.stringify(q));test(nom+' : diamètre',Math.abs(q.T[0][0][2]*2-D-jeu)<0.002&&Math.abs(q.coupe-(D+jeu-q.k))<0.05,q.coupe);
+      test(nom+' : bois autour',q.bord>=1.9&&q.mini>=1.8,[q.bord,q.mini]);test(nom+' : impossible à l’envers',!q.retourne);test(nom+' : longueur',q.note.includes(`longs de ${5*ep} mm`),q.note);
+    }
+    const E=await p.evaluate(()=>{etat.lightbox.pionD=5;valider();const t=pieceEssaiPions(etat),x=fichierPosition(t.e,t.r,0,'coupe'),z=t.r.positions[0].elements.filter(q=>q.type==='percage').map(q=>etendue([q.pts]));return {d:x.defauts,D:z.map(b=>+(b.x1-b.x0+etat.decoupe.kerf).toFixed(2)),e:z.slice(1).map((b,i)=>b.x0-z[i].x1),h:t.h,l:t.l,b:[z[0].x0,t.l-z[4].x1]};});test('pions : pièce d’essai',!E.d.length&&E.D.every((d,i)=>Math.abs(d-4.9-i*0.1)<0.03)&&E.e.every(v=>v>4)&&E.b.every(v=>v>4),JSON.stringify(E));
+    test('pions : cadres trop étroits signalés',await p.evaluate(()=>{etat.lightbox.cadre=6;valider();calculMaintenant();return res.alertes.some(a=>/trop étroits pour des pions/.test(a.texte));}));
+    test('pions : décoché, les vis reviennent',await p.evaluate(()=>{etat.lightbox.pions=false;etat.lightbox.cadre=10;etat.decoupe.epaisseur=3;Object.assign(etat.panneau,{mh:12,mb:12,mg:12,md:12});valider();calculMaintenant();return JSON.stringify(res.plaques[0].r.trous.filter(t=>t.type==='percage').map(t=>[t.cx,t.cy,t.r]));})===JSON.stringify(vis0));
+    test('pions : sans effet sur les peignes',await p.evaluate(()=>{etat.lightbox.pions=true;etat.lightbox.montage='peignes';valider();calculMaintenant();return res.trous.every(t=>t.type!=='percage');}));
+    if(CAP){await p.evaluate(()=>{etat.lightbox.montage='cadres';valider(true);calculMaintenant();mode='feuilles';vue.libre=false;majVue();recentrer();});await p.waitForTimeout(400);await p.screenshot({path:CAP+'/pions.png'});}
   }
   // Lot : plusieurs projets sur les mêmes feuilles
   if(PARTIE==='lot'){
