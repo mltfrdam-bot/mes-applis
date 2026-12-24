@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -750,6 +750,51 @@ if(!PARTIE){
     await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
     const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
     await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
+  }
+  // Lot : plusieurs projets sur les mêmes feuilles
+  if(PARTIE==='lot'){
+    const c=await nav.newContext({viewport:{width:820,height:1180},acceptDownloads:true}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);const bt=n=>p.getByRole('button',{name:n}).last(),att=t=>p.waitForTimeout(t||300);
+    // Rangement de rectangles au hasard : jamais de chevauchement, espace et bord tenus, tout tient dans la zone de la machine
+    const h=await p.evaluate(()=>{let g=7;const al=()=>(g=(g*16807)%2147483647)/2147483647,D=[];let essais=0,nuls=0,feuilles=0,tours=0;
+      for(let n=0;n<60;n++){
+        const L=200+Math.round(al()*190),H=n%3?200+Math.round(al()*190):500+Math.round(al()*280),bord=2+Math.round(al()*8),e=1+Math.round(al()*8),tourner=n%2===0,mc={zx:390,zy:390},k=0.1,P=Array.from({length:3+Math.round(al()*30)},()=>({l:15+al()*120,h:15+al()*150})),F=rangerLot(P,L,H,bord,e,k,mc,tourner);
+        essais++;if(!F){nuls++;continue;}feuilles+=F.length;const vus=[];
+        for(const Q of F)Q.forEach((q,i)=>{vus.push(q.i);tours+=q.tour;const z=P[q.i];if(Math.abs((q.t?z.h:z.l)-q.l)>1e-9||q.t&&!tourner)D.push('taille');
+          if(q.X<bord-1e-6||q.Y<bord-1e-6||q.X+q.l>L-bord+1e-6||q.Y+q.h>H-bord+1e-6)D.push('bord '+n);if(q.tour?H-q.Y+k>390+1e-6:q.Y+q.h+k>390+1e-6)D.push('zone '+n);
+          for(const o of Q.slice(i+1))if(q.X<o.X+o.l+e-1e-6&&o.X<q.X+q.l+e-1e-6&&q.Y<o.Y+o.h+e-1e-6&&o.Y<q.Y+q.h+e-1e-6)D.push('touche '+n);});
+        if(vus.sort((a,b)=>a-b).join()!==P.map((_,i)=>i).join())D.push('compte '+n);
+      }return {D:D.slice(0,5),essais,nuls,feuilles,tours};});
+    test('lot : 60 rangements au hasard',!h.D.length&&h.nuls===0&&h.tours>0,JSON.stringify(h));
+    test('lot : rangement serré',await p.evaluate(()=>rangerLot(Array.from({length:4},()=>({l:143,h:143})),300,300,5,4,0.1,{zx:390,zy:390},true).length===1&&rangerLot(Array.from({length:6},()=>({l:90,h:137})),290,290,5,5,0.1,{zx:390,zy:390},true).length===1));
+    // Quart de tour : même forme, jamais en miroir
+    test('lot : quart de tour sans miroir',await p.evaluate(()=>{const f=[[0,0],[40,0],[40,10],[10,10],[10,30],[0,30]],q={contour:f,coupe:f,gravures:[],trous:[{type:'percage',cx:5,cy:25,r:1,nominal:[[4,24],[6,24],[5,26]],iles:[],coupe:[Object.assign([[4,24],[6,24],[5,26]],{ile:true})]}]},a=pieceLot(q),b=pieceLot(q,true),s=c=>Math.sign(aireCl(versCl(c)));
+      return a.l===40&&b.l===30&&b.h===40&&s(a.contour)===s(b.contour)&&b.trous[0].cx===5&&b.trous[0].cy===5&&b.trous[0].coupe[0].ile===true&&Math.abs(aireCl(versCl(b.contour)))===Math.abs(aireCl(versCl(f)));}));
+    // Trois projets : panneau percé, plaques avec face gravée, lightbox à peignes
+    await p.evaluate(async()=>{
+      etat.nom='Dessous';Object.assign(etat.panneau,{l:100,h:100,mh:10,mb:10,mg:10,md:10,retrait:6});etat.motif.echelle=40;valider(true);calculMaintenant();await garderProjet();
+      await changerProjet(()=>etatDepart(),-1);etat.nom='Long';Object.assign(etat.panneau,{l:60,h:140,mh:12,mb:12,mg:12,md:12,retrait:6});etat.motif.echelle=30;valider(true);calculMaintenant();await garderProjet();
+      await changerProjet(()=>etatDepart(),-1);etat.nom='Lampe';const im=l=>({cadrage:'contenir',nom:'i'+l,l:100,h:100,c:[[20,20,80,20,80,80,20,80]]});etat.motif.type='image';poserCase(1,im(1));poserCase(2,im(2));etat.lightbox.montage='peignes';activerLightbox(2);valider(true);calculMaintenant();await garderProjet();
+      await changerProjet(()=>etatDepart(),-1);etat.nom='Grand';valider(true);calculMaintenant();await garderProjet();});
+    const lot=(T,noms,plus)=>p.evaluate(async([T,noms,plus])=>{const L=await fichesProjets(),O=[];for(const [nom,n] of noms){const f=L.find(x=>x.nom===nom);O.push({nom,n,e:normaliser(JSON.parse(await enProjets('readonly',(_,b)=>b.get(f.id))))});}
+      const base=JSON.parse(JSON.stringify(etat));if(plus&&plus.ep)base.decoupe.epaisseur=plus.ep;const R=calculerLot({l:300,h:300,bord:5,ecart:4,tourner:true,...T},O,base);if(R.refus)return {refus:R.refus};
+      const F=R.feuilles,trait=base.decoupe.kerf/2;let chev=0,defauts=[],coupes=0;
+      for(const f of F){const C=f.r.contours.map(c=>decaler([versCl(c)],1.9));C.forEach((a,i)=>C.slice(i+1).forEach(b=>{chev+=booleen(CL.ClipType.ctIntersection,a,b).reduce((s,x)=>s+Math.abs(aireCl(x)),0);}));for(const t of f.passes){for(const g of ['coupe','vide']){const x=fichierPosition(t.e,t.r,0,g);defauts.push(...x.defauts);if(g==='coupe')coupes+=t.r.positions[0].elements.filter(z=>z.type==='contour').length;}}}
+      const enc=F.flatMap(f=>f.pieces).filter(q=>/^Couche/.test(q.nom)&&q.l>q.h-1).slice(0,1).map(q=>{const X=[],P=q.contour,y=2;P.forEach((a,i)=>{const b=P[(i+1)%P.length];if((a[1]>y)!==(b[1]>y))X.push(a[0]);});X.sort((a,b)=>a-b);return X.length===6?X[2]-X[1]:null;});
+      return {n:F.length,chev,defauts,coupes,pieces:F.map(f=>f.pieces.map(q=>q.objet+' '+q.nom)).flat().sort(),notes:R.notes,passes:F.map(f=>f.passes.length),noms:F.flatMap(f=>f.passes.map(t=>nomFichier(t.e,t.r))),trous:F.map(f=>f.r.trous.length).reduce((a,b)=>a+b,0),enc,dxf:dxf(F[0].e,F[0].r).length};},[T,noms,plus]);
+    let q=await lot({},[['Dessous',6],['Long',4],['Lampe',1]]);test('lot : trois projets',q.n===2&&q.pieces.length===14&&q.coupes===14&&q.pieces.filter(x=>x==='Lampe Peigne').length===2&&q.pieces.filter(x=>/^Lampe Couche/.test(x)).length===2,JSON.stringify(q));
+    test('lot : pièces séparées',q.chev<1e-3,q.chev);test('lot : fichiers relus sans défaut',!q.defauts.length,q.defauts);test('lot : DXF rempli',q.dxf>5000);const un=(await lot({},[['Dessous',1]])).trous;test('lot : aucun trou perdu',(await lot({},[['Dessous',5]])).trous===5*un&&un>10,un);
+    q=await lot({h:600},[['Dessous',12],['Long',6]]);test('lot : feuille longue, deux côtés',!q.defauts.length&&q.passes[0]===2&&/cote_A/.test(q.noms[0])&&/cote_B/.test(q.noms[1])&&q.coupes===18&&q.chev<1e-3,JSON.stringify(q.noms));
+    const e3=await lot({},[['Lampe',1]]),e5=await lot({},[['Lampe',1]],{ep:5});test('lot : encoches à l’épaisseur du lot',Math.abs(e5.enc[0]-e3.enc[0]-2)<0.02&&/prévu en 3 mm/.test(e5.notes.join()),JSON.stringify([e3.enc,e5.enc,e5.notes]));
+    q=await lot({},[['Dessous',1],['Grand',1]]);test('lot : trop grand refusé',/Grand.*ne tient pas/.test(q.refus),q.refus);q=await lot({},[['Dessous',99],['Long',99],['Dessous',99]]);test('lot : trop de pièces refusé',/Trop de pièces/.test(q.refus));q=await lot({l:500,h:500},[['Dessous',1]]);test('lot : feuille trop large refusée',/trop large/.test(q.refus));q=await lot({h:1000},[['Dessous',1]]);test('lot : feuille trop longue refusée',/trop longue/.test(q.refus));
+    // Fenêtre : ajouter, compter, exporter, retrouver le lot
+    const etat0=await p.evaluate(()=>JSON.stringify(etat));const ouvrir=async()=>{await p.locator('#debut').getByRole('button',{name:'Mes projets'}).click();await att();await bt('Lot : plusieurs projets sur une feuille').click();await att(500);};
+    await ouvrir();await bt('Mettre dans le lot Dessous').click();await bt('Mettre dans le lot Lampe').click();await bt('Un de plus : Dessous').click();await att(1500);test('lot : fenêtre',/1 feuille\(s\), 6 pièces/.test(await p.locator('dialog').textContent())&&await p.locator('dialog canvas.feuille').count()===1,await p.locator('dialog').textContent());
+    await bt('Découper').click();await att();const [d]=await Promise.all([p.waitForEvent('download'),bt('✓ Valider').click()]);test('lot : fichier',d.suggestedFilename()==='Lot_feuille_1.nc',d.suggestedFilename());await att();
+    await p.locator('dialog').getByLabel('Largeur de la feuille').fill('80');await p.locator('dialog').getByLabel('Largeur de la feuille').press('Enter');await att(700);test('lot : refus affiché, plus d’export',/ne tient pas/.test(await p.locator('dialog .alerte.rouge').textContent())&&!await bt('Tous les fichiers de découpe').isVisible().catch(()=>false));await p.locator('dialog').getByLabel('Largeur de la feuille').fill('300');await p.locator('dialog').getByLabel('Largeur de la feuille').press('Enter');await att(700);
+    if(CAP)await p.screenshot({path:CAP+'/lot1.png'});await bt('✓ Valider').click();await att();test('lot : ne change pas le projet affiché',await p.evaluate(()=>JSON.stringify(etat))===etat0);
+    await p.setViewportSize({width:360,height:740});await ouvrir();await att(1200);test('lot : retrouvé',await p.locator('dialog output').allTextContents().then(l=>l.join())==='2,1');const z=await p.evaluate(()=>{const d=document.querySelector('dialog');return [d.scrollWidth<=d.clientWidth+1,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('lot : téléphone',z.every(Boolean),z);if(CAP)await p.screenshot({path:CAP+'/lot_360.png'});
+    await bt('Un de moins : Lampe').click();await att(900);test('lot : enlevé, revient au choix',await bt('Mettre dans le lot Lampe').isVisible()&&/2 pièces/.test(await p.locator('dialog').textContent()));await bt('Annuler et fermer').click();await ouvrir();test('lot : ✕ ne garde rien',(await p.locator('dialog output').allTextContents()).join()==='2,1');await bt('Annuler et fermer').click();
+    await p.evaluate(()=>{localStorage.setItem(CLE_LOT,'{"l":"x","objets":[{"id":999,"n":2},null,{"id":1.5}]}');});await ouvrir();test('lot : mémoire abîmée',/Touche un projet/.test(await p.locator('dialog').textContent()));await c.close();
   }
   // Mes projets : rangement, ouverture, suivi des changements, copie, suppression, sauvegarde de tous
   if(PARTIE==='projets'){
