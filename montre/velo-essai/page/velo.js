@@ -34,21 +34,31 @@ import * as FM from '../utils/fantome'
 import * as SO from '../utils/sortie'
 import * as affichage from '@zos/display'
 import * as CO from '../utils/coups'
+import * as MU from '../utils/muscu'
 
+// 🏋️ 2.3.0 (24/12/2026) : POMPES / MUSCU. Quand le Journal compte des repetitions (r.reps dans /etat), la page compte aussi, au poignet :
+//   gros chiffre = montre, dessous ceinture et appuis ; GO / FIN lancent et finissent la serie sur le telephone ; - / OK / + valident.
+//   Home-trainer : si le telephone ne repond plus, l'ecran velo RESTE (avant : le fantome prenait sa place) et le dit ; le releve note les coupures.
+let rep = null, repR = null, repHor = null, repEnCours = false, repOrdre = 0, repVal = null, repEnvoye = '', repEnvoiMs = 0, repMsg = '', repReste = [], repVide = false
+let htVuMs = 0, htGardeMs = 0, coupeMs = 0, quitteMs = 0, jal = []
+function jaloner(t) { const d = new Date(); jal.push(t2(d.getHours()) + ':' + t2(d.getMinutes()) + ' ' + t); if (jal.length > 12) jal.shift() }
 // 🎾 2.2.0 (22/12/2026) : TENNIS. Quand le Journal est en seance Tennis, la page compte coup droit / revers / service en direct.
 //   Les capteurs ne sont PAS arretes quand on change de page ou que l'ecran s'eteint : on mesure si la montre les laisse tourner.
 //   Corrige aussi la sortie en retard : l'ancienne part des que la montre donne son temps (meme sans distance), et toutes les 5 min.
-let ten = null, tenAcc = null, tenGyro = null, tenCap = '--', tenModele = null, tenVeille = false, tenDernier = 0
+let ten = null, tenAcc = null, tenGyro = null, tenCap = '--', tenModele = null, tenVeilleChoix = false, tenDernier = 0
 function lireJson(k) { try { const m = memo(); const t = m && m.getItem(k, ''); return t ? JSON.parse(t) : null } catch (e) { return null } }
 function garderJson(k, v) { try { const m = memo(); if (m) m.setItem(k, v ? JSON.stringify(v) : '') } catch (e) {} }
 function batterie() { try { const v = new capteurs.Battery().getCurrent(); return v >= 0 && v <= 100 ? v : null } catch (e) { return null } }
-function tenEcran() {
+function ecranNormal() { try { if (affichage.resetDropWristScreenOff) affichage.resetDropWristScreenOff(); if (affichage.resetPalmScreenOff) affichage.resetPalmScreenOff(); if (affichage.setPageBrightTime) affichage.setPageBrightTime({ brightTime: 15000 }) } catch (e) {} }
+function tenEcran(allume) {
+  const tenVeille = allume ? false : tenVeilleChoix
   try { if (affichage.setPageBrightTime) affichage.setPageBrightTime({ brightTime: tenVeille ? 10000 : 600000 }) } catch (e) {}
   try { if (tenVeille) { if (affichage.resetDropWristScreenOff) affichage.resetDropWristScreenOff() } else if (affichage.pauseDropWristScreenOff) affichage.pauseDropWristScreenOff({ duration: 0 }) } catch (e) {}
   try { if (tenVeille) { if (affichage.resetPalmScreenOff) affichage.resetPalmScreenOff() } else if (affichage.pausePalmScreenOff) affichage.pausePalmScreenOff({ duration: 0 }) } catch (e) {}
 }
-function tenMesure() { if (!ten) return; let a = null, g = null; try { a = tenAcc ? tenAcc.getCurrent() : null; g = tenGyro ? tenGyro.getCurrent() : null } catch (e) {} CO.mesure(ten, Date.now(), a, g) }
+function tenMesure() { if (!ten && !rep) return; let a = null, g = null; try { a = tenAcc ? tenAcc.getCurrent() : null; g = tenGyro ? tenGyro.getCurrent() : null } catch (e) {} if (ten) CO.mesure(ten, Date.now(), a, g); else MU.mesure(rep, Date.now(), a, g) }
 function tenDemarrer() {
+  if (tenAcc || tenGyro) tenArreter()
   const haut = capteurs.FREQ_MODE_HIGH
   try { tenAcc = new capteurs.Accelerometer(); tenAcc.onChange(() => { if (!tenGyro) tenMesure() }); if (haut !== undefined) tenAcc.setFreqMode(haut); tenAcc.start() } catch (e) { tenAcc = null }
   try { tenGyro = new capteurs.Gyroscope(); tenGyro.onChange(tenMesure); if (haut !== undefined) tenGyro.setFreqMode(haut); tenGyro.start() } catch (e) { tenGyro = null }
@@ -137,7 +147,8 @@ function T(x, y, wd, h, taille, c, texte, wrap) {
 DataWidget(
   BasePage({
     build() {
-      chargerMemo(); tenModele = lireJson('coupsModele'); tenVeille = !!lireJson('coupsVeille'); tenDernier = lireJson('coupsFin') || 0; test = lireTest(); sessTest = enTest()
+      chargerMemo(); tenModele = lireJson('coupsModele'); tenVeilleChoix = !!lireJson('coupsVeille'); tenDernier = lireJson('coupsFin') || 0; test = lireTest(); sessTest = enTest()
+      htVuMs = lireJson('htVuMs') || 0; if (quitteMs) { jaloner('page rouverte apres ' + Math.round((Date.now() - quitteMs) / 1000) + ' s'); quitteMs = 0 }
       enr = lireEnr()                                                     // sortie en cours (page refermee puis rouverte)
       enAttente().forEach((n) => { if (!file.some((x) => x.id === n.id)) file.push(n) })   // sorties pas encore recues par le Journal
       this.dessiner('attente')
@@ -146,11 +157,12 @@ DataWidget(
       this.demander()
       this.lancer()
     },
-    onResume() { if (ten && ten.enPause) CO.pause(ten, Date.now(), 0); this.lancer(); this.demander() },
-    onPause() { if (ten) { CO.pause(ten, Date.now(), 1); garderJson('coupsT', CO.aGarder(ten)); return } this.arreter() },   // 🎾 au tennis on laisse tourner, pour voir
+    onResume() { if (quitteMs) { const s = Math.round((Date.now() - quitteMs) / 1000); if (s > 2) jaloner('ecran eteint ou autre page ' + s + ' s'); quitteMs = 0 }
+      if (rep) tenEcran(true); if (ten && ten.enPause) CO.pause(ten, Date.now(), 0); this.lancer(); this.demander() },
+    onPause() { quitteMs = Date.now(); if (rep) return; if (ten) { CO.pause(ten, Date.now(), 1); garderJson('coupsT', CO.aGarder(ten)); return } this.arreter() },   // 🎾 au tennis on laisse tourner, pour voir
     // 1.4.1 : la page est detruite aussi quand on change de page sur la montre : on garde la sortie EN COURS (meme debut),
     // on envoie juste ce qu'on a ; elle continue a la reouverture (avant : nouvelle sortie a chaque fois = doublons)
-    onDestroy() { this.arreter(); if (ten) { this.tenPaquet(false); garderJson('coupsT', CO.aGarder(ten)); this.envoyer(); tenArreter(); ten = null } if (enr) { garderEnr(); this.envoyerSortie() } },
+    onDestroy() { quitteMs = Date.now(); this.arreter(); this.repArreter(); if (ten) { this.tenPaquet(false); garderJson('coupsT', CO.aGarder(ten)); this.envoyer(); tenArreter(); ten = null } if (enr) { garderEnr(); this.envoyerSortie() } },
     // fin de la seance de la montre : la sortie part au Journal (et reste gardee jusqu'a ce qu'il confirme)
     finirSortie() {
       if (!enr) return
@@ -173,6 +185,7 @@ DataWidget(
         this.tenTic()
         if (nTour % 100 === 0 && enr && enr.d.length > envoyePause) { envoyePause = enr.d.length; this.envoyerSortie() }   // 2.2.0 : toutes les 5 min
         if (file.length) this.envoyer()
+        this.repVider()
         if (nTour % 4 === 0) sonder()                // toutes les 12 s
         this.lireMontre()                            // 👻 distance et temps de la montre (fantôme montre)
         if (cote !== 'c' && cote !== 'b' && cote !== 'g' && Date.now() - ecranMs > 15000) { cote = 'c'; this.dessiner(mode) }   // retour seul au centre (pas depuis Musique ni Sensation)
@@ -192,7 +205,7 @@ DataWidget(
       const cle = m + ':' + cote
       if (cle === cleVue) return
       this.vider(); mode = m; cleVue = cle
-      if (cote === 'c') { if (m === 'velo') this.ecranVelo(); else if (m === 'tennis') this.ecranTennis(); else if (m === 'fantome') this.ecranFantome(); else this.ecranAttente() }
+      if (cote === 'c') { if (m === 'velo') this.ecranVelo(); else if (m === 'reps') this.ecranReps(); else if (m === 'tennis') this.ecranTennis(); else if (m === 'fantome') this.ecranFantome(); else this.ecranAttente() }
       else if (cote === 'h') { if (m === 'velo') this.ecranJournal(); else this.ecranHaut() }
       else if (cote === 'g') this.ecranSensation()
       else if (cote === 'd') this.ecranManger()
@@ -207,6 +220,7 @@ DataWidget(
       const Z = { h: [90, 2, 300, 66], b: [90, 414, 300, 64], g: [0, 90, 64, 300], d: [416, 90, 64, 300] }
       const fl = { h: '^', b: 'v', g: '<', d: '>' }
       Object.keys(Z).forEach((k) => {
+        if (mode === 'reps' && cote === 'c' && (k === 'h' || k === 'b' || k === 'g')) return   // 🏋️ GO / FIN prend la place du bas ; reste : boire a droite
         let vers = null, txt = ''
         if (cote === 'c') { vers = k; txt = k === 'h' || k === 'b' ? fl[k] + ' ' + (mode === 'velo' && k === 'h' ? 'Journal' : NOMS_COTE[k]) : fl[k] }
         else if (OPPOSE[cote] === k) { vers = 'c'; txt = k === 'h' || k === 'b' ? fl[k] + ' Retour' : fl[k] }
@@ -221,6 +235,7 @@ DataWidget(
       if (mode === 'fantome') this.afficherFantome(telF)
       else if (mode === 'velo' && dernierHt) this.afficherVelo(dernierHt)
       else if (mode === 'tennis') this.majTennis()
+      else if (mode === 'reps') this.majReps()
       else if (mode === 'attente') { ecrire(w.titre, attTitre || 'Journal'); ecrire(w.sous, attSous || 'Connexion au telephone...') }
       ecrire(w.bu, 'Bu ' + bu / 10 + ' cl' + (raisins ? ' . ' + raisins + ' raisin' + (raisins > 1 ? 's' : '') : ''))
       this.afficherMusique(); this.majEncourage()
@@ -290,12 +305,85 @@ DataWidget(
       w.aide = T(90, 350, 300, 30, 20, 0x616161, 'Touche = annonce')
       ;[w.ecart, w.sous, w.prev, w.limite, w.tel, w.aide].forEach((x) => { try { x.addEventListener(event.CLICK_DOWN, ann) } catch (e) {} })
     },
+    // ---------- 🏋️ 2.3.0 : pompes, muscu ----------
+    ecranReps() {
+      w.rT = T(90, 14, 300, 40, 26, 0xffd54f, ''); w.rS = T(70, 52, 340, 34, 24, 0x9e9e9e, '')
+      w.rN = T(110, 86, 260, 130, 118, 0xffffff, '0'); w.rA = T(60, 218, 360, 36, 28, 0x80deea, '')
+      const B = (x, wd, t, col, f) => { const b = createWidget(widget.BUTTON, { x: px(x), y: px(262), w: px(wd), h: px(110), radius: px(30), normal_color: col, press_color: 0x212121, text: t, text_size: px(44), click_func: f }); vue.push(b); return b }
+      const ph = repR ? repR.ph : ''
+      if (ph === 'valide') { B(58, 104, '-1', 0x455a64, () => this.repPm(-1)); B(172, 136, 'OK', 0x2e7d32, () => this.repDire('val', this.repValeur())); B(318, 104, '+1', 0x455a64, () => this.repPm(1)) }
+      else if (ph === 'serie') B(90, 300, 'FIN', 0xc62828, () => this.repDire('fin'))
+      else if (ph === 'duree') T(60, 290, 360, 40, 26, 0x9e9e9e, 'Chrono sur le telephone')
+      else B(90, 300, 'GO', 0x2e7d32, () => this.repDire('go'))
+      w.rI = T(80, 380, 320, 32, 22, 0x9e9e9e, '')
+    },
+    repValeur() { return repVal !== null ? repVal : repR ? repR.v || 0 : 0 },
+    repPm(d) { vibrer(40); repVal = Math.max(1, this.repValeur() + d); this.majReps() },
+    repDire(o, v) {
+      if (repOrdre && Date.now() - repOrdre < 2500) return
+      const t0 = repOrdre = Date.now(); vibrer(80); repMsg = '...'; this.majReps()
+      this.action('reps', JSON.stringify({ o, v: v === undefined ? null : v, ser: repR ? repR.ser : 0, id: 'r' + t0 }), (r) => {
+        const ok = !!(r && r.ok); repOrdre = 0; repMsg = ok ? '' : 'Rate : refais'; if (!ok) vibrer(600)
+        if (ok && o === 'val') repVal = null
+        this.majReps(); this.repTic()
+      })
+    },
+    majReps() {
+      if (!w.rN || !rep || !repR) return
+      const R = repR, nb = (v) => v === null || v === undefined || v < 0 ? '--' : String(v)
+      ecrire(w.rT, String(R.exo || 'Muscu').slice(0, 20)); ecrire(w.rS, 'Serie ' + (R.no || 1) + (R.sp ? '/' + R.sp : '') + (R.tot ? ' . total ' + R.tot : ''))
+      if (R.ph === 'valide') { ecrire(w.rN, String(this.repValeur())); couleur(w.rN, 0xffd54f); ecrire(w.rA, 'Montre ' + nb(R.m) + ' . Ceint. ' + nb(R.c) + ' . App. ' + nb(R.t)) }
+      else if (R.ph === 'serie') { ecrire(w.rN, String(rep.n)); couleur(w.rN, 0xffffff); ecrire(w.rA, 'Ceinture ' + nb(R.c) + ' . Appuis ' + nb(R.t)) }
+      else if (R.ph === 'repos') { ecrire(w.rN, duree(R.repos + (Date.now() - R.lu))); couleur(w.rN, R.cible && R.repos + (Date.now() - R.lu) >= R.cible ? 0x66bb6a : 0x9e9e9e); ecrire(w.rA, 'Repos' + (R.cible ? ' / ' + duree(R.cible) : '') + ' . fait ' + nb(R.v)) }
+      else { ecrire(w.rN, '0'); couleur(w.rN, 0x9e9e9e); ecrire(w.rA, 'GO au debut de la serie') }
+      ecrire(w.rI, repMsg || (koSuite >= 3 ? 'Telephone absent' : !tenAcc ? 'Capteurs refuses' : rep.nm === 0 ? 'Capteurs muets' : R.ph === 'serie' && rep.noir > 1000 ? 'Capteurs arretes ' + Math.round(rep.noir / 1000) + ' s' : rep.paquets.length ? 'Envoi des mesures ' + rep.paquets.length : 'Capteurs OK'))
+    },
+    // l'etat recu du Journal pendant une seance de repetitions
+    reps(r) {
+      const R = r.reps, now = Date.now(); telF = null; R.lu = now
+      if (rep && rep.debut !== R.debut) this.repArreter()
+      if (!rep) { rep = MU.nouveau(R.debut, now); tenDemarrer(); tenEcran(true); vibrer(200); repVal = null; repEnvoye = ''; if (!repHor) repHor = setInterval(() => this.repTic(), 1000) }
+      const avant = repR; repR = R
+      const quoi = MU.suivre(rep, now, R); if (quoi) vibrer(quoi === 'debut' ? 150 : 400)
+      if (!avant || avant.ph !== R.ph || avant.ser !== R.ser) { if (R.ph !== 'valide' || !avant || avant.ser !== R.ser) repVal = null; cleVue = ''; if (R.ph === 'serie' || R.ph === 'valide') cote = 'c' }
+      if (avant && avant.ph === 'repos' && R.ph === 'repos' && R.cible && avant.repos < R.cible && R.repos >= R.cible) vibrer(700)
+      this.dessiner('reps'); this.majReps()
+      if (quoi === 'fin') this.repLive()
+    },
+    // toutes les secondes : etat du telephone, comptage (toutes les 2 s), resultat, puis les mesures brutes pendant le repos
+    repTic() {
+      if (!rep) return
+      const now = Date.now(); this.demander()
+      if (rep.actif && now - rep.calcul >= 2000) MU.compter(rep, now)
+      this.repLive(); if (mode === 'reps') this.majReps()
+    },
+    repLive() {
+      if (!rep || rep.ser < 0 || (repEnCours && Date.now() - repEnvoiMs < 6000)) return
+      const cap = (tenAcc ? 'a' : '-') + (tenGyro ? 'g' : '-'), s = MU.resume(rep, cap), cle = s.ser + '/' + s.n + '/' + s.fin
+      const brut = cle === repEnvoye && !rep.actif ? rep.paquets[0] : null
+      if (cle === repEnvoye && !brut) return
+      repEnCours = true; const t0 = repEnvoiMs = Date.now()
+      const fin = (ok) => { if (repEnvoiMs !== t0) return; repEnCours = false; if (!ok) return; if (!brut) repEnvoye = cle; else if (rep) rep.paquets = rep.paquets.filter((p) => p !== brut); if (rep && !rep.actif && rep.paquets.length) this.repLive() }
+      try { this.request({ method: 'reps', params: brut || s }).then((r) => fin(!!(r && r.ok))).catch(() => fin(false)) } catch (e) { fin(false) }
+    },
+    repArreter() {
+      if (!rep) return
+      if (repHor) { try { clearInterval(repHor) } catch (e) {} repHor = null }
+      if (rep.paquets.length) { repReste = repReste.concat(rep.paquets).slice(-400); this.repVider() }
+      rep = null; repR = null; repOrdre = 0; repMsg = ''; repEnCours = false; tenArreter(); ecranNormal(); cleVue = ''; cote = 'c'
+    },
+    // les dernieres mesures brutes partent meme quand la seance est finie
+    repVider() {
+      if (!repReste.length || repVide) return
+      const p = repReste[0]; repVide = true
+      try { this.request({ method: 'reps', params: p }).then((r) => { repVide = false; if (r && r.ok) { repReste = repReste.filter((x) => x !== p); this.repVider() } }).catch(() => { repVide = false }) } catch (e) { repVide = false }
+    },
     // ---------- 🎾 2.2.0 : tennis ----------
     ecranTennis() {
       const cel = (x, y, nom, c) => { T(x, y, 170, 28, 22, c, nom); return T(x, y + 26, 170, 70, 60, 0xffffff, '0') }
       w.tD = cel(68, 74, 'Coup droit', 0x81c784); w.tR = cel(242, 74, 'Revers', 0x64b5f6); w.tS = cel(68, 176, 'Service', 0xffd54f); w.tA = cel(242, 176, 'Autres', 0x9e9e9e)
       w.tT = T(70, 280, 340, 36, 26, 0xffffff, ''); w.tI = T(70, 316, 340, 28, 20, 0x9e9e9e, '')
-      vue.push(createWidget(widget.BUTTON, { x: px(110), y: px(350), w: px(260), h: px(56), radius: px(28), normal_color: 0x37474f, press_color: 0x616161, text: tenVeille ? 'Ecran : s\'eteint' : 'Ecran : allume', text_size: px(26), click_func: () => { tenVeille = !tenVeille; garderJson('coupsVeille', tenVeille); if (ten) CO.pause(ten, Date.now(), tenVeille ? 2 : 3); tenEcran(); cleVue = ''; this.dessiner('tennis') } }))
+      vue.push(createWidget(widget.BUTTON, { x: px(110), y: px(350), w: px(260), h: px(56), radius: px(28), normal_color: 0x37474f, press_color: 0x616161, text: tenVeilleChoix ? 'Ecran : s\'eteint' : 'Ecran : allume', text_size: px(26), click_func: () => { tenVeilleChoix = !tenVeilleChoix; garderJson('coupsVeille', tenVeilleChoix); if (ten) CO.pause(ten, Date.now(), tenVeilleChoix ? 2 : 3); tenEcran(); cleVue = ''; this.dessiner('tennis') } }))
     },
     majTennis() {
       if (!ten || !w.tD) return
@@ -319,12 +407,12 @@ DataWidget(
       }
       this.dessiner('tennis'); this.majTennis(); this.majPied()
     },
-    tenPaquet(fin) { if (ten) CO.paquet(ten, Date.now(), { bat: [ten.bat0, batterie()], veille: tenVeille, cap: tenCap }, fin) },
+    tenPaquet(fin) { if (ten) CO.paquet(ten, Date.now(), { bat: [ten.bat0, batterie()], veille: tenVeilleChoix, cap: tenCap }, fin) },
     tenTic() {
       if (!ten) return
       const now = Date.now()
       if (ten.cours.length >= 10 || now - ten.dPaquet >= 60000) { this.tenPaquet(false); garderJson('coupsT', CO.aGarder(ten)) }
-      if (!tenVeille && nTour % 80 === 0) tenEcran()
+      if (!tenVeilleChoix && nTour % 80 === 0) tenEcran()
       ten.att.slice(0, 3).forEach((p) => { if (!file.some((x) => x.id === p.id)) file.push(p) })
       if (mode === 'tennis') this.majTennis()
     },
@@ -333,7 +421,7 @@ DataWidget(
       if (!ten) return
       this.tenPaquet(true); tenArreter(); ten.att.forEach((p) => { if (!file.some((x) => x.id === p.id)) file.push(p) })
       garderJson('coupsT', CO.aGarder(ten)); ten = null; tenDernier = Date.now(); garderJson('coupsFin', tenDernier); actTel = ''; vibrer(400); cleVue = ''; this.envoyer()
-      try { if (affichage.resetDropWristScreenOff) affichage.resetDropWristScreenOff(); if (affichage.resetPalmScreenOff) affichage.resetPalmScreenOff(); if (affichage.setPageBrightTime) affichage.setPageBrightTime({ brightTime: 15000 }) } catch (e) {}
+      ecranNormal()
     },
     ecranHaut() {
       w.encour = T(70, 80, 340, 150, 34, 0xffffff, '', true)
@@ -382,7 +470,7 @@ DataWidget(
             if (fini) return
             fini = true; enCours = false; dernierDelai = Date.now() - t0
             if (!r || r.ok === false) { lienKo++; derniereErreur = (r && r.err) || 'reponse vide'; this.sansTel(); return }
-            lienOk++; koSuite = 0
+            lienOk++; if (koSuite >= 2 && coupeMs) jaloner('telephone absent ' + Math.round((Date.now() - coupeMs) / 1000) + ' s'); koSuite = 0; coupeMs = 0
             this.afficher(r)
           })
           .catch((e) => { if (fini) return; fini = true; enCours = false; lienKo++; derniereErreur = 'Zepp : ' + ((e && e.message) || e); this.sansTel() })
@@ -391,6 +479,10 @@ DataWidget(
     // 👻 téléphone injoignable 2 fois de suite : si la montre a un fantôme et une séance qui tourne, elle continue seule
     sansTel() {
       koSuite++
+      if (koSuite === 2) coupeMs = Date.now()
+      if (rep) { this.majReps(); this.majPied(); return }
+      // 🚲 2.3.0 : au home-trainer, l'ecran velo reste (FC, watts, cadence et temps viennent de la montre)
+      if (koSuite >= 2 && (mode === 'velo' || (mSec > 0 && Date.now() - htVuMs < 600000))) { telF = null; htVu = true; this.dessiner('velo'); ecrire(w.panneau, 'Telephone absent'); this.majPied(); return }
       if (koSuite >= 2) { telF = null; if (fantM && !ten && mSec > 0 && !enTest() && !sessTest) { this.dessiner('fantome'); this.afficherFantome(null) } }
       this.majPied()
     },
@@ -402,17 +494,21 @@ DataWidget(
       }
       if (r.seance && r.act === 'tennis' && !r.test) { this.tennis(r); return }
       if (ten) this.tenFin()
+      if (r.reps && !r.test) { this.reps(r); return }
+      if (rep) { this.repArreter(); vibrer(400) }
       if (r.fref && (!fantM || fantM.ref !== r.fref)) this.chargerFantome(r.fref)
       else if (r.fref && fantM && fantM.ref === r.fref && confirmeRef !== r.fref) this.confirmer()   // deja en memoire : le dire au Journal
-      if (!r.seance && fantM && mSec > 0) { telF = null; this.dessiner('fantome'); this.afficherFantome(null); this.majPied(); return }
+      if (!r.seance && htVuMs) { htVuMs = 0; garderJson('htVuMs', null) }
+      if (!r.seance && fantM && mSec > 0 && !htVu) { telF = null; this.dessiner('fantome'); this.afficherFantome(null); this.majPied(); return }
       if (!r.seance) {
-        if (mSec > 0) { attTitre = 'Sortie montre'; attSous = 'Enregistree : ' + kmTxt(mD || 0) + (fantM ? '' : '\nPas de fantome') }
+        if (mSec > 0 && htVu) { attTitre = 'Velo'; attSous = 'La seance du telephone est finie' }
+        else if (mSec > 0) { attTitre = 'Sortie montre'; attSous = 'Enregistree : ' + kmTxt(mD || 0) + (fantM ? '' : '\nPas de fantome') }
         else { attTitre = 'Pas de seance'; attSous = fantM ? 'Fantome pret : ' + kmTxt(fantM.dist) + '\nLance la seance sur la montre' : 'Lance la seance dans le Journal sur le telephone' }
         this.dessiner('attente'); ecrire(w.titre, attTitre); ecrire(w.sous, attSous)
         this.majPied(); return
       }
       if (r.debut && r.debut !== seanceDebut) { seanceDebut = r.debut; bu = 0 }
-      actTel = r.act || ''; if (r.ht) htVu = true
+      actTel = r.act || ''; if (r.ht) { htVu = true; htVuMs = Date.now(); if (htVuMs - htGardeMs > 30000) { htGardeMs = htVuMs; garderJson('htVuMs', htVuMs) } }
       if (r.gourde && r.gourde !== gourde) { gourde = r.gourde; cleVue = '' }
       if (r.ht) { dernierHt = r.ht; this.dessiner('velo'); this.afficherVelo(r.ht) }
       else if (r.f || r.gps || (fantM && mSec > 0)) { telF = r.f || null; if (r.f) telVuMs = Date.now(); this.dessiner('fantome'); this.afficherFantome(r.f || null) }
@@ -533,7 +629,7 @@ DataWidget(
     },
     // la sortie de la montre : une lecture de plus (trous combles en ligne droite)
     enregistrer() {
-      if (!(mSec > 0) || mD === null || htVu || ten || actTel === 'tennis' || Date.now() - mSec * 1000 < tenDernier || enTest() || seanceDeTest(mSec)) return
+      if (!(mSec > 0) || mD === null || htVu || ten || rep || actTel === 'tennis' || Date.now() - mSec * 1000 < tenDernier || enTest() || seanceDeTest(mSec)) return
       if (enr && enr.dern && mSec + 5 < enr.dern.s) { this.envoyerSortie(); enr = null }   // nouvelle seance sur la montre : l'ancienne sortie part, on repart a zero
       if (!enr) enr = SO.nouvelle(Math.round((Date.now() - mSec * 1000) / 1000) * 1000)
       SO.ajouter(enr, mSec, mD, fcMontre())
@@ -644,7 +740,7 @@ DataWidget(
     envoyerSonde() {
       const fant = mode === 'fantome' ? ' . FANTOME montre ' + (mEtat ? mEtat.m + ' m / ' + mEtat.s + ' s, ' + Math.round(mD || 0) + ' m en ' + mSec + ' s' + (imperial() ? ' (miles)' : ' (km)') : fantM ? 'en memoire (' + fantM.dist + ' m) sans calcul' : 'aucun') + ' . tel ' + (telF ? telF.m + ' m, ' + (telF.d || 0) + ' m en ' + (telF.sec || 0) + ' s' : 'absent') : ''
       const sortieTxt = enr ? ' . sortie montre ' + enr.d.length + ' pts, ' + (enr.d[enr.d.length - 1] || 0) + ' m, FC ' + (enr.fc[enr.fc.length - 1] || 0) + ' (' + fcSource + ')' : ''
-      const texte = 'ecran ' + mode + fant + sortieTxt + ' . lien ' + lienOk + ' ok / ' + lienKo + ' rates (' + dernierDelai + ' ms) . montre : ' + sondeTxt() + ' . Journal : ' + (journalVu || '-') + (dernierPn ? ' . panneau ' + dernierPn : '') + (bu ? ' . bu ' + bu / 10 + ' cl' : '')
+      const texte = 'ecran ' + mode + fant + sortieTxt + ' . lien ' + lienOk + ' ok / ' + lienKo + ' rates (' + dernierDelai + ' ms) . montre : ' + sondeTxt() + ' . Journal : ' + (journalVu || '-') + (dernierPn ? ' . panneau ' + dernierPn : '') + (bu ? ' . bu ' + bu / 10 + ' cl' : '') + (jal.length ? ' . coupures : ' + jal.join(', ') : '')
       const t = Date.now()
       this.noter({ id: 'sonde-' + t, t, type: 'sonde', texte })      // dans la file : renvoyé quand le lien revient
       if (file.length > 80) file.splice(0, file.length - 80)

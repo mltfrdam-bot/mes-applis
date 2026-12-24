@@ -73,6 +73,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     private LienH10 lien;
     private volatile Enregistreur enr;
     private volatile Brut brut;                         // mesures brutes de la séance en cours (un fichier par séance)
+    private volatile Brut brutReps; private volatile long repsDebut = 0, repsVu = 0;   // 🏋️ séance de répétitions : mesures de la ceinture gardées et transmises à la page
     private volatile Parcours gps;                      // parcours GPS de la séance en cours, s'il y en a un
     private LocationManager positions;
     private boolean gpsEcoute = false, gpsLimite = false, gpsKm = true;
@@ -317,6 +318,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         Brut b = brut;
         brut = null;
         if (b != null) b.fermer();
+        { Brut r = brutReps; brutReps = null; repsDebut = 0; if (r != null) r.fermer(); }
         ecouterGps(false);
         Parcours g = gps;
         gps = null;
@@ -358,7 +360,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** Capteur de mouvement et blocage de la veille : seulement quand il y a une raison. */
     private void ajuster() {
         boolean enregistre = enr != null;
-        lien.accVouloir(enregistre || suivi.essaiEnCours());
+        lien.accVouloir(enregistre || suivi.essaiEnCours() || repsDebut > 0);
         if (enregistre) {
             if (verrou == null) {
                 PowerManager pm = (PowerManager) getSystemService(POWER_SERVICE);
@@ -1025,6 +1027,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                 suivreFantome(maintenant);
             }
             { Pod pd = pod; if (pd != null) pd.tic(maintenant); }
+            if (repsDebut > 0 && maintenant - repsVu > 600000) repsArreter();   // page fermée depuis 10 min
             zoneSeconde(maintenant);
             Velo v = velo;
             if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
@@ -1035,7 +1038,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             if (++compteur % 5 == 0) majNotification(false);
             if (e != null && compteur % 60 == 0) eauSeance(e.debut);
             // ceinture connectée pour rien (pas de séance, pas de réglage, appli fermée) : on s'arrête au bout de 10 minutes
-            if (e == null && !suivi.essaiEnCours() && !MainActivity.visible) {
+            if (e == null && !suivi.essaiEnCours() && repsDebut == 0 && !MainActivity.visible) {
                 if (inutileDepuis == 0) inutileDepuis = maintenant;
                 else if (maintenant - inutileDepuis > ARRET_SI_INUTILE) { arreter(); return; }
             } else {
@@ -1077,8 +1080,9 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             double m = Math.sqrt(x * x + y * y + z * z);
             long ti = t - (long) (n - 1 - i) * 20;
             if (e != null) { if (e.mesure(m, ti, horloge, suivi)) biper = true; }
-            else if (suivi.mesure(m, ti) == SuiviImpacts.PIC_COMPTE && suivi.bip) biper = true;
+            else if ((repsDebut == 0 || suivi.essaiEnCours()) && suivi.mesure(m, ti) == SuiviImpacts.PIC_COMPTE && suivi.bip) biper = true;
         }
+        if (repsDebut > 0) { EnregReps.ceinture(v, horloge); Brut r = brutReps; if (r != null) r.trame(v, horloge); }
         accCompte += n;
         if (biper) biper(horloge);
     }
@@ -1548,6 +1552,21 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     }
 
     void activite(String a) { Enregistreur e = enr; if (e != null) { e.activite(a); h.post(() -> majNotification(true)); } }
+
+    /** 🏋️ Appelé chaque seconde par l'écran Pompes / Muscu : la ceinture mesure le mouvement et tout est gardé dans « brut-<début>.bin ». */
+    synchronized void repsSuivre(long debut) {
+        repsVu = System.currentTimeMillis();
+        if (debut <= 0 || debut == repsDebut) return;
+        Brut b = brutReps; brutReps = null; if (b != null) b.fermer();
+        brutReps = Brut.ouvrir(new File(new File(dossier, "enregistrements"), "brut-" + debut + ".bin"), debut);
+        repsDebut = debut;
+        h.post(this::ajuster);
+    }
+    synchronized void repsArreter() {
+        if (repsDebut == 0) return;
+        repsDebut = 0; Brut b = brutReps; brutReps = null; if (b != null) b.fermer();
+        h.post(this::ajuster);
+    }
 
     void essai(boolean marche) {
         if (marche) suivi.essaiDemarrer(); else suivi.essaiArreter();

@@ -12,7 +12,7 @@ const txt = N.testMontreTxt(T, "1.x"); ["TEST MONTRE", "applis NON", "volume 5/1
 /* ---------- fausse montre ---------- */
 (async () => {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "tmontre-")); fs.mkdirSync(path.join(tmp, "page")); fs.mkdirSync(path.join(tmp, "utils")); fs.writeFileSync(path.join(tmp, "package.json"), '{"type":"module"}');
-  ["fantome", "sortie", "coups", "reconnaitre"].forEach(f => fs.writeFileSync(path.join(tmp, "utils", f + ".js"), fs.readFileSync(path.join(racine, "montre/velo-essai/utils", f + ".js"), "utf8").replace("'./reconnaitre'", "'./reconnaitre.js'")));
+  ["fantome", "sortie", "coups", "reconnaitre", "muscu", "compter"].forEach(f => fs.writeFileSync(path.join(tmp, "utils", f + ".js"), fs.readFileSync(path.join(racine, "montre/velo-essai/utils", f + ".js"), "utf8").replace("'./reconnaitre'", "'./reconnaitre.js'").replace("'./compter'", "'./compter.js'")));
   const M = globalThis.MONTRE = { now: t0, dist: 0, sec: 0, etat: { ok: true, seance: false }, notes: [], memo: {}, widgets: [], tics: [], action: { ok: true }, recevoir: (o) => { MONTRE.page = o; } };
   Date.now = () => M.now;
   globalThis.setInterval = (f) => { M.tics.push(f); return M.tics.length; }; globalThis.clearInterval = (i) => { M.tics[i - 1] = null; }; globalThis.setTimeout = () => 0;

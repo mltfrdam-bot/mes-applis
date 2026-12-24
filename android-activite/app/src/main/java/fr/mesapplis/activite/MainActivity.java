@@ -795,6 +795,13 @@ public class MainActivity extends Activity {
             File f = new File(new File(ServiceSeance.dossierDonnees(MainActivity.this), "enregistrements"), "brut-" + debut + ".bin");
             try { return f.exists() ? Mouvement.parSeconde(f) : "[]"; } catch (Exception e) { return "[]"; }
         }
+        // 🏋️ compteurs de répétitions : montre + ceinture
+        @JavascriptInterface public boolean repsSuivre(String debut) { ServiceSeance s = ServiceSeance.actif; if (s == null) return false; try { s.repsSuivre(Long.parseLong(debut)); return true; } catch (Exception e) { return false; } }
+        @JavascriptInterface public void repsArreter() { EnregReps.ecrire(""); ServiceSeance s = ServiceSeance.actif; if (s != null) s.repsArreter(); }
+        @JavascriptInterface public void repsEtat(String json) { EnregReps.ecrire(json); }
+        @JavascriptInterface public String repsLire(String depuis) { try { return EnregReps.lire(Long.parseLong(depuis)); } catch (Exception e) { return "{}"; } }
+        @JavascriptInterface public String repsMontreAge() { return String.valueOf(EnregReps.demandeAge()); }
+        @JavascriptInterface public String repsBrutMontre(String debut) { return EnregReps.brut(MainActivity.this, debut); }
         @JavascriptInterface public String coupsTout() { return EnregCoups.tout(MainActivity.this); }
 
         /** 👟 COROS Pod 2 : {on, nom}. oublier = chercher un autre Pod la prochaine fois. */

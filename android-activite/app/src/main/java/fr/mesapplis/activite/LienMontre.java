@@ -76,6 +76,8 @@ public class LienMontre {
                 if (recusTest.length() > 0) try { org.json.JSONObject o = new org.json.JSONObject(rep); org.json.JSONArray t = o.optJSONArray("recus"); if (t == null) t = new org.json.JSONArray(); for (int i = 0; i < recusTest.length(); i++) t.put(recusTest.get(i)); rep = o.put("recus", t).toString(); } catch (Exception ignored) {}
                 Runnable r = surRecu; if (r != null) try { r.run(); } catch (Exception ignored) {}
             }
+        } else if (ligne1.startsWith("POST /reps")) {   // 🏋️ répétitions comptées au poignet
+            rep = EnregReps.recevoir(app, corps);
         } else if (ligne1.startsWith("GET /coups")) {
             rep = EnregCoups.etatMontre(app);
         } else if (ligne1.startsWith("GET /favoris")) {
@@ -89,7 +91,8 @@ public class LienMontre {
         } else if (ligne1.startsWith("GET /fantome")) {
             rep = ServiceSeance.fantomeMontre(app);
         } else if (ligne1.startsWith("GET /etat")) {
-            rep = TestMontre.actif() ? TestMontre.etat() : avecFantomeEnvoye(app, ServiceSeance.etatMontre());
+            rep = TestMontre.actif() ? TestMontre.etat() : EnregReps.avecReps(avecFantomeEnvoye(app, ServiceSeance.etatMontre()));
+            EnregReps.demande();
         } else {
             rep = "{\"ok\":true,\"message\":\"Journal ESSAI à l'écoute\"}";
         }
@@ -201,6 +204,7 @@ public class LienMontre {
             String a = "", t = "";
             for (String kv : q.split("&")) { int e = kv.indexOf('='); if (e < 0) continue; String k = kv.substring(0, e), v = java.net.URLDecoder.decode(kv.substring(e + 1), "UTF-8"); if (k.equals("a")) a = v; else if (k.equals("t")) t = v; }
             if (a.equals("dire")) { String err = Annonce.dire(app, t); return err.isEmpty() ? "{\"ok\":true}" : "{\"ok\":false,\"err\":" + Json.texte(err) + "}"; }
+            if (a.equals("reps")) return EnregReps.ordre(t);   // 🏋️ GO, FIN, validation d'une série
             if (a.equals("note")) {
                 if (NoteVocale.actif != null) { Bug.note(app, "Note vocale", "demande de la montre : une note est déjà ouverte"); return "{\"ok\":false,\"err\":\"note deja ouverte\"}"; }
                 if (app.checkSelfPermission("android.permission.RECORD_AUDIO") != android.content.pm.PackageManager.PERMISSION_GRANTED) { Bug.note(app, "Note vocale", "ERREUR : demande de la montre, micro pas autorisé"); return "{\"ok\":false,\"err\":\"micro pas autorise\"}"; }
