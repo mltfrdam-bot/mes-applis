@@ -409,6 +409,15 @@ if(!PARTIE){
     // Contour d'une image seule, puis seconde image dans la fusion
     await p.setInputFiles('#fichierImage',B);await p.waitForTimeout(400);await bt('Faire son contour').click();await p.waitForTimeout(300);if(CAP)await p.screenshot({path:CAP+'/contour.png'});await ok();test('contour : image à part',await p.getByRole('button',{name:/^Image \d$/}).count()===2);await ok();await ok();
     const k=await bilan();test('contour : un trait séparé autour',k.n===2&&/^Contour petit/.test(k.nom),JSON.stringify(k));const e=await p.evaluate(()=>{const P=source.fusion.P,a=P.find(q=>q.no===1),b=P.find(q=>q.no===2);return {x:a.x-b.x,y:a.y-b.y,g:(b.t-a.t)/a.t/2};});test('contour : centré, écart juste',Math.abs(e.x)<0.003&&Math.abs(e.y)<0.003&&Math.abs(e.g-0.035)<0.004,JSON.stringify(e));}
+   // Barres : chiffre, − et +, appui long, retour à l'origine
+   {await p.setInputFiles('#fichierImage',im('barres','<path d="M20 20h60v60h-60z"/>'));await p.waitForTimeout(400);
+    const B=n=>p.locator('dialog .glisse').filter({has:p.getByLabel(n)}),v=async n=>[await p.getByLabel(n).inputValue(),await B(n).locator('output').textContent()].join(),b=(n,t)=>B(n).getByRole('button',{name:t}),L='Lissage des contours',S='Seuil noir / blanc';
+    test('barre : chiffre affiché',await v(L)==='1,1'&&!await b(L,/Origine : 1$/).isEnabled(),await v(L));await b(L,'+').click();await b(L,'+').click();await b(L,'−').click();test('barre : + et −',await v(L)==='2,2',await v(L));
+    await p.getByLabel(L).fill('9');test('barre : le chiffre suit',await v(L)==='9,9');await b(L,/Origine/).click();test('barre : retour à l’origine',await v(L)==='1,1');
+    await b(L,'−').click();test('barre : butée',await v(L)==='0,0'&&!await b(L,'−').isEnabled());await b(L,/Origine/).click();
+    const s0=await v(S);await b(S,'+').click({delay:900});const s1=+(await v(S)).split(',')[0];test('barre : appui long',s1>=+s0.split(',')[0]+3,[s0,s1]);await b(S,/Automatique/).click();await p.waitForTimeout(250);test('barre : seuil automatique',await v(S)===s0&&!await b(S,/Automatique/).isEnabled(),[s0,await v(S)]);
+    await p.getByLabel(L).fill('5');await ok();await bt('Régler l’image').click();await p.waitForTimeout(300);test('barre : origine gardée après validation',await v(L)==='5,5'&&/Origine : 1$/.test(await b(L,/Origine/).textContent()));
+    test('barre : partout pareil',await p.evaluate(()=>[...document.querySelectorAll('dialog input[type=range]')].every(i=>i.closest('.barre'))));await ok();}
    // Plusieurs fichiers d'un coup : réglés un par un, puis fusionnés
    {const L=['un','deux','trois'].map(n=>im(n,'<path d="M20 20h60v60h-60z"/>')),titre=()=>p.evaluate(()=>[...document.querySelectorAll('dialog')].pop()?.ariaLabel),serie=async l=>{await p.setInputFiles('#fichierImage',l);await p.waitForTimeout(500);};
     await serie(L);const vus=[];for(let i=0;i<3;i++){vus.push(await titre());if(i===1)await p.getByLabel(/^Inverser/).last().check();if(i===0&&CAP)await p.screenshot({path:CAP+'/serie1.png'});await ok();await p.waitForTimeout(200);}

@@ -78,6 +78,8 @@ p.aide{margin:0;padding:8px 12px}
 .avap{display:flex;gap:8px;margin-bottom:8px}.avap figure{flex:1;min-width:0;margin:0}.avap figcaption{font-size:13px;color:var(--doux);padding-bottom:3px}
 .avap canvas{position:static;width:100%;height:auto;max-height:46vh;object-fit:contain;border:1px solid var(--trait);display:block;touch-action:none;cursor:crosshair}
 .glisse{display:block;margin:0 0 6px}.glisse input{width:100%;height:36px;accent-color:var(--vert);display:block}.glisse small{color:var(--doux);display:block}
+.barre{display:flex;align-items:center;gap:8px}.barre input{flex:1;min-width:0;height:44px}.barre button{flex:none;width:46px;min-width:46px;height:44px;padding:0;font-size:22px}
+.glisse .tete{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.glisse .tete output{font-weight:700;font-variant-numeric:tabular-nums;flex:1;min-width:56px}.glisse .tete button{height:44px;min-height:44px;padding:0 10px;font-size:14px}.glisse .tete button:disabled{opacity:1;color:var(--doux);background:none}
 .compo{position:static;display:block;width:100%;height:auto;max-height:50vh;object-fit:contain;border:1px solid var(--trait);background:#fff;touch-action:none;cursor:move;margin:0 0 8px}.boutons button[aria-pressed=true]{background:#ffe9b8;color:var(--texte);font-weight:700;border-color:#a86f00}
 .retouche{position:static;display:block;width:100%;height:46vh;border:1px solid var(--trait);touch-action:none;cursor:crosshair;margin:0 0 8px}.boutons.outils button{flex:1 1 76px;padding:0 4px}
 .dcorps .boutons{padding:0 0 8px}dialog.large{width:min(860px,96vw)}
@@ -7860,7 +7862,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '6.1';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '6.2';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9465,6 +9467,21 @@ const note=t=>el('p',{className:'note'},t);
 const aide=t=>el('p',{className:'aide'},t);
 const outil=(t,f,texte,principal)=>el('div',{className:'outil'},bouton(t,f,principal),aide(texte));
 function section(titre,ouvert,...contenu){const d=el('details',{},el('summary',{},titre),...contenu);d.open=ouvert;return d;}
+/* Barre qui glisse, avec son chiffre, un − et un + pour avancer d'un cran, et un bouton de retour à la valeur d'origine.
+   origine() : valeur de départ ; remettre() : si revenir demande autre chose que reprendre cette valeur */
+function barre(titre,{min,max,pas=1,val,unite='',aide='',f,origine=()=>val,remettre=null,mot='Origine'}){
+  const dec=pas<1?1:0,i=el('input',{type:'range',min,max,step:pas,value:val,ariaLabel:titre}),o=el('output',{}),lire=v=>fr(v,dec)+unite;
+  const maj=()=>{const d=borner(Math.round(origine()/pas)*pas,min,max);o.textContent=lire(+i.value);b.textContent=`${mot} : ${lire(d)}`;b.disabled=Math.abs(+i.value-d)<pas/2;moins.disabled=+i.value<=min;plus.disabled=+i.value>=max;};
+  const mettre=v=>{i.value=v;f(+i.value);maj();},b=bouton('',()=>{if(remettre)remettre();else mettre(origine());maj();});
+  // Un appui = un cran ; appui long = ça continue
+  const cran=(t,d,titreB)=>{const x=el('button',{type:'button',title:titreB},t);let h=0,n=0;const stop=()=>{clearTimeout(h);h=0;};
+    const suite=()=>{n++;mettre(+i.value+d);h=setTimeout(suite,90);};
+    x.addEventListener('pointerdown',()=>{n=0;stop();h=setTimeout(suite,450);});for(const e of ['pointerup','pointerleave','pointercancel'])x.addEventListener(e,stop);x.addEventListener('contextmenu',ev=>ev.preventDefault());
+    x.addEventListener('click',()=>{if(!n)mettre(+i.value+d);n=0;});return x;};
+  const moins=cran('−',-pas,'Un cran de moins'),plus=cran('+',pas,'Un cran de plus');
+  i.addEventListener('input',()=>{f(+i.value);maj();});maj();
+  return {i,maj,poser:v=>{i.value=v;maj();},l:el('div',{className:'glisse'},el('div',{className:'tete'},titre,o,b),el('div',{className:'barre'},moins,i,plus),el('small',{className:'aide'},aide))};
+}
 const bouton=(t,f,principal)=>el('button',{type:'button',className:principal?'principal':'',onclick:f},t);
 const N=(...c)=>c.map(ligneNombre);
 
@@ -10055,7 +10072,7 @@ function vectoriser(src,g){
     for(const n of ote)M.L[n]=null;
   }
   const l=contours(f,w,h).filter(p=>aireMm(p)>=Math.max(2,mini)).map(p=>alleger(p,src.svg?0.25:0.35)).filter(p=>p.length>2);
-  return {l:w,h,seuil,c:l.map(p=>p.flatMap(q=>[Math.round(q[0]*10)/10,Math.round((h-1-q[1])*10)/10])),points:l.reduce((n,p)=>n+p.length,0),f,mini,M};
+  return {l:w,h,seuil,auto:g.seuil==null?seuil:seuilAuto(gris),c:l.map(p=>p.flatMap(q=>[Math.round(q[0]*10)/10,Math.round((h-1-q[1])*10)/10])),points:l.reduce((n,p)=>n+p.length,0),f,mini,M};
 }
 async function lireImage(f){
   // Copie complète d'abord : si Android refuse le fichier, on le sait tout de suite
@@ -10080,7 +10097,7 @@ async function lireImage(f){
     // Copie réduite : une photo de téléphone prendrait trop de mémoire
     const k=Math.min(1,3000/Math.max(i.naturalWidth,i.naturalHeight)),c=el('canvas',{width:Math.max(1,Math.round(i.naturalWidth*k)),height:Math.max(1,Math.round(i.naturalHeight*k))}),x=c.getContext('2d');
     x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(i,0,0,c.width,c.height);x.getImageData(0,0,1,1);   // refus clair si l'image n'est pas lisible
-    return {nom:f.name,fichier:brut,dessin:c,l:c.width,h:c.height,svg,reglages:{cadre:{x0:0,y0:0,x1:c.width,y1:c.height},seuil:null,inverse:false,lissage:1,points:6}};
+    return {nom:f.name,depart:{lissage:1,points:6},fichier:brut,dessin:c,l:c.width,h:c.height,svg,reglages:{cadre:{x0:0,y0:0,x1:c.width,y1:c.height},seuil:null,inverse:false,lissage:1,points:6}};
   }finally{URL.revokeObjectURL(u);}
 }
 const RAISONS={acces:'Android n’a pas donné le fichier à l’appli. S’il est sur Drive ou un autre nuage, télécharge-le d’abord, puis choisis-le dans Téléchargements.',vide:'Ce fichier est vide. Télécharge-le de nouveau.',pdf:'C’est un PDF, pas une image. Fais une capture d’écran du dessin, ou exporte-le en PNG.',
@@ -10191,7 +10208,7 @@ function faireContour(p,suite,annule){
   let ecart=2,ep=1.5,plein=false,att=false;const c=el('canvas',{className:'compo',width:640,height:640,ariaLabel:'Aperçu du contour'});
   const peindre=()=>{att=false;const m=masqueContour(p,ecart/100,ep/100,plein,400),x=c.getContext('2d'),k=Math.min(600/m.w,600/m.h);x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,640,640);
     x.setTransform(k,0,0,k,320-m.w*k/2,320-m.h*k/2);const y=m.c.getContext('2d');y.globalCompositeOperation='source-in';y.fillStyle='#1557b0';y.fillRect(0,0,m.w,m.h);x.drawImage(m.c,0,0);x.globalAlpha=plein?0.9:1;const t=el('canvas',{width:m.L,height:m.H}),z=t.getContext('2d');z.drawImage(p.vite.dessin,0,0,m.L,m.H);z.globalCompositeOperation='source-in';z.fillStyle='#d9b27c';z.fillRect(0,0,m.L,m.H);x.drawImage(t,m.b,m.b);x.globalAlpha=1;};
-  const plus=()=>{if(!att){att=true;requestAnimationFrame(peindre);}},gl=(t,min,max,v,f,a)=>{const i=el('input',{type:'range',min,max,step:0.5,value:v,ariaLabel:t});i.addEventListener('input',()=>{f(+i.value);plus();});return el('label',{className:'glisse'},t,i,el('small',{className:'aide'},a));};
+  const plus=()=>{if(!att){att=true;requestAnimationFrame(peindre);}},gl=(t,min,max,val,f,aide)=>barre(t,{min,max,pas:0.5,val,unite:' %',aide,f:v=>{f(v);plus();}}).l;
   const forme=el('select',{ariaLabel:'Forme du contour'},el('option',{value:'trait'},'Un trait autour'),el('option',{value:'plein'},'Silhouette pleine'));forme.addEventListener('change',()=>{plein=forme.value==='plein';plus();});
   fenetre('Contour du dessin',[el('p',{className:'aide'},'En beige : ton dessin. En bleu : le contour. Il devient une image à part, que tu peux déplacer, agrandir, retoucher ou enlever.'),c,
     el('table',{},el('tbody',{},el('tr',{},el('th',{},'Forme'),el('td',{},forme)))),el('p',{className:'aide'},'« Un trait autour » suit le bord extérieur. « Silhouette pleine » remplit tout l’intérieur, pour un fond ou une pièce sur pied.'),
@@ -10234,10 +10251,10 @@ function composer(n,P,regl,suite){
     x.drawImage(f,0,0);
     x.strokeStyle='#1557b0';x.lineWidth=3;x.setLineDash([12,8]);x.beginPath();coins(choix).forEach(([X,Y],i)=>x[i?'lineTo':'moveTo'](T/2+X*cote,T/2+Y*cote));x.closePath();x.stroke();x.setLineDash([]);};
   const plusTard=()=>{if(!demande){demande=true;requestAnimationFrame(peindre);}};
-  const glisse=(t,min,max,pas,lire,ecrire,a)=>{const i=el('input',{type:'range',min,max,step:pas,ariaLabel:t});i.addEventListener('input',()=>{ecrire(+i.value);plusTard();});return {maj:()=>{i.value=lire();},l:el('label',{className:'glisse'},t,i,el('small',{className:'aide'},a))};};
-  const G=[glisse('Taille',10,250,1,()=>Math.round(choix.t*100),v=>{choix.t=v/100;},'Agrandit ou réduit l’image choisie. Deux doigts sur le dessin font la même chose.'),
-    glisse('Rotation',-180,180,1,()=>choix.r,v=>{choix.r=v;},'Fait tourner l’image choisie.'),
-    glisse('Espace autour de l’image de devant',0,40,1,()=>Math.round(reg.espace*500),v=>{reg.espace=v/500;},'Sépare les dessins quand ils se chevauchent, pour bien les distinguer. 0 = ils se touchent et ne font plus qu’un.')];
+  const t0=new Map(P.map(p=>[p.no,Math.round(p.t*100)])),glisse=(t,min,max,unite,lire,ecrire,aide,origine)=>{const b=barre(t,{min,max,val:lire(),unite,aide,origine,f:v=>{ecrire(v);plusTard();}});return {maj:()=>b.poser(lire()),l:b.l};};
+  const G=[glisse('Taille',10,250,' %',()=>Math.round(choix.t*100),v=>{choix.t=v/100;},'Agrandit ou réduit l’image choisie. Deux doigts sur le dessin font la même chose.',()=>t0.get(choix.no)),
+    glisse('Rotation',-180,180,'°',()=>choix.r,v=>{choix.r=v;},'Fait tourner l’image choisie.',()=>0),
+    glisse('Espace autour de l’image de devant',0,40,'',()=>Math.round(reg.espace*500),v=>{reg.espace=v/500;},'Sépare les dessins quand ils se chevauchent, pour bien les distinguer. 0 = ils se touchent et ne font plus qu’un.',()=>0)];
   const B=P.slice().sort((a,b)=>a.no-b.no).map((p,i)=>{p.no=i+1;const b=bouton(`Image ${i+1}`,()=>{choix=p;maj();});b.p=p;return b;}),maj=()=>{B.forEach((b,i)=>b.setAttribute('aria-pressed',B[i].p===choix));G.forEach(g=>g.maj());plusTard();};
   const cache=el('input',{type:'checkbox',checked:reg.cache});cache.addEventListener('change',()=>{reg.cache=cache.checked;plusTard();});
   const rendu=el('select',{ariaLabel:'Les dessins fusionnés sont'},el('option',{value:'d'},'découpés dans une plaque'),el('option',{value:'b'},'en bois'));rendu.value=reg.decoupe?'d':'b';rendu.addEventListener('change',()=>{reg.decoupe=rendu.value==='d';plusTard();});
@@ -10264,7 +10281,7 @@ function composer(n,P,regl,suite){
     // Résultat net, dessin en noir sur blanc, avec un petit bord blanc autour. Découpé dans une plaque : c'est le blanc qui est du bois.
     const [x0,y0,x1,y1]=tour(),k=2000/Math.max(x1-x0,y1-y0),b=40,w=Math.round((x1-x0)*k)+2*b,h=Math.round((y1-y0)*k)+2*b;
     const r=el('canvas',{width:w,height:h}),x=r.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(peindreFusion(P,reg,k,b-x0*k,b-y0*k,w,h,true),0,0);
-    const src={nom:P.map(p=>p.nom.replace(/\.\w+$/,'').slice(0,35)).join(' + '),dessin:r,l:w,h,svg:false,fusion:{P,reg},reglages:{cadre:{x0:0,y0:0,x1:w,y1:h},seuil:null,inverse:reg.decoupe,lissage:1,points:3}};
+    const src={nom:P.map(p=>p.nom.replace(/\.\w+$/,'').slice(0,35)).join(' + '),dessin:r,l:w,h,svg:false,fusion:{P,reg},depart:{lissage:1,points:3},reglages:{cadre:{x0:0,y0:0,x1:w,y1:h},seuil:null,inverse:reg.decoupe,lissage:1,points:3}};
     if(suite)return suite(src);
     garderSource(n,src);reglerImage(n);
   },'large');
@@ -10295,7 +10312,7 @@ function reglerImage(n=0,pour=null,repris=null){
   };
   const calcul=()=>{
     clearTimeout(att);v=vectoriser(source,g);
-    if(g.seuil===null)seuil.value=v.seuil;
+    if(g.seuil===null)seuil.value=v.seuil;bSeuil.maj();
     const k=Math.min(1,700/Math.max(v.l,v.h));ap.width=Math.round(v.l*k);ap.height=Math.round(v.h*k);const x=ap.getContext('2d');
     x.fillStyle='#d9b27c';x.fillRect(0,0,ap.width,ap.height);x.beginPath();
     for(const c of v.c){for(let i=0;i<c.length;i+=2){const X=c[i]*k,Y=(v.h-1-c[i+1])*k;i?x.lineTo(X,Y):x.moveTo(X,Y);}x.closePath();}
@@ -10303,10 +10320,10 @@ function reglerImage(n=0,pour=null,repris=null){
     etatI.textContent=v.c.length?`${v.c.length} contours, ${fr(v.points,0)} points.`+(v.points>25000?' C’est beaucoup : augmente le lissage ou le nettoyage.':''):'Rien à découper avec ces réglages : change le seuil.';
   };
   const plusTard=()=>{clearTimeout(att);att=setTimeout(calcul,150);};
-  const glisse=(t,min,max,pas,val,f,a)=>{const i=el('input',{type:'range',min,max,step:pas,value:val,ariaLabel:t});i.addEventListener('input',()=>{f(+i.value);plusTard();});return [i,el('label',{className:'glisse'},t,i,el('small',{className:'aide'},a))];};
-  const [seuil,lSeuil]=glisse('Seuil noir / blanc',5,250,1,g.seuil??128,x=>{g.seuil=x;},'Vers la droite, plus de parties comptent comme du noir.');
-  const [,lLisse]=glisse('Lissage des contours',0,10,1,g.lissage,x=>{g.lissage=x;},'Arrondit les bords. Trop fort, les détails disparaissent.');
-  const [,lNet]=glisse('Nettoyage des petits points',0,40,1,g.points,x=>{g.points=x;},'Enlève les taches et les petits trous.');
+  const dep0=source.depart||source.reglages,glisse=(t,min,max,val,f,aide,plus)=>barre(t,{min,max,val,aide,f:x=>{f(x);plusTard();},...plus});
+  const bSeuil=glisse('Seuil noir / blanc',5,250,g.seuil??128,x=>{g.seuil=x;},'Vers la droite, plus de parties comptent comme du noir. « Automatique » : la valeur trouvée par l’appli pour cette image.',{mot:'Automatique',origine:()=>v?v.auto:128,remettre:()=>{g.seuil=null;calcul();}}),seuil=bSeuil.i,lSeuil=bSeuil.l;
+  const lLisse=glisse('Lissage des contours',0,10,g.lissage,x=>{g.lissage=x;},'Arrondit les bords. Trop fort, les détails disparaissent.',{origine:()=>dep0.lissage}).l;
+  const lNet=glisse('Nettoyage des petits points',0,40,g.points,x=>{g.points=x;},'Enlève les taches et les petits trous.',{origine:()=>dep0.points}).l;
   const inv=el('input',{type:'checkbox',checked:g.inverse});inv.addEventListener('change',()=>{g.inverse=inv.checked;plusTard();});
   // Recadrage : on trace un rectangle avec le doigt
   let dep=null;const pt=ev=>{const b=av.getBoundingClientRect(),q=Math.min(b.width/av.width,b.height/av.height),ox=(b.width-av.width*q)/2,oy=(b.height-av.height*q)/2;return [borner((ev.clientX-b.left-ox)/q/K,0,source.l),borner((ev.clientY-b.top-oy)/q/K,0,source.h)];};
@@ -10450,8 +10467,7 @@ function retoucher(source,g,suite,annule=null,{fond=null,titre='Retoucher l’im
   const bAn=bouton('↶ Annuler le geste',()=>{if(gestes.length){refaits.push(gestes.pop());rejouer();maj();}}),bRe=bouton('↷ Refaire le geste',()=>{if(refaits.length){gestes.push(refaits.pop());rejouer();maj();}}),
     bG=bouton('Garder seulement la zone',()=>{const q=sel;sel=null;poser({t:'zone',r:q,garder:true});},true),bE=bouton('Effacer la zone',()=>{const q=sel;sel=null;poser({t:'zone',r:q});},true),bO=bouton('Image d’origine',()=>{sel=null;poser({t:'origine'});}),
     zoom=f=>{const X=c.clientWidth/2,Y=c.clientHeight/2;grossir(f,X,Y);montrer();},grossir=(f,X,Y)=>{const k=borner(v.k*f,v.mini*0.6,Math.max(12,v.mini*4));f=k/v.k;v.x=X-(X-v.x)*f;v.y=Y-(Y-v.y)*f;v.k=k;};
-  const texte=el('p',{className:'aide'}),reglage=el('input',{type:'range',min:3,max:120,value:taille,ariaLabel:'Taille de l’outil'}),ligneT=el('label',{className:'glisse'},'Taille de l’outil',reglage,el('small',{className:'aide'},'Petite pour un détail, grande pour nettoyer un fond.'));
-  reglage.addEventListener('input',()=>{taille=+reglage.value;});
+  const texte=el('p',{className:'aide'}),ligneT=barre('Taille de l’outil',{min:3,max:120,val:taille,aide:'Petite pour un détail, grande pour nettoyer un fond.',f:v=>{taille=v;}}).l;
   const zoneB=el('div',{className:'boutons'},bG,bE),bME=bouton('',effacerMorceaux,true),bMG=bouton('Garder seulement ceux-là',garderMorceaux),bMR=bouton('Ne rien prendre',()=>{pris.clear();marquer();}),bMD=bouton('Le déplacer',()=>flot?poserFlot():decoller(false)),bMC=bouton('Le copier',()=>{if(flot){flot=null;maj();}else decoller(true);}),morceauB=el('div',{className:'boutons'},bME,bMG,bMR,bMD,bMC);
   const vFond=el('input',{type:'checkbox',checked:voirFond});vFond.addEventListener('change',()=>{voirFond=vFond.checked;montrer();});
   const maj=()=>{for(const k in B)B[k].setAttribute('aria-pressed',k===outil);texte.textContent=AIDES[outil];bAn.disabled=!gestes.length;bRe.disabled=!refaits.length;ligneT.hidden=outil!=='gomme'&&outil!=='pinceau';zoneB.hidden=outil!=='zone'||!sel||!!trait;morceauB.hidden=outil!=='morceau';for(const b of [bME,bMG,bMR])b.disabled=!pris.size||!!flot;bMD.disabled=bMC.disabled=!pris.size;bMD.textContent=flot?'✓ Poser ici':pris.size>1?'Les déplacer':'Le déplacer';bMC.textContent=flot?'Ne pas poser':pris.size>1?'Les copier':'Le copier';bMD.classList.toggle('principal',!!flot);if(flot)texte.textContent='Glisse le doigt sur l’image pour amener le morceau à sa place, puis « Poser ici ».';bME.textContent=pris.size>1?`Effacer les ${pris.size} morceaux`:'Effacer ce morceau';bO.hidden=!source.avant&&!gestes.length;montrer();};
