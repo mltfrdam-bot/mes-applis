@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -750,6 +750,59 @@ if(!PARTIE){
     await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
     const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
     await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
+  }
+  // Table de travail : mêmes proportions pour toutes les couches, finition sur pied, sauvegarde, reprise
+  if(PARTIE==='table'){
+    const bt=n=>p.getByRole('button',{name:n}).last(),im=(nom,x)=>({name:nom+'.svg',mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/>${x}</svg>`)}),att=t=>p.waitForTimeout(t||300),ok=async t=>{await bt('✓ Valider').click();await att(t||500);},
+      choisir=(n,v)=>p.getByLabel(n).selectOption(v),taper=async(n,v)=>{const i=p.getByLabel(n);await i.fill(String(v));await i.press('Enter');await att(100);},ouvrir=async()=>{await bt('Table de travail').click();await att(500);},prendre=async(nom,F)=>{const [f]=await Promise.all([p.waitForEvent('filechooser'),bt(nom).click()]);await f.setFiles(F);await att(500);for(let i=0;i<[F].flat().length;i++)await ok();},
+      titre=()=>p.evaluate(()=>[...document.querySelectorAll('dialog')].pop()?.ariaLabel),calme=()=>p.evaluate(()=>{if(aAttendre())calculMaintenant();});
+    const anneau=im('anneau','<path d="M10 10h80v80h-80zM30 30v40h40v-40z"/>'),bonhomme=im('bonhomme','<path d="M40 10h20v80h-20z"/><path d="M45 20h10v10h-10z" fill="#fff"/><path d="M45 60h10v20h-10z" fill="#fff"/>');
+    await ouvrir();test('table : vide au départ',await titre()==='Table de travail'&&/vide/.test(await p.locator('dialog').textContent()));
+    await prendre('+ Ajouter des images',[anneau,bonhomme]);test('table : deux images, deux couches',await titre()==='Table de travail'&&await p.locator('dialog').getByRole('button',{name:/^[12]\. /}).count()===2);
+    await bt('1. anneau').click();await taper('Largeur de l’image en cm','32');test('table : hauteur liée',await p.getByLabel('Hauteur de l’image en cm').inputValue()==='32');
+    await bt('2. bonhomme').click();await taper('Hauteur de l’image en cm','20');test('table : largeur liée',await p.getByLabel('Largeur de l’image en cm').inputValue()==='5');if(CAP)await p.screenshot({path:CAP+'/table1.png'});
+    // Un doigt déplace, puis « Centrer » et « Poser en bas »
+    {const b=await p.locator('.compo.table').boundingBox();await p.mouse.move(b.x+b.width/2,b.y+b.height/2);await p.mouse.down();await p.mouse.move(b.x+b.width/2+60,b.y+b.height/2,{steps:4});await p.mouse.up();await bt('Centrer').click();}
+    await ok(1200);await calme();
+    const etendues=()=>p.evaluate(()=>res.plaques.map(t=>{const b=etendue(t.r.trous.flatMap(x=>[x.nominal,...(x.iles||[])]));return {...b,n:t.r.trous.length,l:etat.plaques.l,h:etat.plaques.h};}));
+    const L=await p.evaluate(()=>({actif:etat.lightbox.actif,n:etat.lightbox.n,m:etat.lightbox.montage,noms:etat.images.map(q=>q.nom),t:etat.images.map(q=>[q.l,q.h]).join(),
+      bois:etat.images.map(q=>{const f=[];const X=[],Y=[];q.c.forEach(l=>{for(let i=0;i<l.length;i+=2)if(l[i]>20&&l[i]<q.l-20&&l[i+1]>20&&l[i+1]<q.h-20){X.push(l[i]/q.l*40);Y.push(l[i+1]/q.h*40);}});return [Math.max(...X)-Math.min(...X),Math.max(...Y)-Math.min(...Y),(Math.max(...X)+Math.min(...X))/2,(Math.max(...Y)+Math.min(...Y))/2];})}));
+    test('table : lightbox de deux couches',L.actif&&L.n===2&&L.m==='cadres'&&/anneau/.test(L.noms[0])&&/bonhomme/.test(L.noms[1]),JSON.stringify(L.noms));
+    test('table : chaque image garde sa taille',Math.abs(L.bois[0][0]-32)<0.15&&Math.abs(L.bois[1][1]-20)<0.15&&Math.abs(L.bois[1][0]-5)<0.15&&new Set(L.t.match(/\d+,\d+/g)).size===1,JSON.stringify(L));
+    test('table : tout est centré',L.bois.every(b=>Math.abs(b[2]-20)<0.1&&Math.abs(b[3]-20)<0.1),JSON.stringify(L.bois));
+    // Fermer l'appli, la rouvrir : les images sont encore séparées
+    const table=()=>p.evaluate(()=>JSON.stringify(etat.table&&[etat.table.l,etat.table.couches,etat.table.pieces.map(q=>[q.nom,q.x,q.y,Math.round(q.t),q.r,q.m,q.couche,q.c.length])])),t0=await table();
+    test('table : relue sans perte',await p.evaluate(()=>JSON.stringify(normaliser(JSON.parse(JSON.stringify(etat))).table)===JSON.stringify(etat.table)));
+    await att(900);await p.reload();await att(900);test('table : gardée après fermeture',await table()===t0);
+    await ouvrir();test('table : rouverte avec ses images',await p.locator('dialog').getByRole('button',{name:/^[12]\. /}).count()===2);await ok(1200);await calme();test('table : rouvrir et valider ne change rien',await table()===t0,[t0,await table()]);
+    // Sur pied : la silhouette, son bord, la patte et la barre tiennent d'un seul morceau, et tous les trous sont dedans
+    await ouvrir();await bt('2. bonhomme').click();await choisir('Finition de la couche','pied');await ok(1200);
+    for(const montage of ['peignes','pince','plateau','socle'])for(const [rendu,feuille] of [['d','30x30'],['b','a4']]){
+      const q=await p.evaluate(([montage,rendu,feuille])=>{
+        Object.assign(etat.lightbox,{montage,feuille});const T=tableDepuisProjet();T.couches[1].rendu=rendu;T.couches[1].fin='pied';const pose=poserTable(T);calculMaintenant();const t=res.plaques[1],C=versCl(t.r.contour),o=boiteOuverte(etat),l=etat.plaques.l,tr=t.r.trous.map(x=>versCl(x.nominal));
+        const hors=booleen(CL.ClipType.ctDifference,tr,decaler([C],-etat.lightbox.tour+0.4)).reduce((s,c)=>s+Math.abs(aireCl(c)),0),im=imageDe(etat,2),k=t.r.versDessin.k(),D=q=>{const z=t.r.versDessin(q);return [z[0]+im.l/2,z[1]+im.h/2];},F=etendue(im.forme.map(l=>{const z=[];for(let i=0;i<l.length;i+=2)z.push([l[i],l[i+1]]);return z;}));
+        const haut=Math.max(...t.r.contour.map(z=>z[1])),dess=D([l/2,haut-etat.lightbox.tour]);
+        return {pose,bloque:res.bloque,n:tr.length,hors,aire:Math.abs(aireCl(C)),sommet:Math.abs(dess[1]-F.y1),dedans:X=>0,enc:o.X(l).map(x=>CL.Clipper.PointInPolygon({X:Math.round(x*U),Y:Math.round(1.5*U)},C)),defauts:res.feuilles.flatMap(f=>f.passes.flatMap(z=>fichierPosition(z.e,z.r,0,'coupe').defauts)),plein:l*etat.plaques.h,tombent:res.tombent.length};
+      },[montage,rendu,feuille]);
+      const nom=`pied ${montage} ${rendu}`;test(nom+' : posé',q.pose!==false&&!q.bloque&&!q.defauts.length&&!q.tombent,JSON.stringify(q));test(nom+' : trous dans la silhouette',q.n>=2&&q.hors<0.5,q.hors);test(nom+' : silhouette à sa place',q.sommet<8,q.sommet);
+      test(nom+' : seulement la silhouette',q.aire<q.plein*0.5);test(nom+' : encoches ou pattes',q.enc.every(z=>montage==='socle'?z:!z),q.enc);
+    }
+    if(CAP){await p.evaluate(()=>{etat.lightbox.montage='peignes';valider(true);calculMaintenant();mode='feuilles';vue.libre=false;majVue();recentrer();});await att(400);await p.screenshot({path:CAP+'/table_pied.png'});}
+    // Fermée par ✕ : rien ne change, et la reprise est proposée
+    const a0=await p.evaluate(()=>JSON.stringify(etat));await ouvrir();await bt(/^1\. /).click();await taper('Largeur de l’image en cm','10');await bt('Annuler et fermer').click();await att();test('table : ✕ ne change rien',await p.evaluate(()=>JSON.stringify(etat))===a0);
+    await ouvrir();await bt(/^1\. /).click();test('table : reprise après ✕',await p.getByLabel('Largeur de l’image en cm').inputValue()==='10');await bt('Revenir au dessin posé').click();await att(500);await bt(/^1\. /).click();test('table : retour au dessin posé',await p.getByLabel('Largeur de l’image en cm').inputValue()==='32');
+    // Ordre des couches, dans la table puis dans la section Lightbox
+    await bt('Reculer la couche').click();test('table : couche reculée',/^2\. anneau/.test(await p.locator('dialog button[aria-pressed=true]').first().textContent()));await ok(1200);
+    const ordre=()=>p.evaluate(()=>etat.table.pieces.slice().sort((a,b)=>a.couche-b.couche).map(q=>q.nom.slice(0,3)).join()+'/'+etat.images.map(q=>q.nom.slice(0,3)).join());test('table : ordre posé',await ordre()==='bon,ann/bon,ann',await ordre());await p.evaluate(()=>echangerCouches(1,2));test('table : suit l’échange des couches',await ordre()==='ann,bon/ann,bon',await ordre());
+    // Retouche et contour restent dans la couche ; deux images dans une même couche
+    await ouvrir();await bt(/^2\. bon/).click();await bt('Faire son contour').click();await att(400);await ok(500);test('table : contour dans la même couche',await p.locator('dialog').getByRole('button',{name:/^2\. /}).count()===2);
+    await choisir('Couche de l’image','+');await att(200);test('table : nouvelle couche',await p.getByRole('button',{name:/^3\. Contour/}).count()===1);await bt('Retoucher cette image').click();await att(400);test('table : retouche',/^Retoucher : Contour/.test(await titre()));await ok(500);test('table : retour de retouche',await titre()==='Table de travail'&&await p.getByRole('button',{name:/^3\. Contour/}).count()===1);
+    await bt('Enlever l’image').click();test('table : couche vide retirée',await p.locator('dialog').getByRole('button',{name:/^\d\. /}).count()===2);await bt('Annuler et fermer').click();await p.evaluate(()=>{brouillon=null;});
+    // Image d'une couche changée ailleurs : la table la reprend
+    await p.evaluate(()=>{poserCase(1,{...JSON.parse(JSON.stringify(imageDe(etat,2))),forme:undefined,nom:'autre'});valider(true);});await ouvrir();test('table : couche changée ailleurs',await p.getByRole('button',{name:/^1\. autre/}).count()===1);await bt('Annuler et fermer').click();
+    // Fusion en cours : ses images arrivent séparées
+    await p.evaluate(()=>{brouillon=null;etat.table=null;quitterLightbox();etat.images=[];valider(true);});await p.setInputFiles('#fichierImage',[anneau,bonhomme]);await att(500);await ok();await ok();await ok();await ok(800);await ouvrir();test('table : reprend une fusion',await p.locator('dialog').getByRole('button',{name:/^[12]\. /}).count()===2);await bt('Annuler et fermer').click();
+    for(const [w,h] of [[360,740],[820,1180]]){await p.setViewportSize({width:w,height:h});await att(200);await ouvrir();const z=await p.evaluate(()=>{const d=document.querySelector('dialog');return [d.scrollWidth<=d.clientWidth+1,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('table : écran '+w,z.every(Boolean),z);if(CAP)await p.screenshot({path:`${CAP}/table_${w}.png`});await bt('Annuler et fermer').click();}
   }
   // Import en premier, retouche au doigt, trous enlevés, finesse de l'image, couche « cadre seul »
   if(PARTIE==='retouche'){
