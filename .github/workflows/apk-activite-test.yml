@@ -87,12 +87,15 @@ jobs:
         run: node activite/tests/test-tennis-ext.js
       - name: Tester 🔢 les compteurs montre + ceinture (calcul, série, extension avec une fausse montre)
         run: node activite/tests/test-compter.js
+      - name: Tester 🧍 l'avatar (mouvements, corps 3D)
+        run: node activite/tests/test-avatar.js
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: "8.9" }
       - name: Copier l'appli dans l'APK
         run: |
           mkdir -p android-activite/app/src/main/assets/www
           cp activite/index.html activite/noyau.js activite/donnees-integrees.js activite/three.min.js atelier3d/route3d.js atelier3d/balade.js android-activite/app/src/main/assets/www/
+          mkdir -p android-activite/app/src/main/assets/www/avatar && cp activite/avatar/* android-activite/app/src/main/assets/www/avatar/
           if [ -d activite/carnet ]; then mkdir -p android-activite/app/src/main/assets/www/carnet && cp activite/carnet/* android-activite/app/src/main/assets/www/carnet/; fi
           sed -i "s/<string name=\"app_name\">[^<]*</<string name=\"app_name\">Journal ESSAI</" android-activite/app/src/main/res/values/strings.xml
       - name: Fabriquer et signer

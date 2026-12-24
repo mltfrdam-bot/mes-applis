@@ -1,0 +1,8 @@
+Avatar anatomique — sources et licences
+
+Muscles et peau : Z-Anatomy, « The libre 3D atlas of anatomy », licence CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+  Fichiers MuscularSystem100.fbx et Regions of human body100.fbx, dépôt https://github.com/LluisV/Z-Anatomy (branche PC-Version).
+Os : BodyParts3D, © The Database Center for Life Science, licence CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/),
+  version allégée du dépôt https://github.com/ashemag/human-atlas.
+Modifications : muscles allégés, épaissis, recolorés, attachés à un squelette animé ; peau reconstruite (tête, mains fermées, pieds).
+Le corps modifié (corps.bin) est partagé sous la même licence CC BY-SA 4.0.
