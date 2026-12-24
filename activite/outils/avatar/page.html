@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Avatar anatomique</title>
+<meta name="claude:search" content="Corps humain en 3D avec tous ses muscles, sur fond blanc. On voit les noms des muscles de face et de dos, on touche un muscle pour le nommer, et on regarde six exercices animés (squat, développé couché, tirage vertical, fentes, élévations latérales, gainage) avec les muscles qui travaillent en rouge.">
+<style>
+:root{color-scheme:light;--ink:#15161c;--ro:#c4160c}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:#fff;color:var(--ink);font:17px/1.5 "Barlow",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:32px;font-weight:700;line-height:1.05;margin:0}h2{font-size:20px;margin:0 0 8px;line-height:1.1}p{margin:0}
+button{font:600 15px/1.15 "Barlow",system-ui,sans-serif;color:inherit;cursor:pointer;min-height:46px;border:2px solid var(--ink);background:#fff;border-radius:8px;padding:4px 8px}
+button[aria-pressed=true]{background:var(--ro);border-color:var(--ro);color:#fff}:focus-visible{outline:3px solid #1f5eea;outline-offset:2px}
+main{max-width:1060px;margin:auto;padding:16px 16px 40px;display:grid;gap:14px}
+.g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#sc{position:relative;width:100%;max-width:560px;margin:auto;aspect-ratio:4/5}#sc canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:pan-y;cursor:grab}
+#leg{min-height:52px;text-align:center}#leg b{color:var(--ro)}
+#att{position:absolute;inset:45% 0 auto;text-align:center}
+input{width:100%;height:44px;accent-color:var(--ro);margin:0}label{font-weight:600}.cr{font-size:14px;color:#555862}
+@media(min-width:860px){main{grid-template-columns:minmax(0,1fr) 560px;align-content:start;column-gap:40px}#sc{grid-column:2;grid-row:1/8;width:560px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;600;700&display=swap"></head><body><main>
+<h1>Avatar anatomique</h1>
+<div><h2>Voir les muscles</h2><div class="g" id="vues"><button data-v="f">Face</button><button data-v="d">Dos</button><button id="noms" aria-pressed="true">Noms</button></div></div>
+<div id="sc"><canvas id="c3" width="960" height="1200" role="img" aria-label="Corps en 3D avec ses muscles"></canvas><p id="att">Chargement des muscles…</p></div>
+<p id="leg"></p>
+<div><h2>Séance A</h2><div class="g" id="exs"></div></div>
+<div><label for="yaw">Tourner (ou glisse le doigt sur le corps)</label><input type="range" id="yaw" min="-180" max="180" value="90"></div>
+<div class="g"><button id="pause" aria-pressed="false">Pause</button><button id="lent" aria-pressed="false">Ralenti</button></div>
+<p class="cr">Modèles 3D : <a href="https://github.com/LluisV/Z-Anatomy">Z-Anatomy</a>, licence CC BY-SA 4.0, et BodyParts3D, © The Database Center for Life Science, licence CC BY 4.0. Muscles allégés, recolorés et animés pour cette page.</p>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+<script>/*JS*/</script>
+<script>{(async()=>{
+const $=i=>document.getElementById(i),W=960,H=1200,g=$('c3').getContext('2d');await new Promise(r=>setTimeout(r,60));
+let S,B;try{S=studio(W,H);S.R.shadowMap.enabled=true;B=await corps()}catch(e){$('att').textContent='La 3D ne démarre pas sur cet appareil : '+e.message;return}
+const Ha=materiel();S.s.add(B.M,Ha.G);$('att').remove();
+/* noms : [nom du muscle, côté de l'écran g/d, texte court] */
+const L={f:[['Trapèze supérieur','g','Trapèze'],['Deltoïde antérieur','g','Deltoïde antérieur'],['Grand pectoral','g','Grand pectoral'],['Biceps (longue portion)','g','Biceps'],['Long supinateur','g','Long supinateur'],['Grand dentelé','g','Grand dentelé'],['Psoas-iliaque','g','Psoas-iliaque'],['Moyen adducteur','g','Adducteurs'],['Quadriceps (vaste interne)','g','Vaste interne'],['Jambier antérieur','g','Jambier antérieur'],['Soléaire','g','Soléaire'],
+['Sterno-cléido-mastoïdien','d','Sterno-cléido- mastoïdien'],['Deltoïde externe','d','Deltoïde externe'],['Brachial antérieur','d','Brachial antérieur'],['Fléchisseurs de l’avant-bras','d','Fléchisseurs avant-bras'],['Grand droit (abdominaux)','d','Grand droit (abdos)'],['Grand oblique','d','Grand oblique'],['Tenseur du fascia lata','d','Tenseur fascia lata'],['Couturier','d','Couturier'],['Quadriceps (droit antérieur)','d','Droit antérieur'],['Quadriceps (vaste externe)','d','Vaste externe'],['Péroniers','d','Péroniers']],
+d:[['Trapèze supérieur','g','Trapèze supérieur'],['Deltoïde postérieur','g','Deltoïde postérieur'],['Trapèze inférieur','g','Trapèze inférieur'],['Triceps (longue portion)','g','Triceps longue portion'],['Grand dorsal','g','Grand dorsal'],['Extenseurs de l’avant-bras','g','Extenseurs avant-bras'],['Moyen fessier','g','Moyen fessier'],['Grand adducteur','g','Grand adducteur'],['Ischio-jambiers (demi-tendineux)','g','Demi-tendineux'],['Jumeau interne','g','Jumeau interne'],['Soléaire','g','Soléaire'],
+['Trapèze moyen','d','Trapèze moyen'],['Infra-épineux','d','Infra-épineux'],['Grand rond','d','Grand rond'],['Triceps (vaste externe)','d','Triceps vaste externe'],['Grand oblique','d','Grand oblique'],['Grand fessier','d','Grand fessier'],['Bandelette ilio-tibiale','d','Bande ilio-tibiale'],['Ischio-jambiers (biceps fémoral)','d','Biceps fémoral'],['Jumeau externe','d','Jumeau externe'],['Tendon d’Achille','d','Tendon d’Achille']]};
+const N=CORPS.N;let mode='f',E=-1,noms=true,sel=-1,yaw=90,pau=matchMedia('(prefers-reduced-motion:reduce)').matches,v=1,ph=0,last=0,sale=true;
+/* point d'accroche : au milieu de la partie vraiment visible du muscle */
+const anc={};for(const k of['f','d']){const a=220,h=400,z=new Float32Array(a*h).fill(-9),id=new Uint8Array(a*h),at=new Int32Array(a*h),I=B.M.geometry.index.array,P=B.p,d=k=='f'?1:-1,X=i=>(P[i*3+2]+.42)/.84*a,Y=i=>P[i*3+1]/1.75*h;
+ for(let i=0;i<I.length;i+=3){const p=I[i],q=I[i+1],r=I[i+2],x0=X(p),y0=Y(p),x1=X(q),y1=Y(q),x2=X(r),y2=Y(r),D=(x1-x0)*(y2-y0)-(x2-x0)*(y1-y0);if(!D)continue;
+  for(let y=Math.max(0,Math.ceil(Math.min(y0,y1,y2)));y<=Math.min(h-1,Math.max(y0,y1,y2));y++)for(let x=Math.max(0,Math.ceil(Math.min(x0,x1,x2)));x<=Math.min(a-1,Math.max(x0,x1,x2));x++){const u=((x-x0)*(y2-y0)-(x2-x0)*(y-y0))/D,w=((x1-x0)*(y-y0)-(x-x0)*(y1-y0))/D;if(u<0||w<0||u+w>1)continue;const e=(P[p*3]*(1-u-w)+P[q*3]*u+P[r*3]*w)*d,j=y*a+x;if(e>z[j]){z[j]=e;id[j]=B.par[p];at[j]=p}}}
+ for(const[n,c]of L[k]){const m=N.indexOf(n),s=(c=='g')==(k=='f')?1:-1,F=[];for(let y=2;y<h-2;y++)for(let x=2;x<a-2;x++){const j=y*a+x;if(id[j]==m&&(x-a/2)*s>2){let v=0;for(let e=-2;e<3;e++)for(let f=-2;f<3;f++)v+=id[j+e*a+f]==m;F.push([x,y,v,z[j]*d])}}
+  const G=F.filter(f=>f[2]>18),U=G.length>5?G:F.filter(f=>f[2]>11);if(U.length<4){console.log('caché',k,n,F.length);continue}const mx=U.reduce((q,f)=>q+f[0],0)/U.length,my=U.reduce((q,f)=>q+f[1],0)/U.length;let b=U[0],e=1e9;for(const f of U){const g=Math.hypot(f[0]-mx,f[1]-my)-f[2]*.15;if(g<e){e=g;b=f}}anc[k+n+c]=[b[3],b[1]/h*1.75,b[0]/a*.84-.42]}}
+const Z={cx:0,cy:.865,ech:1.50},ray=new THREE.Raycaster();
+const etiq=()=>{const w=vue(Z,yaw,W),P=a=>{const q=w.P(a);return[q[0],q[1]+(H-W)/2]};g.font='600 32px Barlow,system-ui,sans-serif';g.textBaseline='middle';
+ for(const c of['g','d']){const l=L[mode].filter(x=>x[1]==c&&anc[mode+x[0]+c]).map(x=>({x,p:P(anc[mode+x[0]+c])})).sort((a,b)=>a.p[1]-b.p[1]);
+  const li=t=>{const r=[''];for(const m of t.split(' ')){const e=(r.at(-1)+' '+m).trim();if(g.measureText(e).width>205&&r.at(-1))r.push(m);else r[r.length-1]=e}return r};
+  l.forEach(o=>{o.t=li(o.x[2]);o.h=o.t.length*33+16;o.y=o.p[1]});let b=6;for(const o of l){o.y=Math.max(o.y,b+o.h/2);b=o.y+o.h/2}b=H-6;for(const o of[...l].reverse()){o.y=Math.min(o.y,b-o.h/2);b=o.y-o.h/2}
+  for(const o of l){const on=N.indexOf(o.x[0])==sel,x=c=='g'?6:W-6,la=Math.max(...o.t.map(t=>g.measureText(t).width)),x1=c=='g'?x+la+8:x-la-8;g.strokeStyle=on?'#c4160c':'#15161c';g.lineWidth=on?4:2;g.beginPath();g.moveTo(x1,o.y);g.lineTo(o.p[0],o.p[1]);g.stroke();g.beginPath();g.arc(o.p[0],o.p[1],6,0,7);g.fillStyle='#fff';g.fill();g.stroke();
+   g.textAlign=c=='g'?'left':'right';g.fillStyle=on?'#c4160c':'#15161c';o.t.forEach((t,i)=>g.fillText(t,x,o.y+(i-(o.t.length-1)/2)*33));o.x.box=[c=='g'?0:x1,o.y-o.h/2,c=='g'?x1:W,o.y+o.h/2]}}};
+const des=()=>{if(E<0){B.uG.value=0;Ha.G.visible=false;S.so.position.x=.03;S.so.scale.set(.85,.95,1);B.pose(NEUTRE_);S.vue({...vue(Z,yaw,W),ech:Z.ech,ra:H/W});S.go()}else scene6(S,B,Ha,EXA[E],phase(ph,EXA[E]),yaw,H/W);
+ g.fillStyle='#fff';g.fillRect(0,0,W,H);g.drawImage(S.R.domElement,0,0);if(E<0&&noms&&Math.abs(yaw-(mode=='f'?90:-90))<25)etiq()};
+/* position de repos exacte du modèle */
+const NEUTRE_={hip:[-.02,.89],tor:0,pied:[[-.026,.08]],pz:.069,genou:[1,0,0],mainE:[.033,-.505,.085],coude:[-1,0,0]};
+const maj=()=>{if(E<0){B.un(sel)}else B.act(EXA[E].mus);document.querySelectorAll('[data-v]').forEach(b=>b.setAttribute('aria-pressed',E<0&&b.dataset.v==mode));document.querySelectorAll('[data-e]').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.e==E));$('noms').setAttribute('aria-pressed',noms);$('pause').setAttribute('aria-pressed',pau);$('lent').setAttribute('aria-pressed',v<1);
+ const l=$('leg');l.textContent='';const b=document.createElement('b');if(E<0){if(sel>1){b.textContent=N[sel];l.append(b)}else l.textContent='Touche un muscle pour voir son nom.'}else{b.textContent=EXA[E].txt;l.append(EXA[E].type+'. Travaille : ',b)}$('yaw').value=yaw;sale=true};
+$('exs').innerHTML=EXA.map((e,i)=>`<button data-e="${i}">${e.nom}</button>`).join('');
+$('exs').onclick=e=>{const b=e.target.closest('button');if(b){E=+b.dataset.e;yaw=EXA[E].yaw;ph=0;maj();$('sc').scrollIntoView({block:'nearest'})}};
+$('vues').onclick=e=>{const k=e.target.dataset.v;if(k){mode=k;E=-1;sel=-1;yaw=k=='f'?90:-90;maj()}};
+$('noms').onclick=()=>{noms=!noms;if(E>=0){E=-1;noms=true;yaw=mode=='f'?90:-90}maj()};
+$('pause').onclick=()=>{pau=!pau;maj()};$('lent').onclick=()=>{v=v<1?1:.4;maj()};$('yaw').oninput=e=>{yaw=+e.target.value;sale=true};
+const c=$('c3');let gx=null,bo=0;c.onpointerdown=e=>{gx=e.clientX;bo=0;try{c.setPointerCapture(e.pointerId)}catch(x){}};c.onpointermove=e=>{if(gx===null)return;const d=e.clientX-gx;bo+=Math.abs(d);if(bo<6)return;yaw=((yaw-d*.6+540)%360)-180;gx=e.clientX;$('yaw').value=yaw;sale=true};c.onpointercancel=()=>gx=null;
+c.onpointerup=e=>{const t=gx!==null&&bo<6;gx=null;if(!t||E>=0)return;const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width,y=(e.clientY-r.top)/r.height;let k=-1;
+ if(noms)for(const o of L[mode])if(o.box&&x*W>=o.box[0]&&x*W<=o.box[2]&&y*H>=o.box[1]&&y*H<=o.box[3])k=N.indexOf(o[0]);
+ if(k<0){S.cam.updateMatrixWorld();ray.setFromCamera(new THREE.Vector2(x*2-1,1-y*2),S.cam);const Q=toucher(ray.ray);if(Q>1)k=Q}sel=k==sel?-1:k;maj()};
+/* le corps au repos ne bouge pas : on cherche directement dans ses triangles */
+const toucher=r=>{const G=B.M.geometry.index.array,P=B.p,o=r.origin,d=r.direction,a=new THREE.Vector3(),b=new THREE.Vector3(),q=new THREE.Vector3(),h=new THREE.Vector3();let m=1e9,k=-1;for(let i=0;i<G.length;i+=3){a.fromArray(P,G[i]*3);if(Math.abs(a.y-o.y-d.y*8)>1)continue;b.fromArray(P,G[i+1]*3);q.fromArray(P,G[i+2]*3);if(r.intersectTriangle(a,b,q,false,h)){const D=h.distanceTo(o);if(D<m){m=D;k=B.par[G[i]]}}}return k};
+window.T={go:(f)=>{f&&f();des()},set:(e,y,s,m)=>{E=e;yaw=y;sel=s;mode=m||mode;maj()},phase:p=>ph=p};
+E=0;yaw=EXA[0].yaw;maj();des();if(document.fonts)document.fonts.ready.then(()=>sale=true);
+const b=t=>{requestAnimationFrame(b);const dt=Math.min(.1,(t-last)/1000);last=t;if(document.hidden)return;if(E>=0&&!pau){ph+=dt*v;sale=true}if(sale){sale=false;des()}};if(!window.NOLOOP)requestAnimationFrame(b);
+})()}</script></body></html>

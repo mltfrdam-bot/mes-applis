@@ -612,6 +612,7 @@ function programmeEcrire(base, l) { base.reglages["muscu-programme"] = JSON.stri
    Les réglages des Pompes ne sont jamais touchés (ils servent aussi à la tuile Pompes). */
 const mx = (nom, series, reps, charge, repos, conseils, o) => { o = o || {}; const k = o.cote === "alterne" ? 2 : 1;
   return Object.assign({ nom, series: series * k, obj: reps ? series * reps * k : 0, charge, repos, comptage: "total", chargeType: "kg", cote: "deux", icone: "🏋️", conseils: conseils.join("\n") }, o); };
+const ETIR = { comptage: "duree", icone: "🧘" }, ETIR_COTE = { comptage: "duree", icone: "🧘", cote: "alterne" };
 const MUSCU_SEANCES_DEPART = [
   { nom: "Séance A — jambes et pousser", exos: [
     mx("Squat barre", 3, 8, 40, 90, ["Barres de sécurité à hauteur de hanche", "Genoux dans l'axe des pieds, ils ne rentrent pas vers l'intérieur", "Dos droit, regard devant, talons au sol"], { icone: "🦵" }),
@@ -635,7 +636,17 @@ const MUSCU_SEANCES_DEPART = [
     mx("Tirage horizontal", 3, 12, 20, 60, ["Dos droit, ne te balance pas d'avant en arrière", "Tire vers le nombril, omoplates serrées à la fin", "Relâche lentement"]),
     mx("Squat bulgare", 2, 8, 0, 60, ["Pied arrière posé sur le banc, pied avant assez loin", "Genou avant dans l'axe du pied", "Descends droit, sans te pencher en avant"], { cote: "alterne", icone: "🦵" }),
     mx("Pompes", 3, 0, 0, 60, ["Corps gainé, fesses alignées", "Mains sous les épaules, coudes pas trop écartés", "Arrête 2 répétitions avant l'échec"], { comptage: "toucher", icone: "💪" }),
-    mx("Rotations à la poulie", 2, 12, 5, 60, ["Léger, mouvement contrôlé", "Le bassin tourne avec le buste, pas seulement les bras", "Pas de secousse en fin de rotation"], { cote: "alterne", icone: "🔥" })] }];
+    mx("Rotations à la poulie", 2, 12, 5, 60, ["Léger, mouvement contrôlé", "Le bassin tourne avec le buste, pas seulement les bras", "Pas de secousse en fin de rotation"], { cote: "alterne", icone: "🔥" })] },
+  { nom: "Étirements", exos: [
+    mx("Étirement ischios", 2, 30, 0, 15, ["Descends lentement, sans à-coup", "Genoux souples si ça tire trop", "Remonte doucement, la tête en dernier"], ETIR),
+    mx("Étirement psoas", 2, 30, 0, 15, ["Genou arrière sur un tapis ou une serviette", "Buste droit : avance le bassin, ne creuse pas le bas du dos", "Tu dois sentir l'avant de la hanche"], ETIR_COTE),
+    mx("Étirement quadriceps", 2, 30, 0, 15, ["Une main au mur pour l'équilibre", "Genoux proches l'un de l'autre", "Tire doucement ; arrête si le genou fait mal"], ETIR_COTE),
+    mx("Étirement mollets", 2, 30, 0, 15, ["Talon arrière au sol", "Jambe arrière tendue, orteils vers le mur", "Avance le bassin lentement, sans rebond"], ETIR_COTE),
+    mx("Étirement épaule", 2, 30, 0, 15, ["Épaule basse, loin de l'oreille", "Tire doucement au-dessus du coude, pas sur le coude", "Arrête si ça pince"], ETIR_COTE),
+    mx("Étirement dos", 2, 30, 0, 15, ["Fesses vers les talons, bras loin devant", "Respire lentement, relâche la nuque", "Un coussin sous les fesses si les genoux tirent"], ETIR)] }];
+/* (24/12/2026) la séance Étirements arrive une seule fois dans les séances déjà enregistrées ; si elle est supprimée, elle ne revient pas */
+function muscuSeancesMaj(base) { if (base.reglages["muscu-etirements"]) return false; base.reglages["muscu-etirements"] = "1"; const r = base.reglages["muscu-seances"]; if (r == null || r === "") return true;
+  const l = muscuSeancesLire(base), e = MUSCU_SEANCES_DEPART[3]; if (!l.some(x => x.nom === e.nom)) { l.push(JSON.parse(JSON.stringify(e))); muscuSeancesEcrire(base, l); } return true; }
 function muscuSeancesLire(base) { const r = base.reglages["muscu-seances"]; if (r == null || r === "") return JSON.parse(JSON.stringify(MUSCU_SEANCES_DEPART));   // liste vide gardée vide (toutes supprimées)
   return lireListe(r).filter(x => x && typeof x.nom === "string" && Array.isArray(x.exos)); }
 function muscuSeancesEcrire(base, l) { base.reglages["muscu-seances"] = JSON.stringify(l); }
@@ -2113,7 +2124,7 @@ function lignesTennis(R) { const C = R && R.coups, D = R && R.depl, T = []; if (
   if (D) { T.push("", "👟 DÉPLACEMENTS (Pod 2, estimation) : " + kmTxt(D.total) + " · " + nb(D.pas) + " pas", "Type | temps | distance"); Object.keys(DEPL_NOMS).forEach(c => { const x = D.cat[c]; if (x) T.push(DEPL_NOMS[c] + " | " + chrono(x.s) + " | " + (c === "arret" || c === "sur" ? "–" : nb(x.m) + " m")); });
     T.push(!D.ceinture ? "Sans ceinture : types de déplacement impossibles." : !D.appris ? "Types pas encore appris : fais la série Déplacements de la montre pendant la séance." : "Tri latéral / avant-arrière : " + D.juste + " % juste sur la série d'apprentissage" + (D.juste < 80 ? " (peu fiable)" : "")); }
   return T; }
-const N = { capMoitie, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { muscuSeancesMaj, capMoitie, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,

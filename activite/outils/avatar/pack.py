@@ -63,7 +63,7 @@ FR=[('Clavicular part of delt','Deltoïde antérieur'),('Acromial part of delt',
 ('Rectus femoris','Quadriceps (droit antérieur)'),('Vastus lateralis','Quadriceps (vaste externe)'),('Vastus medialis','Quadriceps (vaste interne)'),('Vastus intermedius','Quadriceps (crural)'),('Gluteus maximus','Grand fessier'),('Gluteus medius','Moyen fessier'),('Gluteus minimus','Petit fessier'),
 ('biceps femoris','Ischio-jambiers (biceps fémoral)'),('Semitend','Ischio-jambiers (demi-tendineux)'),('Semimemb','Ischio-jambiers (demi-membraneux)'),('Medial head of gastro','Jumeau interne'),('Lateral head of gastro','Jumeau externe'),('Soleus','Soléaire'),('Calcaneal','Tendon d’Achille'),('Plantaris','Plantaire grêle'),
 ('Tibialis anterior','Jambier antérieur'),('Tibialis posterior','Jambier postérieur'),('Fibularis','Péroniers'),('xtensor (dig|hal)|extensor dig','Extenseurs des orteils'),('Flexor (dig|hal)','Fléchisseurs des orteils')]
-NOMS=['','Os'];par=[];gon=[];RC=np.load('rect.npz')
+NOMS=['','Os'];ouv=[];par=[];gon=[];RC=np.load('rect.npz')
 def nomfr(nm,g):
     if g in('os','peau'):return 1 if g=='os' else 0
     f=next((b for a,b in FR if re.search(a,nm)),None)
@@ -111,8 +111,9 @@ for nm,g,al,v,t in P:
     if len(t)==0 or (g not in('os','peau','cou','trapèzes') and v[:,1].min()>1.46):continue
     par.append(np.full(len(v),nomfr(nm,g)))
     W=poids(nm,g,v,al)
-    v=poing(v,t) if nm=='Peau' else epais(g,v)
-    if 'hip bone' in nm.lower():kk=ss(.95,1.02,v[:,1]);v[:,1]-=.028*kk;v[:,2]-=np.sign(v[:,2])*.011*kk
+    ouv.append(v.copy() if nm=='Peau' else None);v=poing(v,t) if nm=='Peau' else epais(g,v)
+    if ouv[-1] is None:ouv[-1]=v
+    if 'hip bone' in nm.lower():ouv[-1]=v;kk=ss(.95,1.02,v[:,1]);v[:,1]-=.028*kk;v[:,2]-=np.sign(v[:,2])*.011*kk
     gon.append(np.round(255*bos(proj(np.c_[v[:,0],v[:,1],np.abs(v[:,2])],SH,EL)/.277,.12,1.0,.6)*(np.maximum(0,np.c_[v[:,0]-v[:,0].min()].ravel()/max(1e-6,np.ptp(v[:,0])))) if g=='biceps' else np.clip(128+4000*(np.abs(v[:,2])-np.interp(v[:,1],RC['ys'],RC['lim'])+.004+.2*(v[:,0]<0)),0,255) if g=='obliques' else np.zeros(len(v))))
     o=np.argsort(-W,1)[:,:4];w=np.take_along_axis(W,o,1);w/=w.sum(1,keepdims=True);w=np.round(w*255).astype(int);w[:,0]+=255-w.sum(1)
     c=v-v.mean(0)
@@ -149,12 +150,22 @@ for k in range(RA):
         f=h[i];o=Vv[i]+nn[i]*6e-4;fnn=fn[f];D=np.einsum('ij,ij->i',Vv[Ii[f,0]]-o,fnn)/(np.einsum('ij,ij->i',d[i],fnn)+1e-15);q[i]=np.clip(np.abs(D)/.10,0,1)**.7
     pr+=q
 ao=pr/RA
-keep=(vis[Ii].max(1)>0);print('triangles',len(Ii),'->',keep.sum());Ii=Ii[keep]
+def lumiere(VV,sel):
+    mm=trimesh.Trimesh(VV,Ii,process=False);R2=RI(mm);n2=np.zeros_like(VV);f2=np.cross(VV[Ii[:,1]]-VV[Ii[:,0]],VV[Ii[:,2]]-VV[Ii[:,0]])
+    for i in range(3):np.add.at(n2,Ii[:,i],f2)
+    n2=n2[sel];n2/=np.linalg.norm(n2,axis=1,keepdims=True)+1e-12;tot=np.zeros(len(sel))
+    for k in range(RA):
+        d=rng.normal(size=n2.shape);d/=np.linalg.norm(d,axis=1,keepdims=True);d+=n2*1.001;d/=np.linalg.norm(d,axis=1,keepdims=True);tot+=np.where(R2.intersects_first(VV[sel]+n2*6e-4,d)<0,1.,.45)
+    return tot/RA
+mainp=(gg==23)&(yy<.95)&(yy>.6);OU=np.concatenate(ouv)
+keep=(vis[Ii].max(1)>0)|mainp[Ii].all(1);print('triangles',len(Ii),'->',keep.sum());Ii=Ii[keep]
 u,inv=np.unique(Ii,return_inverse=True);Ii=inv.reshape(-1,3)
 cat=lambda a,d:np.concatenate(a)[u].astype(d).tobytes()
 n0=len(u);nt=len(Ii)
 B=[cat(pos,'<i2'),cat(fib,'<i2'),cat(grp,'u1'),cat(si,'u1'),cat(sw,'u1'),cat(par,'u1'),cat([ao*255],'u1'),cat(gon,'u1')]
+yy=Vv[:,1]
+sel=np.where((gg==23)&(np.linalg.norm(OU-Vv,axis=1)>2e-5))[0];ao2=lumiere(OU,sel);inu=-np.ones(len(Vv),int);inu[u]=np.arange(len(u));ok=inu[sel]>=0;sel=sel[ok];ao2=ao2[ok];nh=len(sel);print('main ouverte',nh)
 raw=Ii.astype('<u4').tobytes()
-data=raw+b''.join(B);z=gzip.compress(data,9)
+data=raw+b''.join(B)+(b'\0'*((-sum(map(len,B)))%4))+inu[sel].astype('<u4').tobytes()+np.round(OU[sel]*16000).astype('<i2').tobytes()+(ao2*255).astype('u1').tobytes();z=gzip.compress(data,9)
 print(n0,nt,len(data),len(z))
-print(len(NOMS));open('corps.js','w').write('const CORPS='+json.dumps(ensure_ascii=False,obj={'n':n0,'t':nt,'G':G,'N':NOMS,'barre':(K_+RHO*N_).tolist()})+';const CORPSZ="'+base64.b64encode(z).decode()+'";')
+print(len(NOMS));open('corps.js','w').write('const CORPS='+json.dumps(ensure_ascii=False,obj={'n':n0,'t':nt,'G':G,'h':nh,'N':NOMS,'barre':(K_+RHO*N_).tolist()})+';const CORPSZ="'+base64.b64encode(z).decode()+'";')
