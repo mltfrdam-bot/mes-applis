@@ -29,6 +29,16 @@ const racine = path.join(__dirname, "..", ".."); let n = 0; const ok = (t) => { 
   M.lien = true; P.onDestroy(); P.build(); await souffle(); assert.strictEqual(M.notes.length, 1); assert.strictEqual(M.notes[0].kg, 61.2); ok("sans téléphone : gardé, puis envoyé une seule fois");
   await toucher(/^>$/); await toucher(/^>$/); await toucher(/^>$/); assert.ok(voir(/^Fav1$/) || voir(/Poids/)); ok("les pages de favoris tournent toujours");
 
+  /* ---------- 1.7.0 : page « Annuler » de 3 s après une eau ou un favori ---------- */
+  M.notes.length = 0; while (!voir(/^Fav1$/)) await toucher(/^>$/);
+  await toucher(/^Fav1$/); await toucher(/^OK$/); let v = M.notes.pop(); assert.strictEqual(v.type, "fav"); assert.ok(voir(/^Note : Fav1/)); assert.ok(voir(/^Annuler$/)); image("6-page-annuler");
+  await toucher(/^Annuler$/); d = M.notes.pop(); assert.deepStrictEqual([d.type, d.k, d.ref], ["annuler", "fav", v.t]); assert.ok(!voir(/^Note :/)); assert.ok(voir(/^Fav1$/)); ok("favori : page « Annuler » à part, l'annulation part au Journal");
+  const eau = () => JSON.parse(M.memo.eauJour || '{"ml":0}').ml, e0 = eau(); await toucher(/^15 cl$/); assert.strictEqual(eau(), e0 + 150); assert.ok(voir(/^Note : Eau 15 cl/)); minuteries[minuteries.length - 1](); assert.ok(!voir(/^Note :/)); assert.strictEqual(M.notes.length, 1); assert.strictEqual(eau(), e0 + 150); ok("eau : sans rien toucher, la page se ferme et l'eau reste notée");
+  await toucher(/^10 cl$/); await toucher(/^OK$/); assert.ok(!voir(/^Note :/)); assert.strictEqual(M.notes.length, 2); ok("« OK » ferme la page tout de suite");
+  await toucher(/^10 cl$/); M.recu.favs[0].lib = "Riz"; M.recu.favs[0].nom = "Riz"; P.chargerFavoris(); await souffle(); assert.ok(!voir(/^Riz$/)); await toucher(/^OK$/); assert.ok(voir(/^Riz$/)); ok("favoris reçus pendant la page : affichés seulement après");
+  M.notes.length = 0; const vrai = P.request; let finir; P.request = (r) => r.method === "notes" ? new Promise(f => { M.notes.push(...r.params.notes); finir = () => f({ ok: true, recus: r.params.notes.map(x => x.id) }); }) : vrai(r);
+  await toucher(/^20 cl$/); await toucher(/^Annuler$/); P.request = vrai; finir(); await souffle(); assert.deepStrictEqual(M.notes.map(x => x.type), ["eau", "annuler"]); assert.strictEqual(M.notes[1].ref, M.notes[0].t); assert.strictEqual(JSON.parse(M.memo.file).length, 0); ok("annulé pendant l'envoi : le Journal reçoit bien l'annulation");
+
   /* ---------- carnet : vraies lignes de rangerSante ---------- */
   const c = fs.readFileSync(path.join(racine, "activite/carnet/index.html"), "utf8"), a = c.indexOf("async function rangerSante(x)"), b = c.indexOf("var enCours = false;", a), B = {};
   const db = { collection: () => ({ doc: (id) => ({ get: async () => ({ exists: !!B[id], data: () => B[id] }), set: async (v) => { B[id] = JSON.parse(JSON.stringify(v)); } }) }) };
@@ -38,5 +48,13 @@ const racine = path.join(__dirname, "..", ".."); let n = 0; const ok = (t) => { 
   await poids(61.1, "06:00"); await poids(62, "09:30", "⌚ Montre"); assert.strictEqual(B[J].poids_kg, 62); await suppr(62, "09:30"); assert.strictEqual(B[J].poids_kg, 61.1); assert.strictEqual(B[J].poids_heure, "06:00"); ok("carnet : poids annulé, celui du matin revient");
   await poids(60, "05:00", "⌚ Montre"); assert.strictEqual(B[J].poids_kg, 61.1); await suppr(60, "05:00"); assert.strictEqual(B[J].poids_kg, 61.1); ok("carnet : une pesée plus ancienne arrivée en retard ne remplace pas la plus récente");
   await ranger({ type: "tension", date: J, t: "09:31", sys: 128, dia: 85 }); await ranger({ type: "tension", date: J, t: "09:33", sys: 124, dia: 82, pouls: 55 }); await ranger({ type: "tensionSuppr", ancDate: J, ancHeure: "09:33", ancSys: 124, ancDia: 82 }); assert.strictEqual(B[J].mesures_tension.length, 1); assert.strictEqual(B[J].tension_sys, 128); assert.strictEqual(B[J].poids_kg, 61.1); ok("carnet : une seule tension annulée, le reste est gardé");
+
+  /* ---------- carnet : fromage blanc en ml → g (vraies lignes de favRefaire et fromageBlancEnG) ---------- */
+  const morceau = (x, y) => { const i = c.indexOf(x), j = c.indexOf(y, i); assert.ok(i > 0 && j > i, x); return c.slice(i, j); }, S = { favoris: {}, alimentation: {} };
+  const db2 = { collection: (k) => ({ doc: (id) => ({ set: async (v) => { S[k][id] = JSON.parse(JSON.stringify(v)); } }) }) };
+  const favs = [{ id: "fb", nom: "Fromage blanc", unite: "ml", boisson: true, famille: "boissons", par: 100, defaut: 150, pas: [50], kcal: 80, note: "pour 100 ml." }, { id: "la", nom: "Lait", unite: "ml", boisson: true, par: 100, kcal: 46 }];
+  const alim = [{ id: "a1", fav: "fb", date: J, quantite: 150, unite: "ml", kcal: 120, boisson_ml: 150, apk: 7 }, { id: "a2", fav: "la", quantite: 200, unite: "ml", boisson_ml: 200 }], dit = [];
+  const enG = new Function("db", "favs", "state", "sel", "num", "round", "normTxt", "fmtQty", "toast", "say", "errText", morceau("  function calcFor(f, q)", "  /* ---------- Ajout en un toucher") + morceau("  function descFor(f, q)", "  function adjStep") + morceau("  async function favRefaire", "  function uniteChamps") + "var REPARE_EN_COURS = false, REPARE_FAIT = {};" + morceau("  function estFromageBlanc", "  function etqOuvrir(f)") + "return fromageBlancEnG;")(db2, favs, { alimentation: alim }, null, (x) => typeof x === "number" ? x : null, (x) => Math.round(x * 10) / 10, (x) => String(x).toLowerCase(), (f, q) => q + " " + f.unite, () => {}, (a, t) => dit.push(t), String);
+  await enG(); const fb = S.favoris.fb, a1 = S.alimentation.a1; assert.deepStrictEqual([fb.unite, fb.boisson, fb.famille, fb.defaut, fb.note], ["g", false, "autres", 150, "pour 100 g."]); assert.deepStrictEqual([a1.quantite, a1.unite, a1.kcal, a1.description, a1.apk, "boisson_ml" in a1], [150, "g", 120, "Fromage blanc 150 g", 7, false]); assert.ok(!S.favoris.la && !S.alimentation.a2); assert.ok(/ml → g, 1 prise corrigée/.test(dit[0])); ok("fromage blanc : 150 ml → 150 g, mêmes kcal, plus compté dans l'eau ; le lait ne change pas");
   assert.ok(/ty === "poidsSuppr"/.test(c)); console.log(n + " tests OK");
 })().catch(e => { console.error(e); process.exit(1); });

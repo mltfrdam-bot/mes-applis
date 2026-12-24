@@ -3768,7 +3768,7 @@ table.pa td.ac { color: var(--accent); }
         return o;
       });
       renderTab(name);
-      if (name === "alimentation") { setTimeout(function () { try { etqReparer().then(seedShakers); } catch (e6) {} }, 1500); try { asFoodWatch(); } catch (e) {} if (window.__apkPublier) setTimeout(window.__apkPublier, 400); }
+      if (name === "alimentation") { setTimeout(function () { try { etqReparer().then(fromageBlancEnG).then(seedShakers); } catch (e6) {} }, 1500); try { asFoodWatch(); } catch (e) {} if (window.__apkPublier) setTimeout(window.__apkPublier, 400); }
       try { asTick(); } catch (e) {}
     }, function () {
       state[name] = [];
@@ -6290,6 +6290,24 @@ table.pa td.ac { color: var(--accent); }
     } catch (err) { say("alimentation", "Réparation : " + errText(err), true); }
     REPARE_EN_COURS = false;
   }
+  /* 24/12 : le fromage blanc se compte en g, jamais en ml. Mêmes nombres (100 ml → 100 g), même kcal ; il ne compte plus dans l'eau bue. */
+  function estFromageBlanc(nom) { return /\bfromages? blancs?\b/.test(normTxt(nom)); }
+  async function fromageBlancEnG() {
+    if (REPARE_EN_COURS || !db || !favs || !state.alimentation) return;
+    var l = favs.filter(function (f) { return f.unite === "ml" && !REPARE_FAIT[f.id] && estFromageBlanc(f.nom); });
+    if (!l.length) return;
+    REPARE_EN_COURS = true; var bilan = [];
+    try {
+      for (var i = 0; i < l.length; i++) {
+        var f = l[i], champs = { unite: "g", boisson: false, famille: "autres", note: String(f.note || "").replace(/100 ml/g, "100 g") };
+        if (/boisson/i.test(f.repas || "")) champs.repas = "";
+        REPARE_FAIT[f.id] = 1; var n = await favRefaire(f, champs);
+        bilan.push(f.nom + " : ml → g, " + n + " prise" + (n > 1 ? "s" : "") + " corrigée" + (n > 1 ? "s" : ""));
+      }
+      toast("🔧 " + bilan.join(" · "), null); say("alimentation", "🔧 Corrigé : " + bilan.join(" · ") + ".");
+    } catch (err) { say("alimentation", "Fromage blanc en g : " + errText(err), true); }
+    REPARE_EN_COURS = false;
+  }
   function etqOuvrir(f) {
     ETQ.f = f || null; ETQ.lu = null; ETQ.txt = ""; ETQ.code = null;
     $("#etq-titre").textContent = f ? f.nom : "Nouvel aliment";
@@ -6384,7 +6402,7 @@ table.pa td.ac { color: var(--accent); }
     $("#etq-base").addEventListener("change", etqPrixU);
     $("#etq-ok").addEventListener("click", etqValider);
     $("#etq-txt").addEventListener("click", function () { var t = "📷 Texte lu sur l'étiquette :\n" + ETQ.txt; if (window.AndroidApp && window.AndroidApp.copier) window.AndroidApp.copier(t); else try { navigator.clipboard.writeText(t); } catch (e) {} toast("Texte copié."); });
-    $("#etq-new").addEventListener("click", function () { var q = String($("#cq-q").value || "").trim(); etqOuvrir(null); if (q) $("#etq-nom").value = q.charAt(0).toUpperCase() + q.slice(1); });
+    $("#etq-new").addEventListener("click", function () { var q = String($("#cq-q").value || "").trim(); etqOuvrir(null); if (q) { $("#etq-nom").value = q.charAt(0).toUpperCase() + q.slice(1); if (estFromageBlanc(q)) { $("#etq-base").value = "g"; etqPrixU(); } } });
     $("#q-etq").addEventListener("click", function () { if (sel) etqOuvrir(sel); });
     $("#q-unite").addEventListener("change", async function () {
       if (!sel) return; var u = $("#q-unite").value, f = sel; if (u === f.unite) return;
@@ -8151,7 +8169,7 @@ table.pa td.ac { color: var(--accent); }
       if (sel) sel = favs.find(function (f) { return f.id === sel.id; }) || null;
       if (!sel && !editE) { $("#qpanel").hidden = true; $("#qback").hidden = true; }
       renderTab("alimentation"); try { renderRecettes(); } catch (e4) {}
-      setTimeout(function () { try { etqReparer().then(seedShakers); } catch (e5) {} }, 1500);
+      setTimeout(function () { try { etqReparer().then(fromageBlancEnG).then(seedShakers); } catch (e5) {} }, 1500);
     }, function () { favs = []; renderQuick(); });
     db.collection("reglages").doc("profil").onSnapshot(function (snap) {
       profil = snap.exists ? snap.data() : null; fillProfil(); renderEnergy();

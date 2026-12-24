@@ -1,6 +1,7 @@
 // ⌚ Noter (essais 98-99) : eau 10/15/20 cl et favoris du carnet, envoyés au Journal ESSAI par l'appli Zepp du téléphone.
 // Écran sport : si une séance tourne dans le Journal, il s'ouvre tout seul (2 gros boutons : eau, gourde) ; les gorgées vont dans la séance.
 // Page Santé (1.6.0) : dernière page des favoris (bouton « < » depuis la 1re) → poids et tension, rangés dans le carnet.
+// Annuler (1.7.0) : après une eau ou un favori, page à part pendant 3 s (gros bouton rouge) ; pendant le sport et à la page Santé, petit bouton en bas.
 // Sans téléphone à portée, les notes restent sur la montre (file d'attente) et partent au prochain contact.
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop, align, text_style, event } from '@zos/ui'
@@ -24,6 +25,7 @@ function nomAct(a) { a = String(a || ''); return NOMS[a] || (a && a.length < 14 
 const NOM_GOURDE = { erable: 'Erable', sucre: 'Sucre-sel', eau: 'Gourde' }
 
 let vue = [], statut = null, eauTxt = null, titreSport = null, totalSport = null
+let enVol = []   // notes en train de partir : trop tard pour les retirer de la file, il faut envoyer une annulation
 let page = 0, envoiEnCours = false, minuteur = null, horloge = null, mode = 'normal', seance = null
 const favBtn = []
 const GORGEE = 50   // 5 cl par appui pendant le sport
@@ -67,7 +69,7 @@ Page(
   BasePage({
     build() {
       try {
-        envoiEnCours = false
+        envoiEnCours = false; enVol = []
         seance = lire('seance', null)
         if (seance && Date.now() - (seance.vu || 0) > 4 * 3600e3) seance = null   // séance trop ancienne : oubliée
         const sg = lire('score', null); score = seance && sg && sg.debut === seance.debut ? sg.sc : null
@@ -80,9 +82,9 @@ Page(
         createWidget(widget.TEXT, { x: px(40), y: px(120), w: px(400), h: px(240), text: 'Erreur : ' + ((e && e.message) || e), text_size: px(26), color: 0xff8080, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP })
       }
     },
-    onDestroy() { if (horloge) { clearInterval(horloge); horloge = null } if (minuteur) { clearTimeout(minuteur); minuteur = null } },
+    onDestroy() { if (this.annulT) { clearTimeout(this.annulT); this.annulT = null } if (horloge) { clearInterval(horloge); horloge = null } if (minuteur) { clearTimeout(minuteur); minuteur = null } },
     w(type, o) { const x = createWidget(type, o); vue.push(x); return x },
-    vider() { this.fermerMesure(); if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null } vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (this.clavier) { this.clavier.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) }); this.clavier = null }; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
+    vider() { this.fermerMesure(); this.fermerAnnuler(); vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; favBtn.length = 0; totalSport = null; titreSport = null; fantTxt = {}; if (this.clavier) { this.clavier.touches.forEach((t) => { [t.r, t.l].forEach((x) => { try { deleteWidget(x) } catch (e) {} }) }); this.clavier = null }; if (sonde) { clearInterval(sonde); sonde = null } if (horloge) { clearInterval(horloge); horloge = null } },
     dessiner(m) {
       this.vider(); mode = m
       if (m === 'sport') this.dessinerSport(); else if (m === 'clavier') this.dessinerClavier(); else this.dessinerNormal()
@@ -237,12 +239,14 @@ Page(
       const u = f.u || '', base = Number(f.q) || 1
       const pas = u === 'g' || u === 'ml' ? (base >= 100 ? 10 : 5) : (base < 1 ? 0.25 : 0.5)
       let q = base, fini = false, minut = null
+      this.dessus = true
       const unite = (x) => u === 'portion' ? 'portion' + (x > 1 ? 's' : '') : u
       const lib = (x) => (x === base && f.lib ? f.lib : f.nom + ' ' + String(x).replace('.', ',') + ' ' + unite(x))
       const W = []
       const fermer = () => {
         if (fini) return; fini = true; if (minut) clearTimeout(minut)
         W.forEach((x) => { try { deleteWidget(x) } catch (e) {} })
+        this.dessus = false
         this.noter({ type: 'fav', fid: f.id, nom: f.nom, q, lib: lib(q) }, lib(q))
       }
       const relancer = () => { if (minut) clearTimeout(minut); minut = setTimeout(fermer, 3000) }
@@ -376,16 +380,34 @@ Page(
       const n = lire('file', []).length, F = this.favs()
       statut.setProperty(prop.TEXT, n ? n + ' en attente' : mode === 'normal' ? (page === this.nbPages() - 1 ? 'Sante' : F.length ? (page + 1) + '/' + this.nbPages() : 'Favoris : ouvre le Journal') : '')
     },
-    /* ⌚ essai 104 : « Annuler » pendant 6 s après une prise (eau, favori, gorgée, raisins) */
-    proposerAnnuler(note, lib) {
-      if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null }
+    fermerAnnuler() {
       if (this.annulT) { clearTimeout(this.annulT); this.annulT = null }
-      this.annulW = createWidget(widget.BUTTON, { x: px(140), y: px(446), w: px(200), h: px(32), radius: px(16), normal_color: 0xc62828, press_color: 0x8e0000, text: 'Annuler ' + String(lib).slice(0, 12), text_size: px(20), click_func: () => this.annuler(note, lib) })
-      this.annulT = setTimeout(() => { if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null } }, 6000)
+      ;(this.annulW || []).forEach((x) => { try { deleteWidget(x) } catch (e) {} }); this.annulW = []
+      this.annulPage = false
+    },
+    /* favoris arrivés du téléphone pendant une page posée par-dessus : redessinés seulement après, sinon ils passent devant */
+    favsEnRetard() { if (this.aRedessiner && mode === 'normal' && !this.ed && !this.dessus && !this.annulPage) { this.aRedessiner = false; this.afficherFavs() } },
+    /* 1.7.0 : page à part pendant 3 s après une eau ou un favori ; « OK » la ferme tout de suite */
+    pageAnnuler(note, lib) {
+      this.fermerAnnuler(); this.annulPage = true
+      const fin = () => { this.fermerAnnuler(); this.favsEnRetard() }
+      this.annulW = [
+        createWidget(widget.FILL_RECT, { x: 0, y: 0, w: px(480), h: px(480), color: 0x000000 }),
+        createWidget(widget.TEXT, { x: px(60), y: px(50), w: px(360), h: px(110), text: 'Note : ' + lib, text_size: px(34), color: 0xffffff, align_h: align.CENTER_H, align_v: align.CENTER_V, text_style: text_style.WRAP }),
+        createWidget(widget.BUTTON, { x: px(50), y: px(175), w: px(380), h: px(160), radius: px(40), normal_color: 0xc62828, press_color: 0x8e0000, text: 'Annuler', text_size: px(56), click_func: () => { this.annuler(note, lib); this.favsEnRetard() } }),
+        createWidget(widget.BUTTON, { x: px(140), y: px(360), w: px(200), h: px(70), radius: px(35), normal_color: 0x2e7d32, press_color: 0x1b5e20, text: 'OK', text_size: px(36), click_func: fin }),
+      ]
+      this.annulT = setTimeout(fin, 3000)
+    },
+    /* ⌚ essai 104 : petit « Annuler » pendant 6 s (sport : les appuis +5 cl peuvent se suivre ; santé : la mesure suivante est déjà là) */
+    proposerAnnuler(note, lib) {
+      if (mode === 'normal' && (note.type === 'eau' || note.type === 'fav')) { this.pageAnnuler(note, lib); return }
+      this.fermerAnnuler()
+      this.annulW = [createWidget(widget.BUTTON, { x: px(140), y: px(446), w: px(200), h: px(32), radius: px(16), normal_color: 0xc62828, press_color: 0x8e0000, text: 'Annuler ' + String(lib).slice(0, 12), text_size: px(20), click_func: () => this.annuler(note, lib) })]
+      this.annulT = setTimeout(() => this.fermerAnnuler(), 6000)
     },
     annuler(note, lib) {
-      if (this.annulW) { try { deleteWidget(this.annulW) } catch (e) {} this.annulW = null }
-      if (this.annulT) { clearTimeout(this.annulT); this.annulT = null }
+      this.fermerAnnuler()
       // compteurs de la montre remis comme avant
       if (note.type === 'eau') { const j = lire('eauJour', {}); if (j.jour === jourDe(note.t)) ecrire('eauJour', { jour: j.jour, ml: Math.max(0, j.ml - note.ml) }); this.majEau() }
       if (note.type === 'boisson') { const bu = lire('sportBu', {}); ecrire('sportBu', { debut: bu.debut, ml: Math.max(0, (bu.ml || 0) - note.ml) }); this.majSport() }
@@ -397,7 +419,7 @@ Page(
         if (this.ed && this.ed.quoi === 'tension' && note.type === 'tension') this.mesurer('tension', A ? A.n : 1, 'Annule : ' + lib); else if (!this.ed && mode === 'normal') this.afficherFavs()
       }
       const file = lire('file', [])
-      if (file.some((x) => x.id === note.id)) { ecrire('file', file.filter((x) => x.id !== note.id)); this.dire('Annule : ' + lib, 2500); return }   // pas encore parti : rien à envoyer
+      if (enVol.indexOf(note.id) < 0 && file.some((x) => x.id === note.id)) { ecrire('file', file.filter((x) => x.id !== note.id)); this.dire('Annule : ' + lib, 2500); return }   // pas encore parti : rien à envoyer
       this.noter(Object.assign({ type: 'annuler', ref: note.t, k: note.type }, suite), 'Annule : ' + lib, true)
     },
     noter(n, lib, sansAnnuler) {
@@ -413,16 +435,17 @@ Page(
       const file = lire('file', [])
       if (!file.length) return
       envoiEnCours = true
-      this.request({ method: 'notes', params: { notes: file.slice(0, 20) } })
+      const lot = file.slice(0, 20); enVol = lot.map((x) => x.id)
+      this.request({ method: 'notes', params: { notes: lot } })
         .then((r) => {
-          envoiEnCours = false
+          envoiEnCours = false; enVol = []
           const recus = (r && r.recus) || []
           const reste = lire('file', []).filter((x) => recus.indexOf(x.id) < 0)
           ecrire('file', reste)
           if (!recus.length) { this.dire('Journal ferme ? ' + reste.length + ' gardee(s)', 3000); return }
           if (reste.length) this.envoyer(); else this.afficherAttente()
         })
-        .catch(() => { envoiEnCours = false; this.dire('Pas de telephone : ' + lire('file', []).length + ' gardee(s)', 3000) })
+        .catch(() => { envoiEnCours = false; enVol = []; this.dire('Pas de telephone : ' + lire('file', []).length + ' gardee(s)', 3000) })
     },
     chargerEtat() {
       this.request({ method: 'etat' })
@@ -454,7 +477,7 @@ Page(
           // dernières mesures du carnet, sauf si une mesure de la montre est encore en route
           if (r.mes && !lire('file', []).some((x) => x.type === 'poids' || x.type === 'tension' || x.type === 'annuler')) ecrire('mes', r.mes)
           if (r.favs && r.favs.length) ecrire('favs', r.favs)
-          if (mode === 'normal' && !this.ed) this.afficherFavs()
+          this.aRedessiner = true; this.favsEnRetard()
         })
         .catch(() => {})
     },
