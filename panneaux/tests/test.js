@@ -369,6 +369,25 @@ if(!PARTIE){
    await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);await p.mouse.move(X,Y);await p.mouse.down();await p.mouse.move(X+q*.2,Y-q*.3,{steps:4});await p.mouse.up();await p.waitForTimeout(200);await ok();await ok();const f5=await bilan();
    test('fusion : glissé au doigt',f5.H>f5.L+0.01||f5.L<0.999||f5.aire<0.95,JSON.stringify(f5));
    await second('Fusionner avec une autre image',carre);await ok();await ok();await ok();const f6=await bilan();test('fusion : une troisième image',(f6.nom.match(/\+/g)||[]).length===2&&f6.c>0,f6.nom);
+   // Plaques percées (dessin clair sur fond sombre) : les découpes se réunissent, le bois d'une plaque ne bouche pas l'autre
+   {const noir=(nom,x)=>({name:nom+'.svg',mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#000"/>${x}</svg>`)}),A=noir('plaqueA','<path fill="#fff" d="M10 10h80v80h-80z"/><path d="M20 20h60v60h-60z"/>'),B=noir('plaqueB','<path fill="#fff" d="M45 10h10v80h-10z"/>'),D=noir('plaqueD','<path fill="#fff" d="M30 30h40v40h-40z"/>');
+    const trous=()=>p.evaluate(()=>{calculMaintenant();const L=etat.image,v=vectoriser(source,source.reglages),M=v.M||morceauxImage(v.f,v.l,v.h);return {n:L.c.length,vide:1-M.L.reduce((t,m)=>t+(m?m.aire:0),0)/v.l/v.h,bois:M.L.filter(m=>m&&m.aire>50).length};}),piece=()=>p.getByRole('button',{name:/^Image \d$/}).count(),choix=()=>p.getByLabel('Les dessins fusionnés sont').inputValue();
+    await p.setInputFiles('#fichierImage',A);await p.waitForTimeout(400);await second('Ajouter une autre image',B);await ok();
+    test('fusion : plaque reconnue',await choix()==='d');
+    await ok();await ok();const g1=await trous();test('fusion : les découpes des deux plaques sont là',g1.n===3&&g1.vide>0.1&&g1.vide<0.6,JSON.stringify(g1));
+    const re=async()=>{await bt('Régler l’image').click();await p.waitForTimeout(300);await bt('Replacer les images').click();await p.waitForTimeout(300);};
+    await re();await bt('Centrer sur l’autre').click();await ok();await ok();const g2=await trous();test('fusion : les découpes se soudent',g2.n===3&&g2.bois===3,JSON.stringify(g2));
+    // Inverser puis remettre : rien ne bouge
+    await re();const etatP=()=>p.locator('.compo').evaluate(c=>c.toDataURL());await p.waitForTimeout(200);const e0=await etatP();await bt('Inverser le bois').click();await p.waitForTimeout(200);const e1=await etatP();await bt('Inverser le bois').click();await p.waitForTimeout(200);const e2=await etatP();
+    test('fusion : inverser une image se voit tout de suite',e0!==e1);test('fusion : inverser deux fois ne change rien',e0===e2);
+    await p.getByLabel('Les dessins fusionnés sont').selectOption('b');await ok();await ok();const g3=await trous();test('fusion : en bois',Math.abs(g3.vide-(1-g2.vide))<0.12&&g3.bois<g2.bois,JSON.stringify([g2,g3]));
+    // Troisième image depuis la fenêtre, puis abandon d'une quatrième, puis retrait
+    await re();await p.getByLabel('Les dessins fusionnés sont').selectOption('d');await second('+ Ajouter une image',D);test('fusion : titre de la troisième',await p.getByRole('heading',{name:'Régler l’image 3'}).count()===1);await ok();
+    test('fusion : trois images dans la fenêtre',await piece()===3&&await bt('Image 3').getAttribute('aria-pressed')==='true');if(CAP)await p.screenshot({path:CAP+'/fusion3.png'});
+    await Promise.all([p.waitForEvent('filechooser'),bt('+ Ajouter une image').click()]);await p.evaluate(()=>$('fichierImage').dispatchEvent(new Event('cancel')));await p.waitForTimeout(300);test('fusion : choix abandonné, rien de perdu',await piece()===3);
+    await second('+ Ajouter une image',B);await bt('Annuler et fermer').click();await p.waitForTimeout(300);test('fusion : réglage annulé, rien de perdu',await piece()===3);
+    await bt('Enlever l’image choisie').click();await p.waitForTimeout(300);test('fusion : image enlevée',await piece()===2&&await bt('Enlever l’image choisie').count()===0);
+    await ok();await ok();const g4=await trous();test('fusion : retour à deux images',g4.n===g2.n&&Math.abs(g4.vide-g2.vide)<0.01,JSON.stringify([g2,g4]));}
    // Dans une case, sans toucher à l'image principale
    const nomP=await p.evaluate(()=>{etat.panneau.l=390;etat.panneau.h=780;Object.assign(etat.barres,{nh:1,nv:0,passage:'tableaux'});poserCase(2,{cadrage:'contenir',...etat.image});valider(true);calculMaintenant();ouvrirCase(2);return etat.image.nom;});
    await second('Fusionner avec une autre image',bague);await ok();await ok();await ok();const f7=await p.evaluate(()=>[etat.image.nom,etat.images[0].nom,etat.images.length]);test('fusion dans une case',f7[0]===nomP&&/bague$/.test(f7[1])&&f7[2]===1,f7);
