@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.6';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '7.7';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9421,6 +9421,57 @@ function fichierGrille(e){
   return {nom:'Grille_de_test.nc',texte,g,defauts:relire(texte,{boite,zero,v:viseur(e),eteint:false,plafond:mc.smax})};
 }
 
+/* ---------- 5 ter. Gravure de photo ----------
+   La photo devient une grille de points espacés d'un trait. Chaque case porte la valeur S du laser (0 = rien).
+   « points » : une seule force, plus ou moins de points. « nuances » : la force suit le gris. */
+const MAX_POINTS=6e6,MAX_LIGNES=9e5;
+/* gris : Float32Array, 0 noir à 1 blanc, ligne du haut d'abord */
+function trameGravure(gris,w,h,o,smax){
+  const S=new Uint16Array(w*h),n=new Float32Array(w*h),C=Math.tan((o.contraste+100)/200*Math.PI/2),B=o.lumiere/100,s=p=>Math.max(1,Math.round(p/100*smax));
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=y*w+x;let v=gris[i];if(v<0){n[i]=-1;continue;}   // hors du rond
+    if(o.nettete){const g=(a,b)=>{const z=gris[Math.min(h-1,Math.max(0,b))*w+Math.min(w-1,Math.max(0,a))];return z<0?v:z;};v+=o.nettete/50*(v-(g(x-1,y)+g(x+1,y)+g(x,y-1)+g(x,y+1))/4);}
+    v=Math.min(1,Math.max(0,(v-0.5)*C+0.5+B));n[i]=o.inverse?v:1-v;
+  }
+  if(o.mode==='nuances'){for(let i=0;i<S.length;i++)if(n[i]>0.03)S[i]=s(o.pmin+(o.pmax-o.pmin)*Math.round(n[i]*24)/24);}
+  else{
+    // L'erreur de chaque point est donnée à ses voisins ; une ligne sur deux est lue à l'envers pour éviter les rayures
+    const fort=s(o.pmax),e=new Float32Array(w*h);
+    for(let y=0;y<h;y++){const d=y%2?-1:1;for(let k=0;k<w;k++){const x=d>0?k:w-1-k,i=y*w+x;if(n[i]<0)continue;const v=n[i]+e[i],b=v>=0.5?1:0,r=v-b;if(b)S[i]=fort;
+      const donne=(a,b,q)=>{if(a>=0&&a<w&&b<h)e[b*w+a]+=r*q;};donne(x+d,y,7/16);donne(x-d,y+1,3/16);donne(x,y+1,5/16);donne(x+d,y+1,1/16);}}
+  }
+  return S;
+}
+/* Écrit la grille ligne par ligne, de l'avant vers le fond. L'élan laisse la tête prendre sa vitesse, laser éteint. */
+function lignesGravure(S,w,h,o){
+  const l=[],n=v=>String(Math.round(v*1000)/1000);let sens=1,long=0,rang=0;
+  for(let j=0;j<h;j++){
+    const y=h-1-j,L=S.subarray(y*w,y*w+w);let a=0,b=w-1;while(a<w&&!L[a])a++;if(a===w)continue;while(!L[b])b--;
+    const x0=o.x+a*o.pas,x1=o.x+(b+1)*o.pas,Y=n(o.y+(j+0.5)*o.pas),av=sens>0;
+    l.push(`G0 X${n(av?x0-o.elan:x1+o.elan)} Y${Y} S0`,`G1 X${n(av?x0:x1)} S0`+(rang?'':` F${o.vitesse}`));
+    if(av)for(let i=a;i<=b;){let k=i;while(k<=b&&L[k]===L[i])k++;l.push(`G1 X${n(o.x+k*o.pas)} S${L[i]}`);i=k;}
+    else for(let i=b;i>=a;){let k=i;while(k>=a&&L[k]===L[i])k--;l.push(`G1 X${n(o.x+(k+1)*o.pas)} S${L[i]}`);i=k;}
+    l.push(`G1 X${n(av?x1+o.elan:x0-o.elan)} S0`);long+=x1-x0+2*o.elan;rang++;if(o.allerRetour)sens=-sens;
+    if(l.length>MAX_LIGNES)return null;
+  }
+  return {l,long,rang};
+}
+/* Fichier complet et relu. bloc : {S,w,h} */
+function fichierGravure(e,nom,bloc,o){
+  const mc={...e.machine,origine:'coin',bords:true},L=o.x+bloc.w*o.pas,H=o.y+bloc.h*o.pas,el=Math.min(o.elan,o.x),e2={...e,nom,machine:mc,plaques:{...e.plaques,actif:false},lightbox:{...e.lightbox,actif:false},structure:{...e.structure,actif:false},panneau:{...e.panneau,l:L,h:H}},boite={x0:0,y0:0,x1:mc.zx,y1:mc.zy};
+  if(L+el>mc.zx+1e-6||H>mc.zy+1e-6)return {refus:`Trop grand : avec ${fr(o.x)} mm de bord et l’élan, la gravure peut faire ${fr(Math.floor(mc.zx-o.x-el))} x ${fr(Math.floor(mc.zy-o.y))} mm au plus.`};
+  const q=lignesGravure(bloc.S,bloc.w,bloc.h,{...o,elan:el});if(!q)return {refus:'Fichier trop lourd pour la machine : augmente l’écart entre les traits ou réduis la taille.'};if(!q.rang)return {refus:'Rien à graver avec ces réglages.'};
+  const lieu='Coin avant gauche du bois',t=entete(e2,'gravure de photo',lieu).concat(`${mc.mode} S0`,q.l,pied(e2)).join('\n')+'\n',pos=position(e2,0,0,0),bord=[[o.x,o.y],[L,o.y],[L,H],[o.x,H]];
+  return {nom:nomFichier(e2)+'.nc',texte:t,defauts:relire(t,{boite,zero:[0,0],v:viseur(e2),eteint:false,plafond:mc.smax}),duree:q.long/(o.vitesse/60)+q.rang*0.12+(o.allerRetour?0:q.long/(mc.vide/60)),rang:q.rang,l:bloc.w*o.pas,h:bloc.h*o.pas,
+    vide:fichierPosition(e2,{positions:[pos],reprises:false,double:false,face:'avant',lieu,contour:bord,contourCoupe:bord},0,'vide')};
+}
+/* Dix carrés pleins, du plus faible au plus fort, pour trouver les deux puissances */
+function bandeGravure(e,o){
+  const n=10,c=Math.max(1,Math.round(8/o.pas)),v=Math.max(1,Math.round(2/o.pas)),w=n*c+(n-1)*v,S=new Uint16Array(w*c),fort=Math.min(80,Math.max(20,o.pmax*2)),P=Array.from({length:n},(_,i)=>Math.max(1,Math.round(2+(fort-2)*i/(n-1))));
+  P.forEach((p,i)=>{for(let y=0;y<c;y++)S.fill(Math.max(1,Math.round(p/100*e.machine.smax)),y*w+i*(c+v),y*w+i*(c+v)+c);});
+  return {P,...fichierGravure(e,'Bande d essai gravure',{S,w,h:c},o)};
+}
+
 /* ---------- 6. DXF (format R12, le plus largement lu ; 1 unité = 1 mm) ---------- */
 function dxf(e,r){
   const l=[],a=(c,v)=>l.push(c,v),kerf=e.machine.dxfKerf;
@@ -9827,6 +9878,8 @@ function construire(){
     outil('Lot de découpe',()=>ouvrirLot(),'Range plusieurs projets différents sur les mêmes feuilles, pour gâcher moins de bois.'),
     outil('Copier le rapport pour Claude',copierRapport,'Copie tes réglages et les alertes. Colle-les dans notre conversation si quelque chose ne va pas.'),
     note('Atelier Panneaux, version '+EDITION+'.'));
+  const gravurePhoto=section('Gravure de photo',false,aide('Grave une vraie photo sur le bois. C’est un fichier à part : ton panneau ne change pas.'),outil('Graver une photo',()=>ouvrirPhoto(),'Choisis une photo, sa taille, puis fais la bande d’essai sur une chute avant de graver.',true));
+  const impPhoto=el('input',{type:'file',id:'fichierPhoto',hidden:true});impPhoto.addEventListener('change',()=>{const f=impPhoto.files[0];impPhoto.value='';if(f)choisirPhoto(f);});
   const imp=el('input',{type:'file',id:'fichier',accept:'.json,application/json',hidden:true});
   imp.addEventListener('change',()=>{const f=imp.files[0];imp.value='';if(f)importer(f);});
 
@@ -9857,7 +9910,7 @@ function construire(){
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
   $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets)),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
-  $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve);
+  $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,gravurePhoto,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve,impPhoto);
 }
 function duree(s){
   if(s<60)return Math.max(1,Math.round(s))+' s';
@@ -10429,6 +10482,59 @@ const raison=e=>RAISONS[e&&e.message]||`L’image n’a pas pu être ouverte. D�
 async function importerImage(f,n=0){
   const base=baseFusion;baseFusion=null;const long=setTimeout(()=>informer('Lecture de l’image…'),700);
   let s;try{s=await lireImage(f);clearTimeout(long);utiliserSource(s,n,base);}catch(e){clearTimeout(long);if(!s&&base&&base.pieces)reprendreFusion(n,base);refuser('Import impossible',`${f.name} : ${raison(e)}`);}
+}
+/* ---------- Fenêtre « Graver une photo » ---------- */
+const CLE_PHOTO='atelier-panneaux.photo',DEPART_PHOTO={l:100,pas:0.15,mode:'points',pmin:5,pmax:25,vitesse:6000,x:5,y:5,elan:4,lumiere:0,contraste:0,nettete:20,inverse:false,allerRetour:true,forme:'entiere'};let photo=null;
+function lirePhoto(){
+  let b=null;try{b=JSON.parse(localStorage.getItem(CLE_PHOTO));}catch(_){}
+  const o={...DEPART_PHOTO},B={l:[10,390],pas:[0.05,0.5],pmin:[0,60],pmax:[1,80],vitesse:[300,20000],x:[0,300],y:[0,300],elan:[0,20],lumiere:[-50,50],contraste:[-60,60],nettete:[0,100]};if(!b||typeof b!=='object')return o;
+  for(const k in B)if(typeof b[k]==='number'&&isFinite(b[k]))o[k]=borner(b[k],...B[k]);for(const k of ['inverse','allerRetour'])if(typeof b[k]==='boolean')o[k]=b[k];if(b.mode==='nuances')o.mode=b.mode;if(['carre','rond','portrait'].includes(b.forme))o.forme=b.forme;return o;
+}
+async function choisirPhoto(f){let s;const long=setTimeout(()=>informer('Lecture de la photo…'),700);try{s=await lireImage(f);}catch(e){clearTimeout(long);return refuser('Import impossible',`${f.name} : ${raison(e)}`);}clearTimeout(long);photo={nom:s.nom,dessin:s.dessin,l:s.l,h:s.h,zoom:1,cx:0.5,cy:0.5};ouvrirPhoto();}
+/* Partie gardée de la photo, en points de la photo */
+function cadrePhoto(P,forme){
+  const r=forme==='entiere'?P.l/P.h:forme==='portrait'?3/4:1;let w=P.l,h=w/r;if(h>P.h){h=P.h;w=h*r;}w/=P.zoom;h/=P.zoom;
+  const x=borner(P.cx*P.l-w/2,0,P.l-w),y=borner(P.cy*P.h-h/2,0,P.h-h);return {x,y,w,h};
+}
+function blocPhoto(P,o){
+  const c=cadrePhoto(P,o.forme),w=Math.max(2,Math.round(o.l/o.pas)),h=Math.max(2,Math.round(o.l*c.h/c.w/o.pas));if(w*h>MAX_POINTS)return null;
+  const t=el('canvas',{width:w,height:h}),x=t.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(P.dessin,c.x,c.y,c.w,c.h,0,0,w,h);
+  const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);for(let i=0;i<g.length;i++)g[i]=(0.299*d[4*i]+0.587*d[4*i+1]+0.114*d[4*i+2])/255;
+  if(o.forme==='rond')for(let y=0;y<h;y++)for(let k=0;k<w;k++){const a=(k+0.5)/w*2-1,b=(y+0.5)/h*2-1;if(a*a+b*b>1)g[y*w+k]=-1;}
+  return {w,h,S:trameGravure(g,w,h,o,etat.machine.smax)};
+}
+function ouvrirPhoto(){
+  if(!photo)return $('fichierPhoto').click();
+  const P=photo,o=lirePhoto(),c=el('canvas',{className:'compo',width:900,height:900,ariaLabel:'Aperçu de la gravure'}),info=el('p',{}),notes=el('div',{});let B=null,minuteur=null;
+  const fichier=()=>B?fichierGravure(etat,P.nom.replace(/\.\w+$/,'')+' gravure',B,o):{refus:'Trop de points : augmente l’écart entre les traits ou réduis la taille.'};
+  const calcul=()=>{
+    minuteur=null;B=blocPhoto(P,o);const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle='#e8ebe9';x.fillRect(0,0,900,900);notes.replaceChildren();if(!B){info.textContent='Trop de points : augmente l’écart entre les traits ou réduis la taille.';return;}
+    const {w,h,S}=B,t=el('canvas',{width:w,height:h}),y=t.getContext('2d'),d=y.createImageData(w,h),m=Math.max(1,o.pmax/100*etat.machine.smax);
+    for(let i=0;i<S.length;i++){const v=Math.min(1,S[i]/m)*0.9;d.data[4*i]=226-170*v;d.data[4*i+1]=192-160*v;d.data[4*i+2]=145-125*v;d.data[4*i+3]=255;}y.putImageData(d,0,0);
+    const k=Math.min(880/w,880/h);x.imageSmoothingEnabled=true;x.imageSmoothingQuality='high';x.drawImage(t,450-w*k/2,450-h*k/2,w*k,h*k);
+    let traits=0;for(let j=0;j<h;j++){const q=S.subarray(j*w,j*w+w);let a=0,b=w-1;while(a<w&&!q[a])a++;if(a===w)continue;while(!q[b])b--;traits+=(b-a+1)*o.pas/(o.vitesse/60)+2*o.elan/(o.vitesse/60)+0.12;}
+    const D=arrondir(cadrePhoto(P,o.forme).w/o.l*25.4,0);info.textContent=`${fr(w*o.pas)} x ${fr(h*o.pas)} mm, ${fr(h,0)} traits, environ ${duree(traits*(o.allerRetour?1:1.4))}.`;
+    if(D<120)notes.append(el('p',{className:'alerte orange'},'Photo peu précise à cette taille : le résultat sera flou. Grave plus petit, ou prends une photo plus grande.'));
+    if(o.mode==='nuances'&&o.pmin>=o.pmax)notes.append(el('p',{className:'alerte orange'},'La puissance des gris clairs doit être plus petite que celle des noirs.'));
+  },relancer=()=>{if(minuteur)return;minuteur=setTimeout(calcul,120);};
+  const ligne=(t,n,a)=>[el('tr',{},el('th',{},t),el('td',{className:'val'},n)),el('tr',{className:'aide'},el('td',{colSpan:2},a))];
+  const nombre=(t,cle,min,max,a)=>{const i=el('input',{type:'search',inputMode:'decimal',ariaLabel:t,autocomplete:'off',value:String(o[cle]).replace('.',',')});i.addEventListener('change',()=>{const v=parseFloat(i.value.replace(',','.'));if(v>=min&&v<=max)o[cle]=v;else informer(`${t} : entre ${fr(min,2)} et ${fr(max)}.`);i.value=String(o[cle]).replace('.',',');relancer();});i.addEventListener('keydown',ev=>{if(ev.key==='Enter')i.blur();});return ligne(t,i,a);};
+  const choix=(t,cle,L,a)=>{const i=el('select',{ariaLabel:t},...L.map(([v,n])=>el('option',{value:v},n)));i.value=o[cle];i.addEventListener('change',()=>{o[cle]=i.value;relancer();});return ligne(t,i,a);},coche=(t,cle,a)=>{const i=el('input',{type:'checkbox',checked:o[cle]});i.addEventListener('change',()=>{o[cle]=i.checked;relancer();});return [el('label',{className:'cocheTable'},i,t),el('p',{className:'aide'},a)];};
+  const curseur=(t,cle,min,max,a)=>barre(t,{min,max,val:o[cle],aide:a,origine:()=>DEPART_PHOTO[cle],f:v=>{o[cle]=v;relancer();}}).l;
+  // Un doigt déplace la partie gardée de la photo
+  let g=null;c.addEventListener('pointerdown',ev=>{c.setPointerCapture(ev.pointerId);g=[ev.clientX,ev.clientY];});c.addEventListener('pointermove',ev=>{if(!g)return;const b=c.getBoundingClientRect(),q=cadrePhoto(P,o.forme),k=Math.max(q.w,q.h)/Math.min(b.width,b.height);P.cx=borner((q.x+q.w/2-(ev.clientX-g[0])*k)/P.l,0,1);P.cy=borner((q.y+q.h/2-(ev.clientY-g[1])*k)/P.h,0,1);g=[ev.clientX,ev.clientY];relancer();});for(const t of ['pointerup','pointercancel'])c.addEventListener(t,()=>{g=null;});
+  const garder=()=>{try{localStorage.setItem(CLE_PHOTO,JSON.stringify(o));}catch(_){}},reglage=q=>recap([['Fichier',q.nom],['Taille',`${fr(q.l)} x ${fr(q.h)} mm`],['Point zéro','Coin avant gauche du bois'],['Je vise avec',texteVisee()],['Bord',`${fr(o.x)} mm à gauche, ${fr(o.y)} mm devant`]]);
+  const sortir=genre=>{
+    if(minuteur){clearTimeout(minuteur);calcul();}garder();const q=genre==='bande'?bandeGravure(etat,o):fichier();if(q.refus)return refuser('Gravure impossible',q.refus);const x=genre==='vide'?q.vide:q;if(x.defauts.length)return refusRelecture(x.nom,x.defauts);
+    fenetre({vide:'Contour à vide',bande:'Bande d’essai',coupe:'Graver la photo'}[genre],[reglage({...q,nom:x.nom}),...(genre==='bande'?[el('p',{},'De gauche à droite, la puissance de chaque carré :'),recap(q.P.map((p,i)=>[`Carré ${i+1}`,`${p} %`])),el('p',{},'Le premier carré à peine visible donne « Puissance des gris clairs ». Le plus foncé qui ne creuse pas le bois donne « Puissance des noirs ».')]:genre==='vide'?[el('p',{},'Laser éteint : la tête fait le tour de la photo pour vérifier sa place.')]:[recap([['Puissance',o.mode==='points'?`${fr(o.pmax)} %`:`de ${fr(o.pmin)} à ${fr(o.pmax)} %`],['Vitesse',`${fr(o.vitesse,0)} mm/min`],['Durée',`environ ${duree(q.duree)}`],['Poids du fichier',`${fr(q.texte.length/1e6,1)} Mo`]]),el('p',{className:'alerte orange'},'Fais d’abord la bande d’essai sur une chute du même bois. Reste à côté de la machine : la gravure est longue et fait de la fumée.')])],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
+  };
+  fenetre('Graver une photo',[c,info,notes,el('div',{className:'boutons'},bouton('Graver',()=>sortir('coupe'),true),bouton('Contour à vide',()=>sortir('vide')),bouton('Bande d’essai',()=>sortir('bande')),bouton('Autre photo',ev=>{garder();const d=ev.target.closest('dialog');d.close();d.remove();$('fichierPhoto').click();})),
+    el('table',{},el('tbody',{},...choix('Cadrage','forme',[['entiere','Photo entière'],['carre','Carré'],['portrait','Portrait'],['rond','Rond']],'Glisse la photo avec le doigt pour choisir la partie gardée.'),...nombre('Largeur (mm)','l',10,390,'La hauteur suit toute seule.'),...choix('Rendu','mode',[['points','Points : une seule puissance'],['nuances','Nuances : la puissance change']],'« Points » est le plus sûr : comme un journal, plus ou moins de points noirs. « Nuances » est plus doux, mais demande un bois bien régulier.'))),
+    barre('Zoom',{min:1,max:5,pas:0.1,val:P.zoom,aide:'Garde une plus petite partie de la photo.',origine:()=>1,f:v=>{P.zoom=v;relancer();}}).l,curseur('Lumière','lumiere',-50,50,'Vers la droite : plus clair, moins de bois brûlé.'),curseur('Contraste','contraste',-60,60,'Vers la droite : les noirs et les blancs sont plus francs.'),curseur('Netteté','nettete',0,100,'Fait ressortir les détails, comme les yeux et les cheveux.'),
+    ...coche('Inverser clair et foncé','inverse','Pour un bois foncé, ou une matière qui blanchit sous le laser.'),
+    el('table',{},el('tbody',{},...nombre('Écart entre les traits (mm)','pas',0.05,0.5,'La largeur de ton trait de laser. Plus petit : plus fin, plus long.'),...nombre('Puissance des noirs (%)','pmax',1,80,'Doit brunir sans creuser. À trouver avec la bande d’essai.'),...nombre('Puissance des gris clairs (%)','pmin',0,60,'Seulement pour « Nuances » : la plus petite puissance qui marque ton bois.'),...nombre('Vitesse (mm/min)','vitesse',300,20000,'Plus lent : plus foncé.'),...nombre('Bord à gauche (mm)','x',0,300,'Distance entre le bord gauche du bois et la photo. L’élan passe dedans.'),...nombre('Bord devant (mm)','y',0,300,'Distance entre le bord avant du bois et la photo.'),...nombre('Élan (mm)','elan',0,20,'La tête prend sa vitesse avant la photo, laser éteint : les bords ne sont pas plus foncés.'))),
+    ...coche('Graver à l’aller et au retour','allerRetour','Presque deux fois plus rapide. Décoche si les détails sont dédoublés.')],garder,'large');
+  calcul();
 }
 /* ---------- Import DXF ----------
    On lit les traits, on les met bout à bout, et seules les formes fermées sont gardées. */
