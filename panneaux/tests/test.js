@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -750,6 +750,32 @@ if(!PARTIE){
     await p.reload();await p.waitForTimeout(400);test('lightbox : gardée',await p.evaluate(()=>etat.lightbox.actif&&res.feuilles.length===2&&etat.plaques.nx===4));
     const ret=await p.evaluate(()=>{const g=JSON.parse(window.garde||'null');etat.lightbox.actif=false;etat.plaques.actif=false;etat.panneau.l=390;etat.panneau.h=300;etat.barres.nv=0;etat.panneau.mh=20;etat.ponts.largeur=4;valider();calculMaintenant();activerLightbox(3);valider(true);calculMaintenant();const a=[etat.panneau.mh,etat.plaques.nx];quitterLightbox();valider(true);calculMaintenant();return [...a,etat.panneau.l,etat.panneau.h,etat.panneau.mh,etat.ponts.largeur,etat.plaques.actif,etat.barres.nv,mode,!!res.feuilles];});test('lightbox : réglages retrouvés',ret.join()==='12,3,390,300,20,4,false,0,matiere,false',ret);
     await p.waitForTimeout(300);test('lightbox : onglets revenus',await p.locator('#onglets button:visible').allTextContents().then(l=>/Usinage,Reprises/.test(l.join())&&!/Lightbox/.test(l.join())));
+  }
+  // Photophore : les dents se complètent aux coins, le fond entre dans ses fentes, tout tient sur les feuilles
+  if(PARTIE==='photophore'){
+    const bt=n=>p.getByRole('button',{name:n}).last();
+    await p.evaluate(()=>{etat.motif.type='image';for(let i=0;i<4;i++)poserCase(i+1,{cadrage:'etirer',nom:'f'+(i+1),l:100,h:100,c:[[0,0,100,0,100,100,0,100]]});activerLightbox(3);valider(true);calculMaintenant();});
+    await p.waitForTimeout(400);await p.getByLabel('Montage',{exact:true}).selectOption('photophore');await p.waitForTimeout(700);test('photophore : quatre faces',await p.evaluate(()=>etat.lightbox.n===4&&res.plaques.length===4&&!res.bloque));test('photophore : flamme déconseillée',await p.getByText('Bougie à LED seulement').isVisible());
+    test('photophore : réglages des couches cachés',!await p.getByLabel('Nombre de couches',{exact:true}).isVisible()&&!await p.getByLabel('Nombre de crans',{exact:true}).isVisible()&&await p.getByLabel('Hauteur des dents',{exact:true}).isVisible());
+    for(const [l,h,dent,fondH,ep,jeu,feuille] of [[100,120,12,8,3,0.1,'30x30'],[60,60,20,5,3,0,'a4'],[140,95,9,12,5,0.2,'a3'],[180,250,15,8,4,0.15,'a3'],[120,121,40,20,2,0.1,'30x30']]){
+      const q=await p.evaluate(([l,h,dent,fondH,ep,jeu,feuille])=>{Object.assign(etat.lightbox,{phl:l,phh:h,dent,fondH,jeu,feuille});etat.decoupe.epaisseur=ep;valider(true);calculMaintenant();
+        const F=res.plaques.map(t=>versCl(t.r.contour)),dans=(c,x,y)=>CL.Clipper.PointInPolygon({X:Math.round(x*U),Y:Math.round(y*U)},c)!==0,D=[];let deux=0,vide=0,total=0;
+        // Coin entre une face et la suivante : à chaque hauteur, une seule des deux a du bois
+        for(let i=0;i<4;i++)for(let y=0.05;y<h;y+=0.1){const a=dans(F[i],l-ep/2,y),b=dans(F[(i+1)%4],ep/2,y);total++;if(a&&b)deux++;if(!a&&!b)vide++;}
+        const P=res.feuilles.flatMap(f=>f.pieces),fond=fondPhotophore(etat,l),B=etendue([fond.contour]),fe=res.plaques.map(t=>etendue([t.r.trous[t.r.trous.length-1].nominal])),tenon=fond.contour.filter(z=>Math.abs(z[1])<1e-6).map(z=>z[0]),motif=res.plaques.map(t=>etendue(t.r.trous.slice(0,-1).map(x=>x.nominal)));
+        let chev=0;for(const f of res.feuilles){const C=f.r.contours.map(c=>decaler([versCl(c)],etat.lightbox.ecart/2-0.1));C.forEach((a,i)=>C.slice(i+1).forEach(b=>{chev+=booleen(CL.ClipType.ctIntersection,[...a],b).reduce((s,x)=>s+Math.abs(aireCl(x)),0);}));}
+        return {bloque:res.bloque,deux,vide:vide/total,dents:dentsPhotophore(etat,h),noms:P.map(x=>x.nom).sort().join(),fond:[B.x1-B.x0,B.y1-B.y0],fe:fe.map(b=>[b.x1-b.x0,b.y1-b.y0,b.y0,(b.x0+b.x1)/2]),tenon:Math.max(...tenon)-Math.min(...tenon),motif,chev,def:res.feuilles.flatMap(f=>f.passes.flatMap(t=>['coupe','vide'].flatMap(g=>fichierPosition(t.e,t.r,0,g).defauts))),trous:P.map(x=>x.trous.length),plaqueCoupe:Math.abs(aireCl(versCl(res.plaques[0].r.contourCoupe)))>Math.abs(aireCl(F[0]))};},[l,h,dent,fondH,ep,jeu,feuille]);
+      const nom=`photophore ${l}x${h}x${ep}`;test(nom+' : pièces',!q.bloque&&q.noms==='Face 1,Face 2,Face 3,Face 4,Fond'&&!q.def.length&&q.chev===0&&q.plaqueCoupe,JSON.stringify(q));
+      test(nom+' : coins emboîtés',q.deux===0&&q.vide<=(q.dents.n-1)*jeu/h+0.01&&q.dents.n%2===1&&q.dents.n>=3,[q.deux,q.vide]);test(nom+' : fond dans ses fentes',q.fond.every(v=>Math.abs(v-l)<0.01)&&q.fe.every(f=>Math.abs(f[0]-q.tenon-jeu)<0.01&&Math.abs(f[1]-ep-jeu)<0.01&&Math.abs(f[2]-fondH)<0.01&&Math.abs(f[3]-l/2)<0.01),JSON.stringify([q.fe[0],q.tenon]));
+      test(nom+' : dessin loin des dents et du fond',q.motif.every(b=>b.x0>=ep+4.9&&b.x1<=l-ep-4.9&&b.y0>=fondH+ep+jeu+4.9),JSON.stringify(q.motif[0]));
+    }
+    test('photophore : trop grand refusé',await p.evaluate(()=>{Object.assign(etat.lightbox,{phl:380,phh:380,feuille:'30x30'});valider();calculMaintenant();return res.bloque&&res.alertes.some(a=>/une face ne tient pas/.test(a.texte));}));test('photophore : trop étroit refusé',await p.evaluate(()=>{Object.assign(etat.lightbox,{phl:60,phh:100});etat.decoupe.epaisseur=5;valider();calculMaintenant();return res.bloque;}));
+    await p.evaluate(()=>{Object.assign(etat.lightbox,{phl:100,phh:120,dent:12,fondH:8,jeu:0.1});etat.decoupe.epaisseur=3;poserCase(2,{cadrage:'contenir',nom:'losange',l:100,h:100,c:[[50,5,95,50,50,95,5,50]]});valider(true);calculMaintenant();mode='lightbox';majVue();recentrer();});await p.waitForTimeout(300);if(CAP)await p.screenshot({path:CAP+'/photophore.png'});
+    // Tourner, allumer, puis passer dans un lot et rouvrir
+    const pix=()=>p.evaluate(()=>toile.toDataURL().length);const a=await pix();await p.locator('#curseur').fill('30');await p.waitForTimeout(200);test('photophore : tourne',await p.locator('#rang').textContent()==='108°'&&await pix()!==a);
+    test('photophore : dans un lot',await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat))),R=calculerLot({l:300,h:390,bord:5,ecart:4,tourner:true},[{nom:'P',n:1,e}],etat);return !R.refus&&R.feuilles.length===1&&R.feuilles[0].pieces.length===5;}));
+    test('photophore : relu à l’identique',await p.evaluate(()=>JSON.stringify(normaliser(JSON.parse(JSON.stringify(etat))).lightbox)===JSON.stringify(etat.lightbox)));test('photophore : vignette',await p.evaluate(()=>vignetteProjet().length>1000));
+    await p.getByLabel('Montage',{exact:true}).selectOption('peignes');await p.waitForTimeout(500);test('photophore : retour aux peignes',await p.evaluate(()=>!res.bloque&&res.feuilles.flatMap(f=>f.pieces).filter(x=>/^Peigne/.test(x.nom)).length===2&&etat.lightbox.n===4));
   }
   // Pions : mêmes trous dans toutes les couches et les cadres, un trou décalé, pièce d'essai
   if(PARTIE==='pions'){
