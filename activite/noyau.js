@@ -731,51 +731,49 @@ function rcNouveau() { return { l: [], b: null }; }
 function rcAjouter(c, t, x, y, z) { const k = Math.floor(t / 100), b = c.b; if (b && b.k === k) { b.n++; b.x += x; b.y += y; b.z += z; return; } if (b) c.l.push([b.k * 100 + 50, b.x / b.n, b.y / b.n, b.z / b.n]); c.b = { k, n: 1, x, y, z }; }
 function rcMoy(u, w) { const n = u.length, h = Math.max(0, Math.floor(w / 2)), r = new Array(n); let s = 0, a = 0, b = -1; for (let i = 0; i < n; i++) { const d = Math.max(0, i - h), f = Math.min(n - 1, i + h); while (b < f) s += u[++b]; while (a < d) s -= u[a++]; r[i] = s / (f - d + 1); } return r; }
 function rcRang(l, q) { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0; }
-/* une série = les mesures de « de » à « a » (ms). Rend { n, t: heure de chaque répétition, per: secondes par répétition, net: régularité 0 à 100 } */
+/* une série = les mesures de « de » à « a » (ms). Rend { n, t: heure de chaque répétition, per: secondes par répétition, net: régularité 0 à 100, amp: force }.
+   Réglé le 24/12/2026 sur 12 vraies séries de Frédéric (7 exercices). Idée : chercher le rythme auquel le mouvement se répète LOCALEMENT ;
+   prendre la barre ou se relever ne se répète pas, donc ne compte pas. */
 function rcCompter(l, de, a) {
   const vide = { n: 0, t: [], per: 0, net: 0, amp: 0 }, P = l.filter(p => p[0] >= de && p[0] <= a); if (P.length < 12) return vide;
   const t0 = P[0][0], N = Math.min(6000, Math.floor((P[P.length - 1][0] - t0) / 100) + 1), X = [[], [], []]; let j = 0;
   for (let i = 0; i < N; i++) { const t = t0 + i * 100; while (j < P.length - 2 && P[j + 1][0] <= t) j++; const p = P[j], q = P[j + 1], u = Math.max(0, Math.min(1, (t - p[0]) / Math.max(1, q[0] - p[0]))); for (let k = 0; k < 3; k++) X[k].push(p[k + 1] + (q[k + 1] - p[k + 1]) * u); }
   const g = rcRang(P.map(p => Math.sqrt(p[1] * p[1] + p[2] * p[2] + p[3] * p[3])), 0.5) || 1;
-  const filtreBrut = (lisse, tend) => X.map(x => { const s = rcMoy(x, lisse), m = rcMoy(s, tend); return s.map((v, i) => (v - m[i]) / g); });
-  const filtre = (lisse, tend) => { const U = filtreBrut(lisse, tend), n = U[0].map((_, i) => Math.sqrt(U[0][i] * U[0][i] + U[1][i] * U[1][i] + U[2][i] * U[2][i])), lim = 2.2 * rcRang(n, 0.6); for (let i = 0; i < N; i++) if (n[i] > lim) for (let k = 0; k < 3; k++) U[k][i] *= lim / n[i]; return U; };
-  /* 1. le rythme : à quel décalage le mouvement se ressemble-t-il le plus ? */
-  const U = filtre(3, 61), r = []; let r0 = 0; for (let i = 0; i < N; i++) for (let k = 0; k < 3; k++) r0 += U[k][i] * U[k][i]; r0 = r0 / N || 1e-9;
-  if (Math.sqrt(r0) < 0.008) return vide;
-  const L = Math.min(65, Math.floor(N * 0.6)); for (let d = 0; d <= L; d++) { let s = 0; if (d >= 4) for (let i = 0; i + d < N; i++) s += U[0][i] * U[0][i + d] + U[1][i] * U[1][i + d] + U[2][i] * U[2][i + d]; r.push(s / (N - d) / r0); }
-  const pics = []; for (let d = 5; d < L; d++) if (r[d] > r[d - 1] && r[d] >= r[d + 1] && r[d] > 0.2) pics.push(d); const best = Math.max(0, ...pics.map(d => r[d])), T = pics.find(d => r[d] >= 0.72 * best) || 0;
-  const per = T || 20;
-  /* 2. la direction qui bouge le plus, à ce rythme */
-  const V = filtre(Math.max(1, Math.round(per / 4)), Math.round(per * 1.5) | 1), C = [0, 1, 2].map(p => [0, 1, 2].map(q => { let s = 0; for (let i = 0; i < N; i++) s += V[p][i] * V[q][i]; return s; }));
-  let w = C[C[0][0] >= C[1][1] && C[0][0] >= C[2][2] ? 0 : C[1][1] >= C[2][2] ? 1 : 2].slice(); for (let i = 0; i < 15; i++) { const m = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) || 1; w = w.map(x => x / m); w = [0, 1, 2].map(p => C[p][0] * w[0] + C[p][1] * w[1] + C[p][2] * w[2]); }
-  { const m = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) || 1; w = w.map(x => x / m); } const p = []; for (let i = 0; i < N; i++) p.push(V[0][i] * w[0] + V[1][i] * w[1] + V[2][i] * w[2]);
-  /* 3. les va-et-vient : une bosse puis un creux, assez grands tous les deux */
-  const A = rcRang(p.map(Math.abs), 0.75); if (A < 0.01) return vide; const h = 0.45 * A, B = []; let cur = null;
-  for (let i = 0; i < N; i++) { const s = p[i] > h ? 1 : p[i] < -h ? -1 : 0; if (!s) continue; if (!cur || cur.s !== s) { if (cur) B.push(cur); cur = { s, i, v: Math.abs(p[i]), a: i, z: i }; } else { cur.z = i; if (Math.abs(p[i]) > cur.v) { cur.v = Math.abs(p[i]); cur.i = i; } } } if (cur) B.push(cur);
-  /* deux bosses trop proches n'en font qu'une */
-  for (let i = 1; i + 1 < B.length;) { if (B[i + 1].i - B[i - 1].i < 0.5 * per && B[i].v < 0.7 * Math.max(B[i - 1].v, B[i + 1].v)) { const x = B[i - 1], y = B[i + 1]; if (y.v > x.v) { x.v = y.v; x.i = y.i; } x.z = y.z; B.splice(i, 2); } else i++; }
-  /* mise en place et relâchement : bosses isolées aux deux bouts */
-  while (B.length > 3 && B[1].i - B[0].i > 1.3 * per) B.shift(); while (B.length > 3 && B[B.length - 1].i - B[B.length - 2].i > 1.3 * per) B.pop();
-  if (B.length < 2) return vide;
-  /* 4. bosses ou creux ? Leur nombre peut différer d'un : le temps passé à bouger départage */
-  const H = B.filter(b => b.s > 0), K = B.filter(b => b.s < 0), vit = [0]; for (let i = 1; i < N; i++) vit.push(Math.abs(p[i] - p[i - 1])); const vl = rcMoy(vit, Math.max(3, Math.round(per / 3))), sv = 0.3 * rcRang(vl, 0.7);
-  let s = Math.max(0, B[0].a), e = Math.min(N - 1, B[B.length - 1].z); for (let q = 0; q < 0.6 * per && s > 0 && vl[s - 1] > sv; q++) s--; for (let q = 0; q < 0.6 * per && e < N - 1 && vl[e + 1] > sv; q++) e++;
-  let dur = e - s; for (let i = 1; i < B.length; i++) dur -= Math.max(0, B[i].i - B[i - 1].i - 1.1 * per); const med = []; [H, K].forEach(x => { for (let i = 1; i < x.length; i++) med.push(x[i].i - x[i - 1].i); }); const m = med.length ? rcRang(med, 0.5) : per, vise = dur / m - 0.5;
-  const R = Math.abs(H.length - vise) < Math.abs(K.length - vise) ? H : Math.abs(H.length - vise) > Math.abs(K.length - vise) ? K : rcRang(H.map(b => b.v), 0.5) >= rcRang(K.map(b => b.v), 0.5) ? H : K;
+  const filtre = (d) => X.map(x => { const s = rcMoy(x, Math.max(1, Math.round(d / 4))), m = rcMoy(s, Math.round(1.5 * d) | 1); return s.map((v, i) => (v - m[i]) / g); });
+  /* 1. ressemblance locale à chaque décalage d (en dixièmes de seconde) : S[i] de −1 à 1 */
+  const local = (d) => { const V = filtre(d), e = [], c = []; for (let i = 0; i < N; i++) { e.push(V[0][i] * V[0][i] + V[1][i] * V[1][i] + V[2][i] * V[2][i]); if (i + d < N) c.push(V[0][i] * V[0][i + d] + V[1][i] * V[1][i + d] + V[2][i] * V[2][i + d]); }
+    const w = Math.max(8, d), C = rcMoy(c, w), E = rcMoy(e, w), S = []; let s = 0; for (let i = 0; i + d < N; i++) { const r = E[i] > 1.5e-4 && E[i + d] > 1.5e-4 ? C[i] / Math.sqrt(E[i] * E[i + d]) : 0; S.push(r); if (r > 0.5) s += r; } return { V, S, E, s }; };
+  let per = 0, best = 0; const M = Math.min(65, Math.floor(N * 0.6)), sc = []; for (let d = 5; d <= M; d++) sc[d] = local(d).s; for (let d = 6; d < M; d++) if (sc[d] >= sc[d - 1] && sc[d] >= sc[d + 1] && sc[d] > best) { best = sc[d]; per = d; }
+  if (!per || best < 0.8 * per) return vide;
+  /* 2. les moments où ça se répète, réunis si la pause entre deux est courte */
+  const L = local(per), S = L.S.slice(), Q = S.map(() => per), Z = []; while (S.length < N) { S.push(0); Q.push(per); }   /* le rythme peut ralentir ou accélérer : on accepte les rythmes voisins */
+  for (let d = Math.max(5, Math.round(0.8 * per)); d <= Math.min(N - 3, Math.round(1.4 * per)); d += Math.max(1, Math.round(per / 10))) local(d).S.forEach((r, i) => { if (r > S[i] + 0.05) { S[i] = r; Q[i] = d; } });
+  S.forEach((r, i) => { if (r <= 0.5) return; const z = Z[Z.length - 1]; if (z && i - z.b <= 2.5 * per) { z.t += (i - z.b) / Q[i]; z.b = i; z.m += r; } else Z.push({ a: i, b: i, m: r, t: 0 }); }); if (!Z.length) return vide;
+  const z = Z.reduce((x, y) => y.m > x.m ? y : x), da = Math.max(0, z.a - Math.round(0.4 * per)), fin = Math.min(N - 1, z.b + Q[z.b]), db = Math.min(N - 1, fin + Math.round(0.4 * per)), V = L.V;
+  /* 3. la direction qui bouge le plus pendant ces moments */
+  const C = [0, 1, 2].map(p => [0, 1, 2].map(q => { let s = 0; for (let i = z.a; i <= fin; i++) s += V[p][i] * V[q][i]; return s; }));
+  let w = C[C[0][0] >= C[1][1] && C[0][0] >= C[2][2] ? 0 : C[1][1] >= C[2][2] ? 1 : 2].slice(); const norme = () => { const m = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]) || 1; w = w.map(x => x / m); }; for (let i = 0; i < 15; i++) { norme(); w = [0, 1, 2].map(p => C[p][0] * w[0] + C[p][1] * w[1] + C[p][2] * w[2]); } norme();
+  const p = []; for (let i = 0; i < N; i++) p.push(V[0][i] * w[0] + V[1][i] * w[1] + V[2][i] * w[2]);
+  /* 4. bosses et creux : un par répétition, écartés d'au moins un demi-rythme */
+  const A = rcRang(p.slice(z.a, fin + 1).map(Math.abs), 0.75), sommets = (s) => { const c = []; for (let i = Math.max(1, da); i < Math.min(N - 1, db); i++) { const v = s * p[i]; if (v > 0.3 * A && v >= s * p[i - 1] && v > s * p[i + 1]) c.push({ i, v }); } c.sort((x, y) => y.v - x.v); const r = []; c.forEach(x => { if (!r.some(y => Math.abs(y.i - x.i) < 0.6 * per)) r.push(x); }); r.sort((x, y) => x.i - y.i); const m = rcRang(r.map(x => x.v), 0.5);
+    while (r.length > 2 && (r[0].v < 0.55 * m || r[0].v > 2.2 * m)) r.shift(); while (r.length > 2 && (r[r.length - 1].v < 0.55 * m || r[r.length - 1].v > 2.2 * m)) r.pop(); return r; };
+  const H = sommets(1), K = sommets(-1), reg = (r) => { if (r.length < 3) return 9; const d = r.slice(1).map((x, i) => x.i - r[i].i), m = d.reduce((a, x) => a + x, 0) / d.length; return Math.sqrt(d.reduce((a, x) => a + (x - m) * (x - m), 0) / d.length) / m; };
   /* 5. aux deux bouts, un geste qui ne ressemble pas aux autres (prendre la barre, se relever) n'est pas une répétition */
-  const W = filtreBrut(Math.max(1, Math.round(per / 4)), Math.round(per * 1.5) | 1), dm = Math.max(3, Math.round(m / 2)), forme = (b) => { const f = []; for (let k = 0; k < 3; k++) for (let i = -dm; i <= dm; i++) { const x = b.i + i; f.push(x >= 0 && x < N ? W[k][x] : 0); } return f; };
-  const pareil = (f, c) => { let x = 0, y = 0, z = 0; for (let i = 0; i < f.length; i++) { x += f[i] * c[i]; y += f[i] * f[i]; z += c[i] * c[i]; } return { r: x / Math.sqrt(y * z || 1e-9), q: Math.sqrt(y / (z || 1e-9)) }; };
-  if (R.length >= 4) for (let tour = 0; tour < 2 && R.length >= 4; tour++) { const F = R.map(forme), c = F[0].map((_, i) => rcRang(F.map(f => f[i]), 0.5)), bon = (f) => { const x = pareil(f, c); return x.r > 0.8 && x.q > 0.45 && x.q < 1.9; }; let ote = false; if (!bon(F[0])) { R.shift(); ote = true; } if (R.length > 3 && !bon(F[F.length - 1])) { R.pop(); ote = true; } if (!ote) break; }
-  return { n: R.length, t: R.map(b => t0 + b.i * 100), per: Math.round(m) / 10, net: Math.max(0, Math.min(100, Math.round(100 * best))), amp: Math.round(A * 1000) };
+  const dm = Math.max(3, Math.round(per / 2)), nettoyer = (r) => { for (let tour = 0; tour < 2 && r.length >= 4; tour++) { const F = r.map(b => { const f = []; for (let k = 0; k < 3; k++) for (let i = -dm; i <= dm; i++) { const x = b.i + i; f.push(x >= 0 && x < N ? V[k][x] : 0); } return f; }), c = F[0].map((_, i) => rcRang(F.map(f => f[i]), 0.5));
+    const bon = (f) => { let x = 0, y = 0, z = 0; for (let i = 0; i < f.length; i++) { x += f[i] * c[i]; y += f[i] * f[i]; z += c[i] * c[i]; } const q = Math.sqrt(y / (z || 1e-9)); return x / Math.sqrt(y * z || 1e-9) > 0.7 && q > 0.45 && q < 1.9; }; let ote = false; if (!bon(F[0])) { r.shift(); ote = true; } if (r.length > 3 && !bon(F[F.length - 1])) { r.pop(); ote = true; } if (!ote) break; } return r; };
+  nettoyer(H); nettoyer(K); const R = (() => { const v = z.t + 1 - 0.4, a = Math.abs(H.length - v), b = Math.abs(K.length - v); return a < b ? H : b < a ? K : reg(H) <= reg(K) ? H : K; })();
+  return { n: R.length, t: R.map(b => t0 + b.i * 100), per: Math.round(per) / 10, net: Math.max(0, Math.min(100, Math.round(100 * z.m / (z.b - z.a + 1)))), amp: Math.round(A * 1000) };
 }
 // <<< compteur commun
 /* « Sans toucher » : la série commence sans compter de répétition ; les appuis restent possibles */
 function repsDebutGo(st, maintenant, fc) { if (!repsDebutSerie(st, maintenant, fc)) return false; repsCourant(st).cur.go = true; st.dernierAppui = 0; return true; }
 /* quel capteur croire pour cet exercice ? D'abord ce qu'il a validé (écart moyen des 10 dernières séries, au moins 3), sinon le bon sens */
 const CAP_NOMS = { m: "⌚ Montre", c: "❤️ Ceinture", t: "👆 Appuis" };
-function capSeries(base, exo) { const r = []; paires(base.courses).forEach(({ n }) => { const e = n.pompes && exo === "Pompes" ? n.pompes : n.reps && n.reps.exo === exo ? n.reps : null; if (e && Array.isArray(e.caps)) e.caps.forEach(x => { if (x && x.ok && x.v > 0) r.push(x); }); }); return r; }
-function capFiable(base, exo, encours) { const l = capSeries(base, exo).concat((encours || []).filter(x => x && x.ok && x.v > 0)).slice(-10), ec = (k) => { const x = l.filter(y => y[k] != null); return x.length >= 3 ? { n: x.length, e: x.reduce((a, y) => a + Math.abs(y[k] - y.v), 0) / x.length } : null; }, m = ec("m"), c = ec("c");
+function capSeries(base, exo) { const r = []; paires(base.courses).forEach(({ n }) => { const e = n.pompes && exo === "Pompes" ? n.pompes : n.reps && n.reps.exo === exo ? n.reps : null; if (e && Array.isArray(e.caps)) e.caps.forEach(x => { if (x && x.ok && x.v > 0 && x.alg === 2) r.push(x); }); }); return r; }   // alg 2 = calcul réglé sur sa 1re vraie séance (24/12/2026) ; les essais d'avant faussaient la justesse
+function capFiable(base, exo, encours) { const l = capSeries(base, exo).concat((encours || []).filter(x => x && x.ok && x.v > 0 && x.alg === 2)).slice(-10), ec = (k) => { const x = l.filter(y => y[k] != null); return x.length >= 3 ? { n: x.length, e: x.reduce((a, y) => a + Math.abs(y[k] - y.v), 0) / x.length } : null; }, m = ec("m"), c = ec("c");
   const bras = /tirage|rowing|traction|biceps|curl|face pull|élévation|elevation|latéral|triceps|rotation|développé|developpe|swing/i.test(exo), avis = bras ? "m" : "c"; if (m && c && m.e !== c.e) return { k: m.e < c.e ? "m" : "c", appris: true, m, c }; return { k: avis, appris: false, m, c }; }
+/* biceps, élévations : le buste bouge à la montée ET à la descente, la ceinture compte double. Si la montre a vu deux fois moins, deux fois plus lentement, on divise. */
+function capMoitie(c, m) { if (!c || !m || !(m.n >= 4) || !(c.n > 0) || !(c.per > 0) || !(m.per > 0)) return c; const q = c.n / m.n, p = m.per / c.per; return q > 1.7 && q < 2.4 && p > 1.7 && p < 2.4 ? Object.assign({}, c, { n: Math.round(c.n / 2), t: c.t.filter((_, i) => i % 2 === 0).slice(0, Math.round(c.n / 2)), per: Math.round(c.per * 20) / 10, moitie: true }) : c; }
 /* le nombre proposé : les appuis s'il a touché l'écran pour (presque) chaque répétition, sinon le capteur le plus fiable */
 function capPropose(cap, k) { const s = Math.max(cap.m || 0, cap.c || 0), a = cap[k], b = cap[k === "m" ? "c" : "m"]; if (cap.t && cap.t >= 0.6 * s) return { v: cap.t, src: "t" }; if (a) return { v: a, src: k }; if (b) return { v: b, src: k === "m" ? "c" : "m" }; return { v: cap.t || 0, src: "t" }; }
 /* les heures des n répétitions retenues : celles du capteur choisi si le nombre est le même, sinon réparties régulièrement */
@@ -784,7 +782,7 @@ function capHeures(b, sr, v, src, tps, fin) { const l = (src === "t" ? sr.appuis
    cap = { m, c, t } (null = capteur absent), tps = { m: [s…], c: [s…] } en secondes depuis le début de l'exercice */
 function repsFinCap(st, maintenant, fc, cap, tps, k) { const b = repsCourant(st); if (!b || b.phase !== "serie" || !b.cur) return null; const sr = b.cur, p = capPropose(cap, k); if (!(p.v > 0)) return null;
   sr.appuis = sr.tl.slice(); sr.finT = r1(repsT(b, maintenant)); const av = { record: b.record, repos: b.debutRepos }, h = capHeures(b, sr, p.v, p.src, tps, sr.finT); sr.tl = h.tl; if (!h.pile) sr.declare = true; if (!repsFinSerie(st, maintenant, fc)) return null;
-  b.debutRepos = sr.finT; sr.cap = Object.assign({}, cap, { v: p.v, src: p.src, ok: false }); sr.capAv = av; b.attendDiff = true; return p; }
+  b.debutRepos = sr.finT; sr.cap = Object.assign({}, cap, { alg: 2, v: p.v, src: p.src, ok: false }); sr.capAv = av; b.attendDiff = true; return p; }
 /* corrige la dernière série : nouveau nombre et / ou comptes arrivés en retard ; ok = validé par lui */
 function repsCapMaj(st, i, v, src, cap, tps, ok) { const b = repsCourant(st), sr = b && b.series[i]; v = Math.round(Number(v)); if (!sr || !sr.cap || !(v > 0) || v > 1000) return false;
   if (cap) Object.assign(sr.cap, cap); const h = capHeures(b, sr, v, src, tps, sr.finT); sr.tl = h.tl; if (h.pile) delete sr.declare; else sr.declare = true; sr.man = 0; sr.cap.v = v; sr.cap.src = src; if (ok) sr.cap.ok = true;
@@ -2101,7 +2099,7 @@ function lignesTennis(R) { const C = R && R.coups, D = R && R.depl, T = []; if (
   if (D) { T.push("", "👟 DÉPLACEMENTS (Pod 2, estimation) : " + kmTxt(D.total) + " · " + nb(D.pas) + " pas", "Type | temps | distance"); Object.keys(DEPL_NOMS).forEach(c => { const x = D.cat[c]; if (x) T.push(DEPL_NOMS[c] + " | " + chrono(x.s) + " | " + (c === "arret" || c === "sur" ? "–" : nb(x.m) + " m")); });
     T.push(!D.ceinture ? "Sans ceinture : types de déplacement impossibles." : !D.appris ? "Types pas encore appris : fais la série Déplacements de la montre pendant la séance." : "Tri latéral / avant-arrière : " + D.juste + " % juste sur la série d'apprentissage" + (D.juste < 80 ? " (peu fiable)" : "")); }
   return T; }
-const N = { serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { capMoitie, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
