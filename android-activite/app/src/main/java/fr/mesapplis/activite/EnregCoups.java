@@ -112,6 +112,12 @@ final class EnregCoups {
         return r.toString();
     }
 
+    /** Début de la partie la plus récente dans ces paquets (0 si aucune). */
+    static long plusRecente(String corps) {
+        long m = 0; try { JSONArray l = new JSONObject(corps).getJSONArray("notes"); for (int i = 0; i < l.length(); i++) { JSONObject n = l.getJSONObject(i); if ("coupL".equals(n.optString("type"))) m = Math.max(m, n.optLong("t")); } } catch (Exception ignored) {}
+        return m;
+    }
+
     /** Paquets de la montre : gardés même si l'écran du téléphone est fermé. */
     static String recevoir(Context app, String corps) {
         JSONArray recus = new JSONArray();

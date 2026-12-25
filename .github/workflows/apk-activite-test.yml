@@ -85,6 +85,8 @@ jobs:
         run: node activite/tests/test-tennis.js
       - name: Tester 🎾 l'extension en mode Tennis (fausse montre)
         run: node activite/tests/test-tennis-ext.js
+      - name: Tester l'alerte « montre muette » au tennis (essai 135)
+        run: node activite/tests/test-suivi-montre.js
       - name: Tester 🔢 les compteurs montre + ceinture (calcul, série, extension avec une fausse montre)
         run: node activite/tests/test-compter.js
       - name: Tester 🧍 l'avatar (mouvements, corps 3D)

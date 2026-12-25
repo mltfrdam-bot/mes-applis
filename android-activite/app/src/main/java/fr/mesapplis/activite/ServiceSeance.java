@@ -693,6 +693,21 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         h.post(() -> { zone.regler(z.optBoolean("on", false), z.optInt("bas", 120), z.optInt("haut", 138), z.optInt("delai", 10)); if (zone.on) initVoix(); });
     }
 
+    // ---------- ⌚ Essai 135 : la montre ne répond plus pendant un tennis ----------
+    private final SuiviMontre suiviMontre = new SuiviMontre();
+    private static boolean tennis(Enregistreur e) { return e != null && "tennis".equals(e.activite()); }
+    /** Un message de la montre. partie = début de la partie comptée par la montre (paquet de coups), 0 pour un simple contact. */
+    static void montreContact(long partie) {
+        ServiceSeance s = actif; Enregistreur e = s == null ? null : s.enr; if (!tennis(e)) return;
+        s.suiviMontre.contact(e.debut, System.currentTimeMillis(), partie >= e.debut - 5000 && partie > 0);
+    }
+    private void montreSeconde(long maintenant) {
+        Enregistreur e = enr; if (!tennis(e) || NoteVocale.actif != null) return;
+        int r = suiviMontre.seconde(e.debut, maintenant); if (r == SuiviMontre.RIEN) return;
+        vibrer(r == SuiviMontre.MUETTE ? new long[]{0, 600, 200, 600, 200, 600} : new long[]{0, 100, 100, 100});
+        annoncer(SuiviMontre.phrase(r));
+    }
+
     /** Chaque seconde. La zone ne parle que pendant le footing : marcher, se ravitailler ou accélérer fort sont voulus. */
     private void zoneSeconde(long maintenant) {
         Enregistreur e = enr;
@@ -1029,6 +1044,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             { Pod pd = pod; if (pd != null) pd.tic(maintenant); }
             if (repsDebut > 0 && maintenant - repsVu > 600000) repsArreter();   // page fermée depuis 10 min
             zoneSeconde(maintenant);
+            montreSeconde(maintenant);
             Velo v = velo;
             if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
             if (v != null && e != null && plan != null) planSeconde(maintenant);
@@ -1142,7 +1158,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             else { double sec = (maintenant - g.debut) / 1000.0 - g.premier(), d = g.distance(), td = g.tourDist();
                 sb.append(",\"f\":").append(f.etatJson(sec, d, f.prevision(sec, d), td > 0 ? 0 : -1, td)).append('}'); }
         }
-        if (enr != null && "tennis".equals(enr.activite())) sb.append(",\"coupsM\":").append(EnregCoups.directJson());
+        if (enr != null && "tennis".equals(enr.activite())) sb.append(",\"coupsM\":").append(EnregCoups.directJson()).append(",\"montreMuette\":").append(suiviMontre.muette(enr.debut, System.currentTimeMillis()));
         { Pod pd = pod; if (pd != null) sb.append(",\"pod\":{\"texte\":").append(Json.texte(lienPod.texte())).append(',').append(pd.etatJson(maintenant)).append('}'); }
         Velo v = velo;
         if (v != null) {
@@ -1594,6 +1610,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         Velo v = velo;
         String nom = ecrireEnregistrement(dossier, e.debut, avecPod(avecVelo(e.terminer(fin, "APK " + version, g == null ? null : avecFantome(g.resumeJson(fin), fantome)), v), podResume(fin)));
         if (nom.isEmpty()) return "";
+        if (tennis(e)) { String b = suiviMontre.bilan(e.debut, fin); if (!b.isEmpty()) LienMontre.noterReleve(this, b); }
         velo = null;
         arreterPod();
         if (v != null) { try { kickr.arreter(); } catch (Exception ignored) {} }

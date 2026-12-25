@@ -43,6 +43,16 @@ public class LienMontre {
         t.start();
     }
 
+    /** Ligne ajoutée par le téléphone au relevé de la montre (reprise dans « 📋 Tout pour Claude »). */
+    static void noterReleve(Context app, String texte) {
+        synchronized (LienMontre.class) {
+            try (FileOutputStream o = new FileOutputStream(fichier(app), true)) {
+                long t = System.currentTimeMillis();
+                o.write((new org.json.JSONObject().put("recu", t).put("note", new org.json.JSONObject().put("id", "tel-" + t).put("t", t).put("type", "sonde").put("texte", texte)).toString() + "\n").getBytes(StandardCharsets.UTF_8));
+            } catch (Exception ignored) {}
+        }
+    }
+
     private static void repondre(Context app, Socket s) throws Exception {
         java.io.InputStream in = s.getInputStream();
         java.io.ByteArrayOutputStream tete = new java.io.ByteArrayOutputStream();
@@ -63,6 +73,7 @@ public class LienMontre {
         String rep;
         if (ligne1.startsWith("POST /montre") && (corps.contains("\"type\":\"coup\"") || corps.contains("\"type\":\"coupL\""))) {   // 🎾 enregistreur de coups : gros paquets, gardés à part
             rep = EnregCoups.recevoir(app, corps);
+            if (corps.contains("\"type\":\"coupL\"")) ServiceSeance.montreContact(EnregCoups.plusRecente(corps));   // ⌚ essai 135 : la montre compte dans cette séance
         } else if (ligne1.startsWith("POST /montre")) {
             org.json.JSONArray recusTest = new org.json.JSONArray();   // 🧪 notes du Test montre : confirmées à la montre, jamais rangées
             String vrai = sansTest(corps, recusTest);
@@ -92,7 +103,7 @@ public class LienMontre {
             rep = ServiceSeance.fantomeMontre(app);
         } else if (ligne1.startsWith("GET /etat")) {
             rep = TestMontre.actif() ? TestMontre.etat() : EnregReps.avecReps(avecFantomeEnvoye(app, ServiceSeance.etatMontre()));
-            EnregReps.demande();
+            EnregReps.demande(); ServiceSeance.montreContact(0);
         } else {
             rep = "{\"ok\":true,\"message\":\"Journal ESSAI à l'écoute\"}";
         }
