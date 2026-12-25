@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.9';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.0';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9656,7 +9656,7 @@ function construire(){
       outil('Retoucher l’image',()=>{const T=res.tableaux.filter(t=>imageDe(etat,t.n));if(!T.length)return retoucherImage(0);const c=el('select',{ariaLabel:'Image à retoucher',className:'large'},...T.sort((a,b)=>a.n-b.n).map(t=>el('option',{value:t.n},`${etat.lightbox.actif?'Couche':'Case'} ${t.n} : ${imageDe(etat,t.n).nom}`)),...(etat.image.c.length?[el('option',{value:0},`Image principale : ${etat.image.nom}`)]:[]));fenetre('Quelle image ?',[c],()=>{retoucherImage(+c.value);});},'Gomme, pinceau, zone et morceau entier, au doigt : efface un détail, relie deux traits, garde une seule partie.'),
       outil('Enlever un trou au doigt',()=>changerModeTrous(!modeTrous),'Touche un trou de l’aperçu : il reste en bois, il n’est pas découpé. Touche-le encore pour le remettre. Le bouton « Trous » de l’aperçu fait la même chose.'),
       outil('Ma banque d’images',()=>ouvrirBanque(0),'Tes images rangées dans l’appli, avec leurs réglages. Tu peux en ajouter, les classer et supprimer celles qui ne servent pas.'),
-      outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),siVisible(outil('Modifier les deux panneaux',modifierPaire,'Rouvre les deux panneaux créés ensemble : tu passes de l’un à l’autre, puis Valider remet les deux à jour.',true),()=>!!casesPaire()),
+      outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),siVisible(outil('Modifier les deux panneaux',modifierPaire,'Rouvre les deux panneaux créés ensemble : tu passes de l’un à l’autre, puis Valider remet les deux à jour.',true),()=>!!casesPaire()),outil('Garder ce dessin dans ma banque',garderDessin,'Range le dessin comme tu le vois ici, avec tes retouches et les trous enlevés. L’image d’origine ne change pas.'),
       siVisible(outil('Adapter le panneau à l’image',()=>{
         const i=etat.image,p=etat.panneau;if(!i.c.length)return informer('Importe d’abord une image.');
         const ga=i.ecart/100*i.l,L=i.nx*i.l+(i.nx-1)*ga,H=i.ny*i.h+(i.ny-1)*ga,h=arrondir((p.l-p.mg-p.md)*H/L+p.mh+p.mb,0);
@@ -11133,6 +11133,29 @@ async function garderDansBanque(source,g){
       s={nom:source.nom,dessin:d,l:d.width,h:d.height,svg:false};q.cadre={x0:c.x0-x,y0:c.y0-y,x1:c.x1-x,y1:c.y1-y};q.effaces=(q.effaces||[]).map(p=>[p[0]-x,p[1]-y]);}
     const e=await rangerImage(s,'',q);informer(e==='double'?'Cette image est déjà dans ta banque.':'Image rangée dans ta banque.');return true;
   }catch(_){refusBanque();return false;}
+}
+/* Le dessin du projet, tel qu'il est posé, en SVG : l'image d'origine n'est pas nécessaire */
+function dessinSvg(n){
+  const propre=n?imageDe(etat,n):null,im=propre||etat.image,P=(propre||etat.ponts).pleins||[],seule=propre||im.nx*im.ny===1,chemin=l=>{const c=[];for(let i=0;i<l.length;i+=2)c.push([l[i],l[i+1]]);return versCl(c);};
+  let V=regions(CL.ClipType.ctUnion,CL.Clipper.SimplifyPolygons(videsRonds(im,1,0).map(chemin),CL.PolyFillType.pftEvenOdd),[]);
+  // Les trous enlevés au doigt restent en bois
+  if(seule)for(const q of P){const c={X:Math.round((q[0]+im.l/2)*U),Y:Math.round((q[1]+im.h/2)*U)};V=V.filter(t=>!(CL.Clipper.PointInPolygon(c,t.cl)&&!t.iles.some(l=>CL.Clipper.PointInPolygon(c,l))));}
+  if(!V.length)return '';
+  const d=V.flatMap(t=>[t.cl,...t.iles]).map(c=>'M'+c.map(p=>nb(p.X/U)+' '+nb(im.h-p.Y/U)).join('L')+'Z').join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${nb(im.l)}" height="${nb(im.h)}" viewBox="0 0 ${nb(im.l)} ${nb(im.h)}"><rect width="100%" height="100%" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="${d}"/></svg>`;
+}
+function garderDessin(){
+  const T=res.tableaux.filter(t=>{const q=imageDe(etat,t.n);return q&&q.c.length&&q.nom!==CADRE_SEUL;}).map(t=>t.n).sort((a,b)=>a-b),L=[...T.map(n=>[n,`${etat.lightbox.actif?'Couche':'Case'} ${n} : ${imageDe(etat,n).nom}`]),...(etat.image.c.length&&(!T.length||res.tableaux.some(t=>!imageDe(etat,t.n)))?[[0,`Image principale : ${etat.image.nom}`]]:[])];
+  if(!L.length)return informer('Importe d’abord une image.');
+  const ou=el('select',{ariaLabel:'Dessin à garder',className:'large'},...L.map(([v,t])=>el('option',{value:v},t))),nomDe=()=>((+ou.value?imageDe(etat,+ou.value):etat.image).nom.replace(/\.\w+$/,'')+' modifié').slice(0,80),nom=el('input',{type:'text',maxLength:80,ariaLabel:'Nom dans la banque',value:nomDe()}),c=champCategorie();ou.addEventListener('change',()=>{nom.value=nomDe();});
+  fenetre('Garder dans ma banque',[...(L.length>1?[ou]:[]),el('label',{},'Nom',nom),c.n,el('p',{className:'aide'},'La banque garde seulement le dessin. Les ponts et la taille du panneau restent dans « Mes projets ».')],()=>{
+    const x=dessinSvg(+ou.value);if(!x){informer('Ce dessin n’a plus aucun trou.');return false;}
+    (async()=>{
+      try{const s=await lireImage(new File([x],'dessin.svg',{type:'image/svg+xml'}));s.nom=nom.value.trim()||nomDe();s.fichier=new Blob([x],{type:'image/svg+xml'});
+        const e=await rangerImage({...s,nom:s.nom+'.svg'},c.i.value,{...s.reglages,seuil:null,inverse:false,lissage:0,points:0});informer(e==='double'?'Ce dessin est déjà dans ta banque.':'Dessin rangé dans ta banque.');
+      }catch(_){refusBanque();}
+    })();
+  });
 }
 async function lireBanque(id){
   const f=banque.find(x=>x.id===id),b=await enBanque('readonly',(_,a)=>a.get(id));

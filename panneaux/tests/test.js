@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -789,6 +789,22 @@ if(!PARTIE){
     // Panneau vide refusé ; images d'une case : pas de second panneau ; téléphone
     await p.setViewportSize({width:360,height:740});await p.evaluate(()=>modifierPaire());await att();const z=await p.evaluate(()=>{const d=document.querySelector('dialog');return [d.scrollWidth<=d.clientWidth+1,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('paire : téléphone',z.every(Boolean),z);await bt('Annuler et fermer').click();
     await p.evaluate(()=>{const P=[1,2].map(()=>pieceFusion({nom:'a',l:100,h:100,c:[[20,20,80,20,80,80,20,80]]}));composer(3,P);});await att();test('paire : pas dans une seule case',await p.getByRole('button',{name:/second panneau/}).count()===0);await bt('Annuler et fermer').click();
+  }
+  // Garder le dessin du projet dans la banque, même quand l'image d'origine n'est plus en mémoire
+  if(PARTIE==='garder'){
+    const c=await nav.newContext({viewport:{width:393,height:786},hasTouch:true}),bt=n=>p.getByRole('button',{name:n,exact:true}).last(),att=t=>p.waitForTimeout(t||300);let p;const neuve=async()=>{p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);await att(500);await p.evaluate(()=>{for(const d of document.querySelectorAll('#regl details'))d.open=true;});};
+    await neuve();await p.evaluate(()=>{etat.motif.type='image';valider(true);});await bt('Garder ce dessin dans ma banque').click();test('garder : sans image',/Importe d’abord/.test(await p.locator('#info').textContent()));
+    // Plaque de 200 x 100 : un trou avec un îlot, un trou simple, un trou enlevé au doigt. Rien en mémoire vive
+    await p.evaluate(()=>{const r=(x,y,l,h)=>[x,y,x+l,y,x+l,y+h,x,y+h];Object.assign(etat.image,{nom:'Portrait.png',l:200,h:100,c:[r(10,10,60,60),r(30,30,20,20),r(100,50,30,40),r(150,10,20,20)],ronds:[],px:0});etat.ponts.pleins=[[160-100,20-50]];source=null;valider(true);});await att();
+    const e0=await p.evaluate(()=>JSON.stringify(etat));await bt('Garder ce dessin dans ma banque').click();test('garder : nom proposé',await p.getByLabel('Nom dans la banque').inputValue()==='Portrait modifié');if(CAP)await p.screenshot({path:CAP+'/garder.png'});await p.getByLabel('Nom dans la banque').fill('M. Portrait 2.0');await p.getByLabel('Catégorie',{exact:true}).fill('visages');await bt('✓ Valider').click();await att(600);
+    test('garder : rangé',/rangé/.test(await p.locator('#info').textContent())&&await p.evaluate(()=>JSON.stringify(etat))===e0,await p.locator('#info').textContent());
+    await bt('Garder ce dessin dans ma banque').click();await bt('✓ Valider').click();await att(600);test('garder : doublon signalé',/déjà/.test(await p.locator('#info').textContent())&&await p.evaluate(()=>banque.length)===1);
+    // Appli fermée puis rouverte : le dessin repris est le même, sans le trou enlevé
+    await p.close();await neuve();const q=await p.evaluate(async()=>{const f=banque[0],s=await lireBanque(f.id),v=vectoriser(s,s.reglages),B=v.c.map(l=>{const X=l.filter((_,i)=>i%2===0),Y=l.filter((_,i)=>i%2),k=200/v.l;return [Math.min(...X),Math.min(...Y),Math.max(...X),Math.max(...Y)].map(z=>Math.round(z*k));}).sort((a,b)=>a[0]-b[0]);return {nom:f.nom,cat:f.categorie,B:B.map(b=>b.join()),r:v.l/v.h};});
+    test('garder : dessin repris exact',q.nom==='M. Portrait 2.0'&&q.cat==='visages'&&q.B.join('/')==='10,10,70,70/30,30,50,50/100,50,130,90'&&Math.abs(q.r-2)<0.01,JSON.stringify(q));
+    // Plusieurs cases : on choisit laquelle
+    await p.evaluate(()=>{etat.image.c=[];etat.barres.nh=0;etat.barres.nv=1;etat.barres.passage='tableaux';poserCase(1,{cadrage:'contenir',nom:'un',l:50,h:50,c:[[10,10,40,10,40,40,10,40]]});poserCase(2,{cadrage:'contenir',nom:'deux',l:50,h:50,c:[[20,10,40,10,40,40]]});valider(true);});await att();await bt('Garder ce dessin dans ma banque').click();await p.getByLabel('Dessin à garder').selectOption('2');test('garder : le nom suit le choix',await p.getByLabel('Nom dans la banque').inputValue()==='deux modifié');await bt('✓ Valider').click();await att(600);test('garder : case choisie',await p.evaluate(()=>banque.length===2&&banque.some(f=>f.nom==='deux modifié')));
+    const z=await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1);test('garder : téléphone',z);await c.close();
   }
   // Gravure de photo : le fichier rejoué redonne exactement la trame, laser éteint partout ailleurs
   if(PARTIE==='photo'){
