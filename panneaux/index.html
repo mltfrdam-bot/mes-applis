@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.5';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.6';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -11639,7 +11639,6 @@ function trouverCouches(src){
 
 /* Même recadrage pour toutes les couches : elles restent superposées juste. Le tour commun s'enlève, le panneau fait le sien */
 function lireCouches(src,q){
-  const propre=el('canvas',{width:src.dessin.width,height:src.dessin.height}),net=propre.getContext('2d',{willReadFrequently:true});net.drawImage(src.dessin,0,0);
   const M=q.L.map(b=>{
     const l=b.x1-b.x0,h=b.y1-b.y0,w=200,H=Math.max(20,Math.round(200*h/l)),x=el('canvas',{width:w,height:H}).getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src.dessin,b.x0/q.k,b.y0/q.k,l/q.k,h/q.k,0,0,w,H);
     const d=x.getImageData(0,0,w,H).data,g=new Float32Array(w*H);for(let i=0;i<g.length;i++)g[i]=0.299*d[4*i]+0.587*d[4*i+1]+0.114*d[4*i+2];
@@ -11648,19 +11647,36 @@ function lireCouches(src,q){
     const bas=f(Array.from(S).sort((a,b)=>a-b),0.005),haut=Math.max(bas+10,f(T,0.05)),R0=12;let creux=new Float32Array(w*H);
     for(let j=0;j<H;j+=4)for(let i=0;i<w;i+=4){const N=new Uint16Array(64);let n=0;for(let y=Math.max(0,j-R0);y<=Math.min(H-1,j+R0);y+=2)for(let x=Math.max(0,i-R0);x<=Math.min(w-1,i+R0);x+=2){N[S[y*w+x]>>2]++;n++;}let k=0,a=N[0];while(a<n*0.2)a+=N[++k];const v=Math.min(k*4+2,bas+(haut-bas)*0.62);for(let y=j;y<Math.min(H,j+4);y++)for(let x=i;x<Math.min(w,i+4);x++)creux[y*w+x]=v;}
     creux=flouter(creux,w,H,6);const B=new Uint8Array(w*H);for(let i=0;i<B.length;i++)B[i]=S[i]>creux[i]+(haut-creux[i])*0.42?1:0;
-    // Image nettoyée : bois clair, creux foncé, la limite toujours à 128
-    {const X0=Math.floor(b.x0/q.k),Y0=Math.floor(b.y0/q.k),L0=Math.min(src.l,Math.ceil(b.x1/q.k))-X0,H0=Math.min(src.h,Math.ceil(b.y1/q.k))-Y0,I=net.getImageData(X0,Y0,L0,H0),D=I.data;
-      for(let y=0;y<H0;y++)for(let x=0;x<L0;x++){const o=4*(y*L0+x),v0=0.299*D[o]+0.587*D[o+1]+0.114*D[o+2],v=q.clair?v0:255-v0,u=borner(x/L0*w-0.5,0,w-1.001),z=borner(y/H0*H-0.5,0,H-1.001),a=Math.floor(u),c=Math.floor(z),fx=u-a,fy=z-c,m=(creux[c*w+a]*(1-fx)+creux[c*w+a+1]*fx)*(1-fy)+(creux[(c+1)*w+a]*(1-fx)+creux[(c+1)*w+a+1]*fx)*fy,t=m+(haut-m)*0.42;D[o]=D[o+1]=D[o+2]=128+(v-t)*200/Math.max(12,haut-m);}
-      net.putImageData(I,X0,Y0);}
     const part=(col,v)=>{let n=0;const N=col?H:w,m=Math.round(N*0.04);for(let i=m;i<N-m;i++)n+=B[col?i*w+v:v*w+i];return n/(N-2*m);},bord=(col,sens)=>{const N=col?w:H;let v=0,a=0;while(v<N*0.03&&part(col,sens?v:N-1-v)<0.9)v++;a=v;while(v<N*0.3&&part(col,sens?v:N-1-v)>=0.9)v++;return v===a?0:v/N;};
-    return {b,B,w,H,g:bord(true,1),d:bord(true,0),h:bord(false,1),p:bord(false,0)};
+    return {b,B,w,H,creux,haut,g:bord(true,1),d:bord(true,0),h:bord(false,1),p:bord(false,0)};
   }),mini=k=>Math.min(...M.map(m=>m[k])),R={g:mini('g'),d:mini('d'),h:mini('h'),p:mini('p')};
   return M.map(m=>{
     const {b,w,H,B}=m,l=b.x1-b.x0,h=b.y1-b.y0;let n=0,N=0,m0=0;const P=[0,0,0,0];
     for(let j=Math.round(R.h*H);j<H*(1-R.p);j++)for(let i=Math.round(R.g*w);i<w*(1-R.d);i++){const v=B[j*w+i];N++;n+=v;const x=i/w,y=j/H;if(v){if(x>0.25&&x<0.75&&y>0.25&&y<0.75)m0++;if(y>0.6)P[0]++;if(x>0.6)P[1]++;if(y<0.4)P[2]++;if(x<0.4)P[3]++;}}
-    return {b,propre,bois:n/N,centre:m0/N,cotes:P.map(v=>v/N),cadre:{x0:(b.x0+R.g*l)/q.k,y0:(b.y0+R.h*h)/q.k,x1:Math.min(src.l,(b.x1-R.d*l)/q.k),y1:Math.min(src.h,(b.y1-R.p*h)/q.k)}};
+    return {b,net:()=>affinerCouche(src,q,m),bois:n/N,centre:m0/N,cotes:P.map(v=>v/N),cadre:{x0:(b.x0+R.g*l)/q.k,y0:(b.y0+R.h*h)/q.k,x1:Math.min(src.l,(b.x1-R.d*l)/q.k),y1:Math.min(src.h,(b.y1-R.p*h)/q.k)}};
   });
 }
+/* Bords plus fins qu'un point de l'image. Un point à moitié gris est à moitié du bois : on cherche le dessin net, en plus grand,
+   qui redonnerait exactement les gris de la photo une fois réduit. */
+function affinerCouche(src,q,m){
+  const {b,creux,haut}=m,X0=Math.floor(b.x0/q.k),Y0=Math.floor(b.y0/q.k),l=Math.min(src.l,Math.ceil(b.x1/q.k))-X0,h=Math.min(src.h,Math.ceil(b.y1/q.k))-Y0,t=el('canvas',{width:l,height:h}),x=t.getContext('2d',{willReadFrequently:true});x.drawImage(src.dessin,X0,Y0,l,h,0,0,l,h);
+  const D=x.getImageData(0,0,l,h).data,O=new Float32Array(l*h),z=borner(Math.floor(FIN_NET/Math.max(l,h)),1,8),W=l*z,H=h*z;
+  for(let y=0;y<h;y++)for(let i=0;i<l;i++){const o=4*(y*l+i),v0=0.299*D[o]+0.587*D[o+1]+0.114*D[o+2],v=q.clair?v0:255-v0,u=borner((i+0.5)/l*m.w-0.5,0,m.w-1.001),k=borner((y+0.5)/h*m.H-0.5,0,m.H-1.001),a=Math.floor(u),c=Math.floor(k),fx=u-a,fy=k-c,n=(creux[c*m.w+a]*(1-fx)+creux[c*m.w+a+1]*fx)*(1-fy)+(creux[(c+1)*m.w+a]*(1-fx)+creux[(c+1)*m.w+a+1]*fx)*fy;O[y*l+i]=borner((v-n)/Math.max(8,haut-n)+FIN_BIAIS,0,1);}
+  let R=O;
+  if(z>1){
+    const T=new Float32Array(W*h),P=Array.from({length:W},(_,i)=>{const u=(i+0.5)/z-0.5,a=Math.floor(u);return [borner(a,0,l-1),borner(a+1,0,l-1),u-a];}),Q=Array.from({length:H},(_,j)=>{const u=(j+0.5)/z-0.5,a=Math.floor(u);return [borner(a,0,h-1),borner(a+1,0,h-1),u-a];});
+    const agrandir=(A,f)=>{for(let y=0;y<h;y++)for(let i=0;i<W;i++){const [a,c,e]=P[i];T[y*W+i]=A[y*l+a]*(1-e)+A[y*l+c]*e;}for(let j=0;j<H;j++){const [a,c,e]=Q[j];for(let i=0;i<W;i++)f(j*W+i,T[a*W+i]*(1-e)+T[c*W+i]*e);}};
+    R=new Float32Array(W*H);agrandir(O,(i,v)=>{R[i]=v;});const E=new Float32Array(l*h);
+    for(let n=0;n<FIN_TOURS;n++){
+      E.fill(0);for(let j=0;j<H;j++){const y=Math.floor(j/z)*l;for(let i=0;i<W;i++)E[y+((i/z)|0)]+=R[j*W+i];}for(let i=0;i<E.length;i++)E[i]=O[i]-E[i]/(z*z);
+      agrandir(E,(i,v)=>{R[i]+=v*FIN_GAIN;});R=flouter(R,W,H,Math.max(1,Math.round(z*FIN_FLOU)));for(let i=0;i<R.length;i++){const v=(R[i]-0.5)*FIN_FRANC+0.5;R[i]=v<0?0:v>1?1:v;}
+    }
+    R=flouter(R,W,H,Math.max(1,Math.round(z*FIN_LISSE)));   // bords droits sans marches d'escalier
+  }
+  t.width=W;t.height=H;const I=x.createImageData(W,H);for(let i=0;i<R.length;i++){I.data[4*i]=I.data[4*i+1]=I.data[4*i+2]=R[i]*255;I.data[4*i+3]=255;}x.putImageData(I,0,0);
+  return {dessin:t,l:W,h:H,x0:X0,y0:Y0,z,points:src.svg?0:src.points??l};
+}
+let FIN_NET=600,FIN_TOURS=6,FIN_GAIN=1.2,FIN_FLOU=0.2,FIN_FRANC=1.4,FIN_BIAIS=0.04,FIN_LISSE=0.1;
 /* Quart de tour à gauche */
 function tournerPlanche(src,q){
   const c=el('canvas',{width:src.dessin.height,height:src.dessin.width}),x=c.getContext('2d');x.translate(0,c.height);x.rotate(-Math.PI/2);x.drawImage(src.dessin,0,0);
@@ -11681,12 +11697,13 @@ function ordreCouches(C){
 }
 /* Part du bois plus fine que t mm, une fois la couche à cette largeur (cadre compris) */
 function partFine(v,l,t){
-  const k=l/v.l,A=booleen(CL.ClipType.ctDifference,[rect(-20,-20,l+20,v.h*k+20)],CL.Clipper.SimplifyPolygons(v.c.map(c=>{const p=[];for(let i=0;i<c.length;i+=2)p.push([c[i]*k,c[i+1]*k]);return versCl(p);}),CL.PolyFillType.pftEvenOdd)),s=L=>L.reduce((a,c)=>a+aireCl(c),0),o=decaler(decaler(A,-t/2),t/2),fin=booleen(CL.ClipType.ctDifference,A,decaler(o,0.15));
+  const k=l/v.l,A=booleen(CL.ClipType.ctDifference,[rect(-20,-20,l+20,v.h*k+20)],CL.Clipper.CleanPolygons(CL.Clipper.SimplifyPolygons(v.c.map(c=>{const p=[];for(let i=0;i<c.length;i+=2)p.push([c[i]*k,c[i+1]*k]);return versCl(p);}),CL.PolyFillType.pftEvenOdd),0.12*U).filter(c=>c.length>2)),s=L=>L.reduce((a,c)=>a+aireCl(c),0),o=decaler(decaler(A,-t/2),t/2),fin=booleen(CL.ClipType.ctDifference,A,decaler(o,0.15));
   return Math.abs(s(fin))/(l*v.h*k);
 }
 const projetNeuf=nom=>{const n=etatDepart();n.matieres=etat.matieres;n.machine=etat.machine;n.decoupe=etat.decoupe;n.grille=etat.grille;n.reprises=etat.reprises;for(const k of ['matiere','paroi','barre','scie'])n.structure[k]=etat.structure[k];n.nom=nom;return n;};
 const TAILLES_AUTO=[['30x30',1],['30x30',2],['30x30',4],['a4',1],['a4',2],['a3',1],['a3',2]];
-function ouvrirLightbox(s0){
+function ouvrirLightbox(s0){informer('Je cherche les couches et j’affine les bords…');setTimeout(()=>monterLightbox(s0),40);}
+function monterLightbox(s0){
   const nomP=s0.nom.replace(/\.\w+$/,'').slice(0,40)||'Lightbox',main=()=>changerProjet(()=>projetNeuf(nomP),0).then(()=>{decouperPlanche(s0,true);});
   let s=s0,q=trouverCouches(s);if(!q){informer('Couches non trouvées toutes seules : montre-les ici.');return main();}
   let tourne=0,C=lireCouches(s,q);
@@ -11696,7 +11713,7 @@ function ouvrirLightbox(s0){
   const actives=()=>L.filter(k=>k.oui);
   const relire=()=>{
     const O=ordreCouches(C);V=null;L=O.map(k=>{
-      const src={...s,dessin:k.propre,fichier:null,banque:0,reglages:{cadre:k.cadre,seuil:128,inverse:true,lissage:1,points:5}},v=vectoriser(src,src.reglages),ref=V||(V={l:v.l,h:v.h});
+      const n=k.net(),a=k.cadre,src={...s,dessin:n.dessin,l:n.l,h:n.h,points:n.points,svg:false,fichier:null,banque:0,reglages:{cadre:{x0:(a.x0-n.x0)*n.z,y0:(a.y0-n.y0)*n.z,x1:Math.min(n.l,(a.x1-n.x0)*n.z),y1:Math.min(n.h,(a.y1-n.y0)*n.z)},seuil:128,inverse:true,lissage:1,points:5}},v=vectoriser(src,src.reglages),ref=V||(V={l:v.l,h:v.h});
       // Photo un peu de travers : toutes les couches ramenées exactement à la même taille
       const fx=ref.l/v.l,fy=ref.h/v.h,o={l:ref.l,h:ref.h,c:v.c.map(z=>z.map((n,i)=>arrondir(n*(i%2?fy:fx),1)))},p=new Path2D();p.rect(-60,-60,o.l+120,o.h+120);for(const z of o.c){for(let i=0;i<z.length;i+=2)p[i?'lineTo':'moveTo'](z[i],z[i+1]);p.closePath();}
       return {...k,src,v:o,p,num:C.indexOf(k)+1,oui:v.c.length>0&&v.points<60000,vide:!v.c.length};
@@ -11717,7 +11734,7 @@ function ouvrirLightbox(s0){
       else if(options.some(z=>z.feuille===feuille&&z.n>o.n))options=options.map(z=>z.feuille===feuille&&Math.abs(z.util-util)<8?o:z);
     }
     // Conseil : la 30 x 30, avec plusieurs dessins par feuille seulement si le bois reste assez large
-    const T=options.filter(o=>o.feuille==='30x30').sort((a,b)=>a.util-b.util),fin=o=>Math.max(...A.map(k=>partFine(k.v,o.util,2)));for(const o of T)o.fin=fin(o);reco=T.find(o=>o.fin<0.004)||T[T.length-1]||options[0]||null;
+    const T=options.filter(o=>o.feuille==='30x30').sort((a,b)=>a.util-b.util),fin=o=>{let m=0;for(const k of A)if((m=Math.max(m,partFine(k.v,o.util,2)))>=0.004)break;return m;};reco=T.find(o=>(o.fin=fin(o))<0.004)||T[T.length-1]||options[0]||null;
     if(!choix||!options.some(o=>o.cle===choix))choix=reco&&reco.cle;
   };
   const peindre=()=>{
@@ -11728,11 +11745,11 @@ function ouvrirLightbox(s0){
       const rang=A.indexOf(z),t=!z.oui?(z.vide?'Rien à découper':'Enlevée'):`Couche ${rang+1}`+(rang===0?', devant':rang===A.length-1?', au fond':''),bt=(txt,nom,f,off)=>{const b=bouton(txt,f);b.ariaLabel=nom;b.disabled=!!off;b.style.cssText='flex:none;min-width:44px;padding:0 10px';return b;},va=d=>()=>{[L[i],L[i+d]]=[L[i+d],L[i]];tout(false);};
       const n=el('div',{},v,el('span',{},t),bt('▲',`Avancer le dessin ${z.num}`,va(-1),!i),bt('▼',`Reculer le dessin ${z.num}`,va(1),i===L.length-1),bt(z.oui?'Enlever':'Remettre',`${z.oui?'Enlever':'Remettre'} le dessin ${z.num}`,()=>{if(!z.oui&&actives().length>=7)return informer('7 couches au plus dans une lightbox.');z.oui=!z.oui;tout();},z.vide));n.style.cssText='display:flex;align-items:center;gap:6px;margin:6px 0';n.children[1].style.cssText='flex:1 1 60px;min-width:0';return n;}));
     const o=options.find(o=>o.cle===choix),nf={'30x30':'30 x 30',a4:'A4',a3:'A3'};
-    zone.replaceChildren(...options.map(z=>{const cm=v=>fr(arrondir(v/10,1)),b=bouton(`${nf[z.feuille]}, ${z.par} par feuille : tableau de ${cm(z.l)} x ${cm(z.h)} cm, ${z.n} feuilles${z===reco?' ★ conseillé':''}`,()=>{choix=z.cle;peindre();});b.setAttribute('aria-pressed',z.cle===choix);b.style.cssText='height:auto;min-height:44px;padding:8px 12px;width:100%;text-align:left;margin:3px 0';return b;}));
+    zone.replaceChildren(...options.map(z=>{const cm=v=>fr(arrondir(v/10,1)),b=bouton(`${nf[z.feuille]}, ${z.par} par feuille : tableau de ${cm(z.l)} x ${cm(z.h)} cm, ${z.n} feuille${z.n>1?'s':''}${z===reco?' ★ conseillé':''}`,()=>{choix=z.cle;peindre();});b.setAttribute('aria-pressed',z.cle===choix);b.style.cssText='height:auto;min-height:44px;padding:8px 12px;width:100%;text-align:left;margin:3px 0';return b;}));
     info.textContent=A.length<2?'Garde au moins 2 couches.':`${A.length} couches trouvées, rangées de l’avant vers le fond.${tourne%4?' Planche remise droite.':''}`;
     notes.replaceChildren();const orange=t=>notes.append(el('p',{className:'alerte orange'},t));
     if(o){if(o.fin===undefined)o.fin=Math.max(...A.map(z=>partFine(z.v,o.util,2)));if(o.fin>=0.004)orange('À cette taille, des morceaux de bois font moins de 2 mm : fragiles en contreplaqué. Prends plus grand, ou découpe du papier épais.');
-      const px=Math.min(...A.map(z=>z.cadre.x1-z.cadre.x0));if(!s.svg&&o.util/px>0.7)orange(`Image petite pour cette taille : un point de l’image fait ${fr(arrondir(o.util/px,1))} mm. Les petits détails seront arrondis. Une image plus grande sera plus nette.`);}
+      const px=Math.min(...A.map(z=>z.cadre.x1-z.cadre.x0));if(!s.svg&&o.util/px>0.7)orange(`Image petite pour cette taille : un point de l’image fait ${fr(arrondir(o.util/px,1))} mm. Les petits détails seront arrondis. Prends un tableau plus petit, ou retrouve la même image en plus grand.`);}
   },tout=(t=true)=>{if(t)tailles();peindre();};
   mont.value=etat.lightbox.montage==='photophore'?'cadres':etat.lightbox.montage;mont.addEventListener('change',()=>tout());
   relire();tout();
@@ -11744,7 +11761,7 @@ function ouvrirLightbox(s0){
     const A=actives(),o=options.find(z=>z.cle===choix);if(A.length<2||!o){informer('Garde au moins 2 couches.');return false;}
     const m=mont.value;changerProjet(()=>projetNeuf(nomP),0).then(()=>{
       etat.images=[];activerLightbox(A.length);{const b=etat.lightbox;Object.assign(b,{feuille:o.feuille,par:o.par,montage:m});if(o.rogne)Object.assign(b,{feuille:'perso',fl:o.nx*o.l+(o.nx-1)*b.ecart+2*b.marge,fh:o.ny*o.h+(o.ny-1)*b.ecart+2*b.marge});}sourcesCases.clear();
-      A.forEach((z,i)=>{poserCase(i+1,{cadrage:'contenir',nom:`${nomP} ${i+1}`,l:z.v.l,h:z.v.h,c:z.v.c,px:pointsImage(z.src,z.cadre)});sourcesCases.set(i+1,z.src);});
+      A.forEach((z,i)=>{poserCase(i+1,{cadrage:'contenir',nom:`${nomP} ${i+1}`,l:z.v.l,h:z.v.h,c:z.v.c,px:pointsImage(z.src,z.src.reglages.cadre)});sourcesCases.set(i+1,z.src);});
       ecartVue=vueDepart();lumiere=true;valider(true);informer('Lightbox prête. Les fichiers sont dans « Lightbox », plus bas.');
     });
   },'large');

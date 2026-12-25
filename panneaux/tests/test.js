@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes','boite-auto'];
+const PARTIES=['boite-auto','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -909,6 +909,7 @@ if(!PARTIE){
       for(let k=0;k<5;k++){x.save();x.translate(m+(k%nx)*(P+G)+P/2,m+Math.floor(k/nx)*(P+G)+P/2);if(o.travers)x.rotate((k%2?1:-1)*0.006);x.translate(-P/2,-P/2);x.fillStyle=bois;x.fillRect(0,0,P,P);x.fillStyle=vide;
         if(k<4){x.fillRect(16,16,P-32,P-32);if(o.ombre&&k===1){const g=x.createLinearGradient(16,0,90,0);g.addColorStop(0,'#707070');g.addColorStop(1,'#141414');x.fillStyle=g;x.fillRect(16,16,P-32,P-32);}x.fillStyle=bois;D[k](x);}
         else{x.beginPath();x.arc(120,70,45,0,7);x.fill();if(o.ombre){const g=x.createLinearGradient(0,0,P,P);g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,.55)');x.fillStyle=g;x.fillRect(0,0,P,P);}}x.restore();}
+      if(o.petit){const r=document.createElement('canvas');r.width=W/2;r.height=H/2;const y=r.getContext('2d');y.imageSmoothingQuality='high';y.drawImage(c,0,0,W/2,H/2);return r.toDataURL().split(',')[1];}
       if(!o.couche)return c.toDataURL().split(',')[1];const r=document.createElement('canvas');r.width=H;r.height=W;const y=r.getContext('2d');y.translate(H,0);y.rotate(Math.PI/2);y.drawImage(c,0,0);return r.toDataURL().split(',')[1];},o);
     const charger=async f=>{const [q]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#debut').getByRole('button',{name:'Lightbox automatique'}).click()]);await q.setFiles(f);await p.waitForFunction(()=>document.querySelector('dialog'));await att(500);},png=async(nom,o)=>charger({name:nom+'.png',mimeType:'image/png',buffer:Buffer.from(await planche(o),'base64')});
     const ordre=()=>p.evaluate(()=>[...document.querySelectorAll('dialog [aria-label^="Avancer le dessin"]')].map(b=>b.ariaLabel.split(' ').pop()).join('')),vu=()=>p.evaluate(()=>{calculMaintenant();const G=etat.images.map(q=>CL.Clipper.SimplifyPolygons(q.c.map(z=>{const c=[];for(let i=0;i<z.length;i+=2)c.push([z[i]/q.l*100,z[i+1]/q.h*100]);return versCl(c);}),CL.PolyFillType.pftEvenOdd).reduce((a,z)=>a+aireCl(z),0)).map(a=>Math.round(Math.abs(a)/100));
@@ -918,6 +919,8 @@ if(!PARTIE){
     test('boîte : prête à découper',a.nom==='nette'&&a.n===5&&a.im===5&&!a.bloque&&!a.def&&a.mode==='lightbox'&&a.lumiere&&a.larg<=300,JSON.stringify(a));if(CAP)await p.screenshot({path:CAP+'/ba2.png'});
     await png('collee',{colle:true,travers:true,ombre:true});const o2=await ordre();await valide();const b=await vu();test('boîte : photo collée, de travers, avec reflet et ombre',o2==='12345'&&b.im===5&&b.vides.every((v,i)=>Math.abs(v-a.vides[i])<=6)&&!b.def,JSON.stringify([o2,a.vides,b.vides]));
     await png('foncee',{inverse:true});const o3=await ordre();await valide();const d=await vu();test('boîte : panneaux foncés sur fond blanc',o3==='12345'&&d.vides.every((v,i)=>Math.abs(v-a.vides[i])<=3),JSON.stringify([o3,d.vides]));
+    // Couches de 115 points seulement : les petites dents du décor (1 à 2 points) restent, à la bonne taille
+    await png('petite',{petit:true});const o4=await ordre();await valide();const f=await vu();test('boîte : petite image, détails gardés',o4==='12345'&&f.vides.every((v,i)=>Math.abs(v-a.vides[i])<=2)&&!f.def&&await p.evaluate(()=>etat.images[0].c.length)>=20,JSON.stringify([o4,a.vides,f.vides,await p.evaluate(()=>[etat.images[0].c.length,etat.images[0].px])]));test('boîte : finesse annoncée sur l’image d’origine',await p.evaluate(()=>etat.images[0].px)<=115);
     // Planche couchée : remise droite, puis bouton « Tourner »
     await png('couchee',{couche:true});test('boîte : planche remise droite',/remise droite/.test(await corps())&&await ordre()==='12345',await ordre());await bt('Tourner d’un quart').click();await att(800);test('boîte : tourner d’un quart',!!(await ordre()).length);for(let i=0;i<3;i++){await bt('Tourner d’un quart').click();await att(500);}
     // Ordre, retrait, tailles, montage
