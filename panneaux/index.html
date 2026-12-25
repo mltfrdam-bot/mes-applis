@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.2';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.3';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -10696,7 +10696,9 @@ const FORMES={
 /* Courbe douce passant par les points ; un point doublé fait un angle */
 function courbeForme(P,ferme){
   const n=P.length,R=[],q=i=>P[ferme?(i+n)%n:borner(i,0,n-1)];if(n<3&&!ferme)return P;
-  for(let i=0;i<(ferme?n:n-1);i++){const [a,b,c,d]=[q(i-1),q(i),q(i+1),q(i+2)];if(b[0]===c[0]&&b[1]===c[1])continue;for(let k=0;k<8;k++){const t=k/8,f=j=>0.5*(2*b[j]+(c[j]-a[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t*t+(3*b[j]-a[j]-3*c[j]+d[j])*t*t*t);R.push([f(0),f(1)]);}}
+  for(let i=0;i<(ferme?n:n-1);i++){const [a,b,c,d]=[q(i-1),q(i),q(i+1),q(i+2)];if(b[0]===c[0]&&b[1]===c[1])continue;const e=(u,v)=>Math.hypot(u[0]-v[0],u[1]-v[1]),L=e(b,c),A=e(a,b)+L,D=e(c,d)+L;
+    // Élan réglé sur la distance entre les points : deux points proches ne font pas de boucle
+    for(let k=0;k<8;k++){const t=k/8,t2=t*t,t3=t2*t,f=j=>(2*t3-3*t2+1)*b[j]+(t3-2*t2+t)*(c[j]-a[j])*L/A+(3*t2-2*t3)*c[j]+(t3-t2)*(d[j]-b[j])*L/D;R.push([f(0),f(1)]);}}
   if(!ferme)R.push(P[n-1]);return R;
 }
 /* Contours de la forme, à l'échelle 1 = 100 mm */
