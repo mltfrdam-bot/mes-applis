@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.3';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.4';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -10760,7 +10760,7 @@ function dessinerForme(F0,suite,annule){
   const bAn=bouton('↶ Annuler le geste',()=>{const h=H.pop();if(h)({F,exemple}=JSON.parse(h));peindre();});
   fenetre('Dessin à main levée',[note,c,el('div',{className:'boutons'},...Object.values(B)),el('div',{className:'boutons'},bAn,bouton('Tout effacer',()=>{memo();F=[];exemple=false;outil='forme';peindre();})),
     barre('Largeur des traits',{min:1,max:20,val:ep,unite:' %',aide:'Pour « Trait » et « Trait en bois », en part de la largeur du dessin.',origine:()=>5,f:v=>{ep=v;}}).l,
-    el('p',{className:'aide'},'Exemples à garder ou à modifier :'),el('div',{className:'boutons'},...Object.values(FORMES).map(([t,f])=>bouton(t,()=>{memo();F=JSON.parse(JSON.stringify(f));exemple=true;peindre();})))],()=>{
+    el('div',{className:'boutons'},bouton('Garder dans ma banque',()=>garderForme(F)),bouton('Prendre dans ma banque',()=>formeDeBanque(q=>{memo();F=q;exemple=false;outil=q.some(f=>f.p)?'points':'forme';peindre();}))),el('p',{className:'aide'},'« Garder » range ta forme pour un autre tableau. Exemples à garder ou à modifier :'),el('div',{className:'boutons'},...Object.values(FORMES).map(([t,f])=>bouton(t,()=>{memo();F=JSON.parse(JSON.stringify(f));exemple=true;peindre();})))],()=>{
     if(!F.length||!normaliserForme(F)){informer('Dessine d’abord une forme.');return false;}suite(F);
   },'large',annule);
   peindre();
@@ -10849,12 +10849,12 @@ function ouvrirHauteur(s,avant=null){
   const surPose=f=>()=>{if(sel===null||!R.poses)return;if(!o.poses)o.poses=R.poses.map(p=>({...p}));f();plus();},bEnleve=bouton('Enlever cette forme',surPose(()=>{o.poses.splice(sel,1);sel=null;})),bTourne=bouton('Tourner cette forme',surPose(()=>{o.poses[sel].a=arrondir(o.poses[sel].a+Math.PI/12,4);}));
   const vues=el('div',{className:'boutons'}),origines={ftaille:80,fvarie:35,fecart:8,fplein:100},bf=(t,k,min,max,unite,aide,pas=1)=>barre(t,{min,max,pas,val:o[k],unite,aide,origine:()=>origines[k],f:v=>{o[k]=v;refaireF();}}).l;
   const editer=(genre,retour)=>{const fini=F=>{o.forme=F;o.dessous=genre;sDes.value=genre;refaireF();},annule=()=>{sDes.value=o.dessous;if(retour)retour();};genre==='main'?dessinerForme(o.forme,fini,annule):prendreForme(s,fini,annule);};
-  const sDes=el('select',{ariaLabel:'Les cadres du dessous'},...[['miroir','Le style du dessin, en miroir'],['main','Mon dessin à main levée, répété'],['image','Une forme de l’image, répétée']].map(([v,t])=>el('option',{value:v},t)));sDes.value=o.dessous;
-  sDes.addEventListener('change',()=>{const v=sDes.value;if(v==='miroir'){o.dessous=v;sel=null;plus();}else{if(v==='main'&&o.dessous==='image')o.forme=null;editer(v);}});
+  const sDes=el('select',{ariaLabel:'Les cadres du dessous'},...[['miroir','Le style du dessin, en miroir'],['main','Mon dessin à main levée, répété'],['image','Une forme de l’image, répétée'],['banque','Une forme de ma banque, répétée']].map(([v,t])=>el('option',{value:v},t)));sDes.value=o.dessous;
+  sDes.addEventListener('change',()=>{const v=sDes.value;if(v==='miroir'){o.dessous=v;sel=null;plus();}else if(v==='banque'){sDes.value=o.dessous;formeDeBanque(F=>{o.forme=F;o.dessous=sDes.value='main';refaireF();});}else{if(v==='main'&&o.dessous==='image')o.forme=null;editer(v);}});
   const sSens=el('select',{ariaLabel:'Sens des formes'},...[['tous','Dans tous les sens'],['peu','Un peu penchées'],['droit','Toujours droites']].map(([v,t])=>el('option',{value:v},t)));sSens.value=o.fsens;sSens.addEventListener('change',()=>{o.fsens=sSens.value;refaireF();});
   const sEnt=el('select',{ariaLabel:'Le premier cadre'},el('option',{value:'h'},'Le haut du dessin'),el('option',{value:'e'},'Tout le dessin'));sEnt.value=o.entier?'e':'h';sEnt.addEventListener('change',()=>{o.entier=sEnt.value==='e';plus();});
-  const zoneF=el('div',{},el('div',{className:'boutons'},bouton('Autre disposition',()=>{o.graine++;refaireF();},true),bouton('Modifier la forme',()=>{dessinerForme(o.forme,F=>{o.forme=F;refaireF();});}),bouton('Prendre une autre forme',()=>editer('image')),bTourne,bEnleve),
-    el('p',{className:'aide'},'« Autre disposition » replace les formes au hasard. Dans l’aperçu, glisse une forme pour la déplacer, ou touche-la pour la tourner ou l’enlever. « Cadre 2 » montre un cadre en grand. Changer un réglage replace tout.'),
+  const zoneF=el('div',{},el('div',{className:'boutons'},bouton('Autre disposition',()=>{o.graine++;refaireF();},true),bouton('Modifier la forme',()=>{dessinerForme(o.forme,F=>{o.forme=F;refaireF();});}),bouton('Prendre une autre forme',()=>editer('image')),bouton('Garder dans ma banque',()=>garderForme(o.forme)),bTourne,bEnleve),
+    el('p',{className:'aide'},'« Autre disposition » replace les formes au hasard. « Garder » range la forme pour un autre tableau. Dans l’aperçu, glisse une forme pour la déplacer, ou touche-la pour la tourner ou l’enlever. « Cadre 2 » montre un cadre en grand. Changer un réglage replace tout.'),
     el('table',{},el('tbody',{},el('tr',{},el('th',{},'Sens des formes'),el('td',{className:'val'},sSens)),el('tr',{},el('th',{},'Le premier cadre'),el('td',{className:'val'},sEnt)))),
     bf('Taille des formes','ftaille',15,250,' mm','Taille de la plus grande. Petite = plus de formes et plus de découpe.',5),bf('Différence de taille','fvarie',0,80,' %','0 = toutes pareilles. Plus haut : des petites se glissent entre les grandes.',5),bf('Bois entre les formes','fecart',3,40,' mm','Largeur de bois gardée au moins entre deux formes. 8 mm est solide en contreplaqué de 3 mm.'),bf('Remplissage','fplein',10,100,' %','100 = le plus de formes possible.',5));
   const majs0=calcul;const poser=()=>{majs0();if(R){if(!o.motifs)bm.poser(R.auto);if(!o.debut)bd.poser(borner(R.u0,20,90));}};
@@ -11350,7 +11350,7 @@ async function rangerImage(s,categorie,reglages=null){
   const emp=s.empreinte||(blob?await empreinte(blob):'');if(emp&&banque.some(x=>x.empreinte===emp))return 'double';
   if(!blob)blob=await enBlob(s.dessin,'image/png');else if(!s.svg&&blob.size>1.5e6)blob=await enBlob(s.dessin,'image/jpeg',0.92);   // photo lourde : même taille que celle utilisée par l'appli
   const k=Math.min(1,260/Math.max(s.l,s.h)),v=el('canvas',{width:Math.max(1,Math.round(s.l*k)),height:Math.max(1,Math.round(s.h*k))}),x=v.getContext('2d');x.imageSmoothingQuality='high';x.fillStyle='#fff';x.fillRect(0,0,v.width,v.height);x.drawImage(s.dessin,0,0,v.width,v.height);
-  const f={nom:s.nom.replace(/\.\w+$/,'').slice(0,80)||'image',categorie:categorie.trim().slice(0,40),favori:s.favori===true,date:Date.now(),svg:!!s.svg,petite,l:s.l,h:s.h,empreinte:emp||await empreinte(blob),vignette:v.toDataURL('image/jpeg',0.85),reglages};
+  const f={nom:s.nom.replace(/\.\w+$/,'').slice(0,80)||'image',categorie:categorie.trim().slice(0,40),favori:s.favori===true,date:Date.now(),svg:!!s.svg,petite,l:s.l,h:s.h,empreinte:emp||await empreinte(blob),vignette:v.toDataURL('image/jpeg',0.85),reglages,...(s.forme?{forme:s.forme}:{})};
   if(!emp&&banque.some(x=>x.empreinte===f.empreinte))return 'double';
   f.id=await new Promise((ok,non)=>{let id;enBanque('readwrite',(a,b)=>{const q=a.add(f);q.onsuccess=()=>{id=q.result;b.put(blob,id);};}).then(()=>ok(id),non);});
   s.banque=f.id;banque.push(f);trierBanque();return 'ok';
@@ -11387,9 +11387,33 @@ function garderDessin(){
     })();
   });
 }
+/* Une forme répétée, rangée avec ses points pour rester modifiable */
+function svgForme(F){
+  const N=normaliserForme(F);if(!N)return '';const b=etendue(N),k=300,m=30,l=nb((b.x1-b.x0)*k+2*m),h=nb((b.y1-b.y0)*k+2*m),d=N.map(c=>'M'+c.map(p=>nb((p[0]-b.x0)*k+m)+' '+nb((p[1]-b.y0)*k+m)).join('L')+'Z').join('');
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${l}" height="${h}" viewBox="0 0 ${l} ${h}"><rect width="100%" height="100%" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="${d}"/></svg>`;
+}
+/* Forme relue d'une banque : gardée seulement si elle est correcte */
+function formeValide(F){
+  const n=v=>typeof v==='number'&&isFinite(v)&&Math.abs(v)<=5,pts=(P,m)=>Array.isArray(P)&&P.length>=m&&P.length<=4000&&P.every(p=>Array.isArray(p)&&p.length===2&&p.every(n));
+  if(!Array.isArray(F)||!F.length||F.length>200||!F.every(q=>q&&(q.t==='poly'?Array.isArray(q.P)&&q.P.length>0&&q.P.length<=500&&q.P.every(l=>pts(l,3)):q.t==='forme'?pts(q.p,3):(q.t==='trait'||q.t==='bois')&&pts(q.p,2)&&n(q.ep)&&q.ep>0)))return null;
+  return F.map(q=>q.t==='poly'?{t:q.t,P:q.P}:q.t==='forme'?{t:q.t,p:q.p}:{t:q.t,ep:q.ep,p:q.p});
+}
+function garderForme(F){
+  const x=F&&F.length?svgForme(F):'';if(!x)return informer('Dessine d’abord une forme.');
+  const copie=JSON.parse(JSON.stringify(F)),nom=el('input',{type:'text',maxLength:80,ariaLabel:'Nom de la forme',value:`Ma forme ${banque.filter(f=>f.forme).length+1}`}),c=champCategorie('Mes formes');
+  fenetre('Garder cette forme',[el('label',{},'Nom',nom),c.n,el('p',{className:'aide'},'Pour la reprendre : « Prendre dans ma banque ». Ses points restent modifiables.')],()=>{
+    (async()=>{
+      try{const s=await lireImage(new File([x],'forme.svg',{type:'image/svg+xml'}));s.fichier=new Blob([x],{type:'image/svg+xml'});s.forme=copie;
+        const e=await rangerImage({...s,nom:(nom.value.trim()||'Ma forme')+'.svg'},c.i.value,{...s.reglages,seuil:null,inverse:false,lissage:0,points:0});informer(e==='double'?'Cette forme est déjà dans ta banque.':'Forme rangée dans ta banque.');
+      }catch(_){refusBanque();}
+    })();
+  });
+}
+/* Forme prise dans la banque : une forme rangée sert telle quelle, une image demande quel morceau prendre */
+const formeDeBanque=suite=>ouvrirBanque(0,{formes:s=>s.forme?suite(s.forme):prendreForme(s,suite)},true);
 async function lireBanque(id){
   const f=banque.find(x=>x.id===id),b=await enBanque('readonly',(_,a)=>a.get(id));
-  const s=await lireImage(new File([b],f.nom+(f.svg?'.svg':''),{type:f.svg?'image/svg+xml':b.type}));s.nom=f.nom;s.banque=id;
+  const s=await lireImage(new File([b],f.nom+(f.svg?'.svg':''),{type:f.svg?'image/svg+xml':b.type}));s.nom=f.nom;s.banque=id;if(f.forme)s.forme=formeValide(JSON.parse(JSON.stringify(f.forme)));
   if(f.reglages)s.reglages={...s.reglages,...JSON.parse(JSON.stringify(f.reglages))};return s;
 }
 const categories=()=>[...new Set(banque.map(f=>f.categorie).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'fr'));
@@ -11433,28 +11457,29 @@ function ficheBanque(id){
 /* usage : ouverte pour prendre une image, et non pour ranger */
 function ouvrirBanque(n=0,base=null,usage=false){
   let marques=null,lot=false;   // images cochées, pour la suppression ou (lot) pour les prendre ensemble
-  const annule=()=>{rafraichirBanque=null;reprendreFusion(n,base);};
+  const avant=filtre.categorie,rendre=()=>{if(base&&base.formes)filtre.categorie=avant;};if(base&&base.formes)filtre.categorie=banque.some(f=>f.forme)?'◆':'';
+  const annule=()=>{rafraichirBanque=null;rendre();reprendreFusion(n,base);};
   const grille=el('div',{className:'banque'}),info=el('p',{}),mot=el('input',{type:'search',ariaLabel:'Chercher dans la banque',placeholder:'Chercher un nom',value:filtre.mot}),cat=el('select',{className:'large',ariaLabel:'Catégorie affichée'});
   mot.addEventListener('input',()=>{filtre.mot=mot.value;peindre();});cat.addEventListener('change',()=>{filtre.categorie=cat.value;peindre();});
   const plat=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
-  const prendre=async f=>{let s;try{s=await lireBanque(f.id);}catch(_){return refuser('Image illisible','Cette image n’est plus lisible. Supprime-la, puis ajoute-la de nouveau.');}rafraichirBanque=null;w.fermer();utiliserSource(s,n,base);};
+  const prendre=async f=>{let s;try{s=await lireBanque(f.id);}catch(_){return refuser('Image illisible','Cette image n’est plus lisible. Supprime-la, puis ajoute-la de nouveau.');}rafraichirBanque=null;rendre();w.fermer();utiliserSource(s,n,base);};
   const prendreLot=()=>{const l=banque.filter(f=>marques.has(f.id)).map(f=>f.id);rafraichirBanque=null;w.fermer();importerSerie(l.map(i=>()=>lireBanque(i)),n,base);};
   const bLot=bouton('',()=>{if(!marques){marques=new Set();lot=true;}else if(!marques.size)marques=null;else return prendreLot();peindre();});
   const bSup=bouton('',()=>{lot=false;if(!marques)marques=new Set();else if(!marques.size)marques=null;else return confirmerSuppression([...marques],()=>{marques=null;peindre();});peindre();}),bStop=bouton('Ne rien supprimer',()=>{marques=null;peindre();}),bSauve=bouton('Sauvegarder ma banque',sauverBanque);
   const peindre=()=>{
-    const C=categories();if(filtre.categorie&&filtre.categorie!=='★'&&!C.includes(filtre.categorie))filtre.categorie='';mot.value=filtre.mot;
-    cat.replaceChildren(...[['','Toutes les catégories'],['★','★ Favoris'],...C.map(c=>[c,c])].map(([v,t])=>el('option',{value:v},t)));cat.value=filtre.categorie;
+    const C=categories();if(filtre.categorie&&filtre.categorie!=='★'&&!(filtre.categorie==='◆'&&banque.some(f=>f.forme))&&!C.includes(filtre.categorie))filtre.categorie='';mot.value=filtre.mot;
+    cat.replaceChildren(...[['','Toutes les catégories'],['★','★ Favoris'],...(banque.some(f=>f.forme)?[['◆','Formes à répéter']]:[]),...C.map(c=>[c,c])].map(([v,t])=>el('option',{value:v},t)));cat.value=filtre.categorie;
     if(marques)for(const i of marques)if(!banque.some(f=>f.id===i))marques.delete(i);
-    const L=banque.filter(f=>(!filtre.categorie||(filtre.categorie==='★'?f.favori:f.categorie===filtre.categorie))&&(!filtre.mot||plat(f.nom+' '+f.categorie).includes(plat(filtre.mot.trim()))));
-    info.textContent=marques?`Touche les images à ${lot?'prendre, 6 au plus':'supprimer'}. Choisies : ${marques.size}.`:!banque.length?'Ta banque est vide. Appuie sur « Ajouter des images » : tu peux en choisir plusieurs d’un coup.':`${L.length} image(s)${L.length<banque.length?` sur ${banque.length}`:''}. Touche une image pour l’utiliser${base&&!base.planche?' dans la fusion':n?` dans la case ${n}`:''}.`;
+    const L=banque.filter(f=>(!filtre.categorie||(filtre.categorie==='★'?f.favori:filtre.categorie==='◆'?!!f.forme:f.categorie===filtre.categorie))&&(!filtre.mot||plat(f.nom+' '+f.categorie).includes(plat(filtre.mot.trim()))));
+    info.textContent=marques?`Touche les images à ${lot?'prendre, 6 au plus':'supprimer'}. Choisies : ${marques.size}.`:!banque.length?'Ta banque est vide. Appuie sur « Ajouter des images » : tu peux en choisir plusieurs d’un coup.':`${L.length} image(s)${L.length<banque.length?` sur ${banque.length}`:''}. Touche une image pour l’utiliser${base&&base.formes?' comme forme à répéter':base&&!base.planche?' dans la fusion':n?` dans la case ${n}`:''}.`;
     bSup.textContent=!marques?'Supprimer des images':marques.size?`Supprimer ${marques.size} image(s)`:'Annuler';bSup.setAttribute('aria-pressed',!!marques);bStop.hidden=!marques||!marques.size||lot;bSup.hidden=bSauve.hidden=mot.hidden=cat.hidden=!banque.length;if(marques&&lot)bSup.hidden=true;
-    bLot.textContent=!marques?'Prendre plusieurs images':marques.size?`Prendre ${marques.size} image(s)`:'Annuler';bLot.hidden=banque.length<2||!!(base&&base.planche)||!!(marques&&!lot);
+    bLot.textContent=!marques?'Prendre plusieurs images':marques.size?`Prendre ${marques.size} image(s)`:'Annuler';bLot.hidden=banque.length<2||!!(base&&(base.planche||base.formes))||!!(marques&&!lot);
     grille.replaceChildren(...L.map(f=>{
       const v=el('button',{type:'button',className:'voir',ariaLabel:(marques?'Cocher ':'Utiliser ')+f.nom,onclick:()=>{if(!marques)return prendre(f);marques.has(f.id)?marques.delete(f.id):marques.add(f.id);peindre();}},el('img',{src:f.vignette,alt:''}),el('span',{},(f.favori?'★ ':'')+f.nom),...(f.petite?[el('small',{},'Trop petite')]:[]));
       return el('div',{className:marques&&marques.has(f.id)?'marque':''},v,...(marques?[]:[el('button',{type:'button',className:'modif',ariaLabel:'Modifier '+f.nom,onclick:()=>ficheBanque(f.id)},'Modifier')]));}));
   };
   const w=fenetre('Ma banque d’images',[
-    el('div',{className:'boutons'},...(usage?[1,0]:[0,1]).map((q,i)=>q?bouton('Prendre un fichier sans le ranger',()=>{rafraichirBanque=null;w.fermer();choisirFichier(n,base);},!i):bouton('Ajouter des images',()=>$('fichierBanque').click(),!i))),
+    el('div',{className:'boutons'},...(usage?[1,0]:[0,1]).map((q,i)=>q?bouton('Prendre un fichier sans le ranger',()=>{rafraichirBanque=null;rendre();w.fermer();choisirFichier(n,base);},!i):bouton('Ajouter des images',()=>$('fichierBanque').click(),!i))),
     el('p',{className:'aide'},'« Prendre un fichier » met l’image dans ton dessin. « Ajouter des images » les range seulement dans la banque : touche-les ensuite pour les utiliser.'),
     mot,cat,el('div',{className:'boutons tri'},bLot,bSup,bStop),info,grille,el('div',{className:'boutons'},bSauve,bouton('Ouvrir une banque',()=>$('fichierSauveBanque').click())),
     el('p',{className:'aide'},'Les images restent sur cet appareil. Si tu effaces les données de Chrome, elles disparaissent : pense à « Sauvegarder ma banque ». « Ouvrir une banque » ajoute les images d’une sauvegarde, sur ta tablette par exemple.')],()=>{if(marques&&lot&&marques.size)return void prendreLot();if(usage){informer('Touche d’abord une image pour l’utiliser. ✕ pour fermer.');return false;}annule();},'large',annule);
@@ -11479,6 +11504,7 @@ async function ouvrirSauveBanque(f){
       s=await lireImage(new File([Uint8Array.from(atob(t),c=>c.charCodeAt(0))],svg?'image.svg':'image',{type:svg?'image/svg+xml':type}));s.nom=String(q.nom||'image');
       if(typeof q.empreinte==='string')s.empreinte=q.empreinte.slice(0,60);
     }catch(_){n.non++;continue;}
+    if(q.forme)s.forme=formeValide(q.forme);
     // Réglages relus un par un : un fichier abîmé ne doit rien casser
     let g=null;const r=q.reglages,c=r&&r.cadre;
     if(c&&['x0','y0','x1','y1'].every(k=>fini(c[k]))&&c.x1-c.x0>1&&c.y1-c.y0>1&&c.x0>=-1&&c.y0>=-1&&c.x1<=s.l+1&&c.y1<=s.h+1)
