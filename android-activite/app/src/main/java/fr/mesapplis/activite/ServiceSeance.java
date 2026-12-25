@@ -120,6 +120,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     // essai 90 : 🎯 zone cardio guidée à la voix, et allures de la course (footing, marche, accélération, ravitaillement)
     private final ZoneCardio zone = new ZoneCardio();
     private volatile String phase = "footing"; private volatile long phaseT = 0;
+    // essai 136 : 🏃 fractionné guidé (échauffement, efforts en mètres, repos, retour au calme)
+    private volatile GuideFrac frac;
     private File dossier;
     private PowerManager.WakeLock verrou;
     private ToneGenerator son;
@@ -232,6 +234,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         voixOn = p.getBoolean("voixOn", true); prevOn = p.getBoolean("prevOn", true);
         if (gps != null) chargerFantome();
         if (e != null) { phaseReprendre(e.debut); zoneLire(); }
+        if (e != null && gps != null) { GuideFrac f = GuideFrac.lire(p.getString("fracCours", "")); if (f != null && f.debut() == e.debut) { frac = f; initVoix(); } }
         kickr = new LienKickr(this, this);
         manettes = new LienManettes(this, this);
         lienPod = new LienPod(this, this);
@@ -269,6 +272,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                     if (gps != null) chargerFantome();
                 }
                 phase = "marche".equals(act) ? "marche" : "footing"; phaseT = debut; zone.repartir(); zoneLire();
+                fracPreparer(debut);
                 demarrerManettes();
                 demarrerPod(enr);
                 if (ACT_HT.equals(act)) {
@@ -712,11 +716,61 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     private void zoneSeconde(long maintenant) {
         Enregistreur e = enr;
         if (!zone.on || e == null || "vfc".equals(e.activite()) || NoteVocale.actif != null) return;
+        { GuideFrac f = frac; if (f != null && f.enCours()) return; }     // essai 136 : le fractionné guidé a sa propre alerte du cœur
         if (avecPhases() && !"footing".equals(phase) && !"marche".equals(e.activite())) return;
         int r = zone.seconde(fcFraiche(), maintenant);
         if (r == ZoneCardio.RIEN) return;
         if (r == ZoneCardio.DIRE_DESSUS) vibrer(new long[]{0, 500}); else if (r == ZoneCardio.DIRE_DESSOUS) vibrer(new long[]{0, 120, 120, 120});
         annoncer(ZoneCardio.phrase(r));
+    }
+
+    // ---------- 🏃 Fractionné guidé (essai 136) ----------
+
+    /** Au départ d'une séance GPS : prend la séance préparée par la page (une seule fois). */
+    private void fracPreparer(long debut) {
+        SharedPreferences r = getSharedPreferences("reglages", MODE_PRIVATE);
+        GuideFrac f = avecPhases() ? GuideFrac.lire(r.getString("fracPlan", "")) : null;
+        frac = f; if (f != null) { f.debut(debut); initVoix(); }
+        r.edit().remove("fracPlan").putString("fracCours", f == null ? "" : f.sauver()).apply();
+    }
+
+    private void fracSauver(GuideFrac f) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("fracCours", f.sauver()).apply(); }
+
+    private void fracSeconde(long maintenant) {
+        GuideFrac f = frac; Enregistreur e = enr; Parcours g = gps;
+        if (f == null || e == null || g == null) return;
+        if (f.enCours()) f.seconde((maintenant - e.debut) / 1000.0, g.distance(), g.premier() >= 0, g.frais(maintenant), fcFraiche(), g.allure(maintenant));
+        fracSuite(f, e.debut);
+    }
+
+    /** Range les étapes finies (un tour du parcours et un événement chacune), puis bips, vibrations et voix. */
+    private void fracSuite(GuideFrac f, long debut) {
+        java.util.List<GuideFrac.Fait> l = f.prendreFaits();
+        if (!l.isEmpty()) { fracNoter(l, debut); Parcours g = gps; if (g != null) g.tour(System.currentTimeMillis() - g.debut, fcFraiche()); fracSauver(f); }
+        int v = f.prendreVibre(), b = f.prendreBip();
+        if (v == 1) vibrer(new long[]{0, 500}); else if (v == 2) vibrer(new long[]{0, 120, 120, 120}); else if (v == 3) { vibrer(new long[]{0, 250, 150, 250}); fracSauver(f); }
+        if (b > 0) try { if (son != null) son.startTone(ToneGenerator.TONE_PROP_BEEP, b == 2 ? 450 : 120); } catch (Exception ignored) {}
+        String t = f.prendreADire(); if (t != null) annoncer(t);
+        if (v == 3) majNotification(true);
+    }
+
+    private void fracNoter(java.util.List<GuideFrac.Fait> l, long debut) {
+        SharedPreferences r = getSharedPreferences("reglages", MODE_PRIVATE);
+        synchronized (ServiceSeance.class) { try {
+            org.json.JSONArray a = new org.json.JSONArray(r.getString("manetteEvts", "[]"));
+            for (GuideFrac.Fait x : l) a.put(new org.json.JSONObject().put("ts", debut + Math.round((x.t0 + x.t) * 1000)).put("k", "frac").put("deb", debut).put("typ", x.type).put("no", x.no).put("nb", x.nb)
+                    .put("s0", Math.round(x.t0 * 10) / 10.0).put("t", Math.round(x.t * 10) / 10.0).put("d", Math.round(x.d)).put("fm", x.fcMoy).put("fx", x.fcMax).put("sur", x.sur).put("lim", x.limite).put("part", x.partiel ? 1 : 0));
+            r.edit().putString("manetteEvts", a.toString()).apply();
+        } catch (Exception ignored) {} }
+    }
+
+    /** Commande de l'écran : « suivant », « arreter » ou « alertes:… ». */
+    boolean fracCommande(String c) {
+        if (frac == null || enr == null || c == null) return false;
+        h.post(() -> { GuideFrac f = frac; Enregistreur e = enr; if (f == null || e == null) return;
+            if (c.equals("suivant")) f.suivant(); else if (c.equals("arreter")) f.arreter(); else if (c.startsWith("alertes:")) f.alertes(c.substring(8));
+            fracSauver(f); fracSuite(f, e.debut); });
+        return true;
     }
 
     /** Annonce courte, dite après celle en cours s'il y en a une ; pas coupée par 🔇, qui ne concerne que le fantôme. */
@@ -984,7 +1038,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
                     + texteKickr() + (v.mode() != Ftms.LIBRE ? " · " + texteMode(v.mode(), v.consigne()) : "");
         } else if (e != null && g != null) {
             int etat = gpsEtat(maintenant);
-            texte = (avecPhases() && !"footing".equals(phase) ? phaseNom(phase) + " · " : "") + (g.aPosition() ? kmTexte(g.distance()) + " · " + allureTexte(g.allure(maintenant)) + " · " : "") + (f > 0 ? "❤️ " + f + " · " : "") + (etat == GPS_OK ? (g.nbTours() > 0 ? "tour " + (g.nbTours() + 1) : "GPS ok") : texteGps(etat));
+            GuideFrac fr = frac;
+            texte = (fr != null ? fr.court() : "") + (avecPhases() && !"footing".equals(phase) ? phaseNom(phase) + " · " : "") + (g.aPosition() ? kmTexte(g.distance()) + " · " + allureTexte(g.allure(maintenant)) + " · " : "") + (f > 0 ? "❤️ " + f + " · " : "") + (etat == GPS_OK ? (g.nbTours() > 0 ? "tour " + (g.nbTours() + 1) : "GPS ok") : texteGps(etat));
         } else {
             texte = (f > 0 ? "❤️ " + f + " · " : "") + (e != null ? "⚡ " + e.impacts() + " impacts · " : "") + texteLien();
         }
@@ -1043,6 +1098,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             }
             { Pod pd = pod; if (pd != null) pd.tic(maintenant); }
             if (repsDebut > 0 && maintenant - repsVu > 600000) repsArreter();   // page fermée depuis 10 min
+            fracSeconde(maintenant);
             zoneSeconde(maintenant);
             montreSeconde(maintenant);
             Velo v = velo;
@@ -1181,6 +1237,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             }
         }
         if (e != null) sb.append(",\"zone\":").append(zone.etatJson());
+        { GuideFrac f = frac; if (e != null && f != null) sb.append(",\"frac\":").append(f.etatJson()); }
         if (avecPhases()) sb.append(",\"phase\":").append(Json.texte(phase)).append(",\"phaseT\":").append(phaseT);
         sb.append(",\"enr\":").append(e == null ? "null" : e.etatJson(maintenant)).append('}');
         return sb.toString();
@@ -1610,6 +1667,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         Velo v = velo;
         String nom = ecrireEnregistrement(dossier, e.debut, avecPod(avecVelo(e.terminer(fin, "APK " + version, g == null ? null : avecFantome(g.resumeJson(fin), fantome)), v), podResume(fin)));
         if (nom.isEmpty()) return "";
+        { GuideFrac f = frac; frac = null; if (f != null) { f.clore(); fracNoter(f.prendreFaits(), e.debut); getSharedPreferences("reglages", MODE_PRIVATE).edit().remove("fracCours").apply(); } }
         if (tennis(e)) { String b = suiviMontre.bilan(e.debut, fin); if (!b.isEmpty()) LienMontre.noterReleve(this, b); }
         velo = null;
         arreterPod();

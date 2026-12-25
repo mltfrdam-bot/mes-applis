@@ -63,6 +63,8 @@ jobs:
         run: node activite/tests/test-zones.js
       - name: Tester la zone cardio, les allures et la sieste (essai 90)
         run: node activite/tests/test-zone-cardio.js && node activite/tests/test-allures.js
+      - name: Tester 🏃 le fractionné guidé (essai 136)
+        run: node activite/tests/test-frac.js
       - name: Tester ⌚ Amazfit par Santé Connect et le matin comparé (essai 94)
         run: node activite/tests/test-amazfit.js
       - name: Tester le score point par point de la montre (essai 100)

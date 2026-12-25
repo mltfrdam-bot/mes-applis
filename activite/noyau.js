@@ -1253,7 +1253,31 @@ function phasesDetail(T, evts, R) { const f = (v) => v == null ? "–" : v, B = 
   if (Z) T.push("", zoneBilanTxt(Z) + " · pic toléré " + Z.delai + " s");
   if (!B) return; T.push("", "Par allure :", "Allure | Fois | Temps | Distance | Allure moy | FC moy | FC max | Impacts"); B.tot.forEach(x => T.push([phaseNom(x.p), x.nb, chrono(x.t), kmTxt(x.d), x.allure, f(x.fcMoy), f(x.fcMax), x.impacts].join(" | ")));
   T.push("", "Dans l'ordre :", "N° | Allure | Départ | Temps | Distance | Allure moy | FC moy | FC max | Impacts"); B.l.forEach(x => T.push([x.n, phaseNom(x.p), heureS(R.debut + x.debut * 1000), chrono(x.t), kmTxt(x.d), x.allure, f(x.fcMoy), f(x.fcMax), x.impacts].join(" | "))); }
-function ravitoDetail(T, evts, R, mlH) { phasesDetail(T, evts, R); evts = evts.filter(e => e.k !== "phase" && e.k !== "zone"); if (!evts.length) return; const st = scoreEtat(evts), o = ravitoTotaux(evts), h = (ts) => { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
+/* ===== 🏃 Fractionné guidé (essai 136) =====
+   Réglage gardé dans reglages["frac-guide"]. Une étape finie = {ts, k:"frac", deb, typ:"echauf|effort|repos|calme", no, nb, s0, t, d, fm, fx, sur, lim, part}. */
+const FRAC_DEFAUT = { nb: 6, m: 400, repos: 60, echauf: 15, calme: 10, fcOn: true, fcMax: 165, fcDelai: 5, alOn: false, alMin: 310, alMax: 320 };
+function fracLire(base) { let o = {}; try { o = JSON.parse(base.reglages["frac-guide"] || "{}") || {}; } catch (e) {} return Object.assign({}, FRAC_DEFAUT, o); }
+/* « 5:10 » ou « 5.10 » ou « 5 10 » → 310 s ; null si illisible */
+function fracAllure(t) { const m = /^\s*(\d{1,2})\s*[:.,' h]\s*(\d{2})\s*$/.exec(String(t == null ? "" : t)); if (!m || Number(m[2]) > 59) return null; const s = Number(m[1]) * 60 + Number(m[2]); return s >= 120 && s <= 900 ? s : null; }
+function fracRegler(base, ch) { const c = fracLire(base), ent = (k, a, b) => { const v = ch[k]; if (v === undefined || v === "" || v === null) return; const n = Math.round(Number(v)); if (isFinite(n)) c[k] = Math.max(a, Math.min(b, n)); };
+  ent("nb", 1, 40); ent("m", 100, 5000); ent("repos", 10, 900); ent("echauf", 0, 60); ent("calme", 0, 60); ent("fcMax", 80, 220); ent("fcDelai", 0, 60); ent("alMin", 120, 900); ent("alMax", 120, 900);
+  if (ch.fcOn != null) c.fcOn = !!ch.fcOn; if (ch.alOn != null) c.alOn = !!ch.alOn; if (c.alMin > c.alMax) { const t = c.alMin; c.alMin = c.alMax; c.alMax = t; }
+  base.reglages["frac-guide"] = JSON.stringify(c); return c; }
+function fracNom(c) { return "Norvégien " + c.nb + " × " + c.m + " m"; }
+function fracAlertes(c) { return [c.fcOn ? 1 : 0, c.fcMax, c.fcDelai, c.alOn ? 1 : 0, c.alMin, c.alMax].join("|"); }
+/* texte lu par GuideFrac.java ; pas de repos après le dernier effort */
+function fracTexte(c) { const L = [fracNom(c), fracAlertes(c)]; if (c.echauf) L.push("echauf|" + c.echauf * 60); for (let i = 1; i <= c.nb; i++) { L.push("effort|" + c.m); if (i < c.nb) L.push("repos|" + c.repos); } if (c.calme) L.push("calme|" + c.calme * 60); return L.join("\n"); }
+function fracBilan(evts, debut) { const L = (evts || []).filter(e => e.k === "frac" && (!debut || e.deb === debut)).sort((a, b) => a.s0 - b.s0); if (!L.length) return null;
+  const l = L.map(e => Object.assign({}, e, { al: e.d >= 20 && e.t > 0 ? Math.round(e.t / e.d * 1000) : null })), eff = l.filter(e => e.typ === "effort"), ent = eff.filter(e => !e.part && e.al), o = { l, eff, ent, nb: eff.length ? eff[0].nb : 0 };
+  if (ent.length) { const t = ent.reduce((a, e) => a + e.t, 0), d = ent.reduce((a, e) => a + e.d, 0); o.al = Math.round(t / d * 1000); o.lent = Math.max(...ent.map(e => e.al)); o.vite = Math.min(...ent.map(e => e.al)); o.sur = ent.reduce((a, e) => a + (e.sur || 0), 0); o.lim = ent[0].lim; }
+  if (ent.length > 1) { o.ecart = ent[ent.length - 1].al - ent[0].al; o.avis = o.ecart > 10 ? "Tu es parti trop vite : le dernier effort est " + o.ecart + " s/km plus lent que le premier." : o.ecart < -10 ? "Tu as fini plus vite : le dernier effort est " + -o.ecart + " s/km plus rapide que le premier." : "Allure régulière : " + Math.abs(o.ecart) + " s/km entre le premier et le dernier effort."; }
+  return o; }
+const fracNomEtape = (e) => (e.typ === "effort" ? "Effort " + e.no : e.typ === "repos" ? "Repos " + e.no : e.typ === "echauf" ? "Échauffement" : "Retour au calme") + (e.part ? " (coupé)" : "");
+const fracAl = (s) => s == null ? "–" : chrono(s);
+function fracTxt(B) { if (!B) return []; const T = ["🏃 Fractionné guidé : " + B.ent.length + " effort" + (B.ent.length > 1 ? "s" : "") + " complet" + (B.ent.length > 1 ? "s" : "") + " sur " + (B.nb || "?") + (B.al ? " · allure moyenne " + chrono(B.al) + " /km" : "")]; if (B.avis) T.push(B.avis);
+  if (B.lim && B.ent.length) T.push("Cœur au-dessus de " + B.lim + " pendant les efforts : " + dureeCourte(B.sur));
+  T.push("Étape | Temps | Distance | Allure /km | FC moy | FC max | Temps au-dessus"); B.l.forEach(e => T.push([fracNomEtape(e), chrono(Math.round(e.t)), e.d + " m", fracAl(e.al), e.fm || "–", e.fx || "–", e.lim ? dureeCourte(e.sur || 0) : "–"].join(" | "))); return T; }
+function ravitoDetail(T, evts, R, mlH) { phasesDetail(T, evts, R); { const F = fracBilan(evts, R && R.debut); if (F) T.push("", ...fracTxt(F)); } evts = evts.filter(e => e.k !== "phase" && e.k !== "zone" && e.k !== "frac"); if (!evts.length) return; const st = scoreEtat(evts), o = ravitoTotaux(evts), h = (ts) => { const d = new Date(ts); return String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
   notesDictees(T, evts, h);
   if (evts.every(e => e.k === "vnote")) return;
   T.push("", "Ravitaillement et score :");
@@ -2142,7 +2166,7 @@ const N = { muscuSeancesMaj, capMoitie, serieCorrigeable, seriesCorriger, rcNouv
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, repasDeSante, repasComplets, repasMoyenJour, joursIncomplets, jourIncompletMettre, jourIncompletTxt, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
-  chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
+  chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, fracLire, fracRegler, fracAllure, fracNom, fracAlertes, fracTexte, fracBilan, fracTxt, fracNomEtape, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
   respiration, respirationSeance, recupEfforts, recupTxt, respTxt, zonesSeance, fcCourbe, zonesTxt, zoneDe, ZONES, teBrut, teSeance, teTxt, teCalage, teCorosNoter, teCorosListe, teTable, teTableInv, guide3d, rampeEnCours };
 g.Noyau = N;

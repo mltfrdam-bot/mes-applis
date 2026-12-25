@@ -903,6 +903,11 @@ public class MainActivity extends Activity {
         /** 🏃 🚶 ⚡ 🥤 essai 90 : change d'allure (nouveau tour étiqueté). Faux si la séance n'a pas d'allures (pas de GPS, vélo). */
         @JavascriptInterface public boolean seancePhase(String p) { ServiceSeance s = ServiceSeance.actif; return s != null && s.changerPhase(p); }
 
+        /** 🏃 essai 136 : fractionné guidé de la prochaine séance GPS (texte lu par GuideFrac) ; vide = aucun. */
+        @JavascriptInterface public void fracPreparer(String texte) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("fracPlan", texte == null ? "" : texte).apply(); }
+        /** Pendant la séance : « suivant », « arreter », « alertes:fcOn|fcMax|fcDelai|alOn|alMin|alMax ». */
+        @JavascriptInterface public boolean fracCommande(String c) { ServiceSeance s = ServiceSeance.actif; return s != null && s.fracCommande(c); }
+
         /** 🎯 essai 90 : zone cardio de la séance, {"on":true,"bas":120,"haut":138,"delai":10}. Gardée pour une reprise sans écran. */
         @JavascriptInterface public void zoneRegler(String json) { getSharedPreferences("reglages", MODE_PRIVATE).edit().putString("zoneCardio", json == null ? "{}" : json).apply(); ServiceSeance s = ServiceSeance.actif; if (s != null) s.zoneLire(); }
 
