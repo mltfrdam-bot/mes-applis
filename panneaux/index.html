@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.8';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '7.9';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9656,7 +9656,7 @@ function construire(){
       outil('Retoucher l’image',()=>{const T=res.tableaux.filter(t=>imageDe(etat,t.n));if(!T.length)return retoucherImage(0);const c=el('select',{ariaLabel:'Image à retoucher',className:'large'},...T.sort((a,b)=>a.n-b.n).map(t=>el('option',{value:t.n},`${etat.lightbox.actif?'Couche':'Case'} ${t.n} : ${imageDe(etat,t.n).nom}`)),...(etat.image.c.length?[el('option',{value:0},`Image principale : ${etat.image.nom}`)]:[]));fenetre('Quelle image ?',[c],()=>{retoucherImage(+c.value);});},'Gomme, pinceau, zone et morceau entier, au doigt : efface un détail, relie deux traits, garde une seule partie.'),
       outil('Enlever un trou au doigt',()=>changerModeTrous(!modeTrous),'Touche un trou de l’aperçu : il reste en bois, il n’est pas découpé. Touche-le encore pour le remettre. Le bouton « Trous » de l’aperçu fait la même chose.'),
       outil('Ma banque d’images',()=>ouvrirBanque(0),'Tes images rangées dans l’appli, avec leurs réglages. Tu peux en ajouter, les classer et supprimer celles qui ne servent pas.'),
-      outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),
+      outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),siVisible(outil('Modifier les deux panneaux',modifierPaire,'Rouvre les deux panneaux créés ensemble : tu passes de l’un à l’autre, puis Valider remet les deux à jour.',true),()=>!!casesPaire()),
       siVisible(outil('Adapter le panneau à l’image',()=>{
         const i=etat.image,p=etat.panneau;if(!i.c.length)return informer('Importe d’abord une image.');
         const ga=i.ecart/100*i.l,L=i.nx*i.l+(i.nx-1)*ga,H=i.ny*i.h+(i.ny-1)*ga,h=arrondir((p.l-p.mg-p.md)*H/L+p.mh+p.mb,0);
@@ -10734,7 +10734,7 @@ function retoucherPiece(P,p,suite,annule){
   retoucher({nom:p.nom,dessin:c,l,h,svg:true,reglages:g},g,q=>{
     if(q.dessin===c)return suite(P,p);
     const w=vectoriser(q,g);if(p.plaque?!w.c.length:!w.f.some(n=>n<=0)){informer('Il ne reste rien de cette image : elle n’a pas été changée.');return suite(P,p);}
-    const u=pieceFusion({nom:p.nom,l:w.l,h:w.h,c:w.c});u.plaque=p.plaque;if(u.inv!==p.inv)Object.assign(u,u.face(p.inv),{inv:p.inv});u.no=p.no;
+    const u=pieceFusion({nom:p.nom,l:w.l,h:w.h,c:w.c});u.plaque=p.plaque;if(u.inv!==p.inv)Object.assign(u,u.face(p.inv),{inv:p.inv});u.no=p.no;u.pan=p.pan;
     poserImage(u,{x:p.x,y:p.y,s:k*Math.max(l,h)},p.r,p.m);suite(P.map(q=>q===p?u:q),u);
   },annule,{fond,titre:`Retoucher : ${p.nom}`});
 }
@@ -10747,18 +10747,19 @@ function masqueContour(p,ecart,ep,plein,cote){
   const S=grossir(m,ecart*cote),T=grossir(S,ep*cote);for(let o=0;o<m.length;o++){const n=T[o]&&(plein||!S[o]);a[4*o]=a[4*o+1]=a[4*o+2]=0;a[4*o+3]=n?255:0;}
   x.putImageData(I,0,0);return {c,w,h,b,L,H};
 }
-function faireContour(p,suite,annule){
+function faireContour(p,suite,annule,autre=''){
   let ecart=2,ep=1.5,plein=false,att=false;const c=el('canvas',{className:'compo',width:640,height:640,ariaLabel:'Aperçu du contour'});
   const peindre=()=>{att=false;const m=masqueContour(p,ecart/100,ep/100,plein,400),x=c.getContext('2d'),k=Math.min(600/m.w,600/m.h);x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,640,640);
     x.setTransform(k,0,0,k,320-m.w*k/2,320-m.h*k/2);const y=m.c.getContext('2d');y.globalCompositeOperation='source-in';y.fillStyle='#1557b0';y.fillRect(0,0,m.w,m.h);x.drawImage(m.c,0,0);x.globalAlpha=plein?0.9:1;const t=el('canvas',{width:m.L,height:m.H}),z=t.getContext('2d');z.drawImage(p.vite.dessin,0,0,m.L,m.H);z.globalCompositeOperation='source-in';z.fillStyle='#d9b27c';z.fillRect(0,0,m.L,m.H);x.drawImage(t,m.b,m.b);x.globalAlpha=1;};
   const plus=()=>{if(!att){att=true;requestAnimationFrame(peindre);}},gl=(t,min,max,val,f,aide)=>barre(t,{min,max,pas:0.5,val,unite:' %',aide,f:v=>{f(v);plus();}}).l;
   const forme=el('select',{ariaLabel:'Forme du contour'},el('option',{value:'trait'},'Un trait autour'),el('option',{value:'plein'},'Silhouette pleine'));forme.addEventListener('change',()=>{plein=forme.value==='plein';plus();});
+  const ou=el('select',{ariaLabel:'Où va le contour'},el('option',{value:'ici'},'Sur le même panneau'),el('option',{value:'autre'},autre));
   fenetre('Contour du dessin',[el('p',{className:'aide'},'En beige : ton dessin. En bleu : le contour. Il devient une image à part, que tu peux déplacer, agrandir, retoucher ou enlever.'),c,
-    el('table',{},el('tbody',{},el('tr',{},el('th',{},'Forme'),el('td',{},forme)))),el('p',{className:'aide'},'« Un trait autour » suit le bord extérieur. « Silhouette pleine » remplit tout l’intérieur, pour un fond ou une pièce sur pied.'),
+    el('table',{},el('tbody',{},el('tr',{},el('th',{},'Forme'),el('td',{},forme)),...(autre?[el('tr',{},el('th',{},'Où il va'),el('td',{},ou))]:[]))),el('p',{className:'aide'},'« Un trait autour » suit le bord extérieur. « Silhouette pleine » remplit tout l’intérieur, pour un fond ou une pièce sur pied.'),...(autre?[el('p',{className:'aide'},'« Second panneau » : le contour part sur une autre plaque de la même taille. Tu passes ensuite de l’une à l’autre pour les modifier.')]:[]),
     gl('Écart avec le dessin',0,12,ecart,v=>{ecart=v;},'Le vide laissé entre le dessin et le contour. 0 = collé.'),gl('Épaisseur du trait',0.5,10,ep,v=>{ep=v;},'Largeur du contour. Trop fin, il casse à la découpe.')],()=>{
     const m=masqueContour(p,ecart/100,ep/100,plein,1400),t=el('canvas',{width:m.w,height:m.h}),x=t.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,m.w,m.h);x.drawImage(m.c,0,0);
     const w=vectoriser({dessin:t,l:m.w,h:m.h,svg:true},{...REGL_NET(m.w,m.h),lissage:1}),u=pieceFusion({nom:'Contour '+p.nom.replace(/\.\w+$/,''),l:w.l,h:w.h,c:w.c});
-    poserImage(u,{x:p.x,y:p.y,s:p.t*Math.max(m.w,m.h)/Math.max(m.L,m.H)},p.r,p.m);suite(u);
+    poserImage(u,{x:p.x,y:p.y,s:p.t*Math.max(m.w,m.h)/Math.max(m.L,m.H)},p.r,p.m);suite(u,!!autre&&ou.value==='autre');
   },'large',annule);
   peindre();
 }
@@ -10776,6 +10777,31 @@ function peindreFusion(P,o,cote,ox,oy,w,h,fin){
   });
   return c;
 }
+/* Les cases des deux panneaux faits ensemble, tant que leurs images sont en mémoire : [case du 1, case du 2] */
+function casesPaire(id){
+  const R={};for(const [n,s] of sourcesCases){const g=s&&s.fusion&&s.fusion.reg;if(g&&g.paire&&(!id||g.paire===id)&&imageDe(etat,n)){(R[g.paire]||(R[g.paire]=[]))[g.pan-1]=n;}}
+  return Object.values(R).find(c=>c[0]&&c[1])||null;
+}
+/* Pose les deux panneaux : une plaque chacun, ou deux couches de lightbox */
+function poserPaire(S,reg){
+  const V=S.map(z=>vectoriser(z,z.reglages)),vide=V.findIndex(v=>!v.c.length);if(vide>=0){informer(`Panneau ${vide+1} : rien à découper. Change « Les dessins sont » ou son image.`);return false;}
+  if(V.some(v=>v.points>60000)){informer('Dessin trop détaillé.');return false;}
+  const boite=reg.montage==='lightbox';let C=casesPaire(reg.paire);
+  // Déjà posés : seules leurs deux cases changent
+  if(!(C&&(boite?etat.lightbox.actif:etat.plaques.actif&&!etat.lightbox.actif))){
+    C=[1,2];const p=etat.panneau,taille=etat.plaques.actif?null:[p.l,p.h];etat.motif.type='image';
+    if(etat.lightbox.actif&&!boite)quitterLightbox();etat.images=[];
+    if(boite)activerLightbox(2);else{
+      const Q=etat.plaques,B=etat.barres;if(taille)['l','h'].forEach((k,i)=>{const [,,a,b]=CHAMPS['plaques.'+k];Q[k]=borner(Math.round(taille[i]),a,b);});
+      if(Q.h>1500&&Q.l>1500)Q.h=1500;if(!Q.actif&&etat.structure.actif)p.retrait=8;Q.actif=true;Q.nx=Q.h>1500?2:1;Q.ny=Q.h>1500?1:2;accorder(etat);
+      if(B.passage!=='tableaux'){B.passage='tableaux';B.egales=true;const h=hauteurCases(etat);if(h!==null)p.h=h;}
+    }
+    sourcesCases.clear();
+  }
+  V.forEach((v,i)=>{poserCase(C[i],{cadrage:'contenir',nom:S[i].nom.slice(0,80),l:v.l,h:v.h,c:v.c,px:0});sourcesCases.set(C[i],S[i]);});
+  mode=boite?'lightbox':'matiere';valider(true);informer(boite?'Deux couches posées. « Modifier les deux panneaux » pour y revenir.':'Deux plaques posées, un fichier chacune. « Modifier les deux panneaux » pour y revenir.');
+}
+function modifierPaire(){const c=casesPaire();if(!c)return;const f=sourcesCases.get(c[0]).fusion;composer(c[0],f.P,{...f.reg,pan:1});}
 /* Fenêtre de placement : un doigt déplace, deux doigts agrandissent */
 function composer(n,P,regl,suite){
   const o=regl||{cache:false,espace:0},T=900,V=2;   // la vue montre 2 fois la taille d'un dessin
@@ -10783,27 +10809,31 @@ function composer(n,P,regl,suite){
     if(P.length===2){P[0].x=-0.35;P[1].x=0.35;P[0].t=P[1].t=0.9;}
     else{const f=Math.min(0.9,1.8/P.reduce((t,p)=>t+p.l,0));let X=-P.reduce((t,p)=>t+p.l*f,0)/2;for(const p of P){p.t=f;p.x=X+p.l*f/2;X+=p.l*f;}}
   }
-  P=P.map((p,i)=>({...p,no:p.no||i+1}));const reg={decoupe:P[0].plaque,...o};let choix=P.find(p=>p.no===reg.choisi)||(regl&&!suite?P[P.length-1]:P[1]),demande=false;delete reg.choisi;
+  P=P.map((p,i)=>({...p,no:p.no||i+1,pan:p.pan||o.pan||1}));const reg={decoupe:P[0].plaque,montage:'plaques',voir:true,...o};
+  // Deux panneaux : chaque image est sur l'un ou l'autre, dans le même repère. On travaille sur un seul à la fois
+  let deux=!suite&&[1,2].every(k=>P.some(p=>p.pan===k));if(!deux){P.forEach(p=>{p.pan=1;});if(reg.pan===2&&reg.decoupe2!==undefined)reg.decoupe=reg.decoupe2;reg.pan=1;delete reg.decoupe2;}else{reg.pan=reg.pan||1;reg.decoupe2??=reg.decoupe;}
+  const permis=deux||!suite&&!n,ici=()=>P.filter(p=>p.pan===reg.pan),A=ici(),clePan=reg.pan===2?'decoupe2':'decoupe',autrePan=3-reg.pan;
+  let choix=A.find(p=>p.no===reg.choisi)||(regl&&!suite?A[A.length-1]:A[1]||A[0]),demande=false;delete reg.choisi;
   const c=el('canvas',{className:'compo',width:T,height:T,ariaLabel:'Placement des images'}),cote=T/V;
   const coins=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([i,j])=>{const X=i*p.l*p.t/2,Y=j*p.h*p.t/2,a=p.r*Math.PI/180;return [p.x+X*Math.cos(a)-Y*Math.sin(a),p.y+X*Math.sin(a)+Y*Math.cos(a)];});
   const tour=()=>{const E=P.flatMap(coins),X=E.map(q=>q[0]),Y=E.map(q=>q[1]);return [Math.min(...X),Math.min(...Y),Math.max(...X),Math.max(...Y)];};
   const dansBoite=(p,q)=>{const a=-p.r*Math.PI/180,X=q[0]-p.x,Y=q[1]-p.y,u=X*Math.cos(a)-Y*Math.sin(a),v=X*Math.sin(a)+Y*Math.cos(a);return Math.abs(u)<=p.l*p.t/2&&Math.abs(v)<=p.h*p.t/2;};
   const peindre=()=>{demande=false;const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.clearRect(0,0,T,T);
-    const f=peindreFusion(P,reg,cote,T/2,T/2,T,T,false),y=f.getContext('2d');y.setTransform(1,0,0,1,0,0);y.globalCompositeOperation='source-in';y.fillStyle=reg.decoupe?'#fff':'#d9b27c';y.fillRect(0,0,T,T);
-    if(reg.decoupe){const [x0,y0,x1,y1]=tour(),b=0.02*Math.max(x1-x0,y1-y0);x.fillStyle='#d9b27c';x.fillRect(T/2+(x0-b)*cote,T/2+(y0-b)*cote,(x1-x0+2*b)*cote,(y1-y0+2*b)*cote);}
-    x.drawImage(f,0,0);
+    const teinter=(L,t)=>{const f=peindreFusion(L,reg,cote,T/2,T/2,T,T,false),y=f.getContext('2d');y.setTransform(1,0,0,1,0,0);y.globalCompositeOperation='source-in';y.fillStyle=t;y.fillRect(0,0,T,T);return f;},f=teinter(ici(),reg[clePan]?'#fff':'#d9b27c');
+    if(reg[clePan]){const [x0,y0,x1,y1]=tour(),b=0.02*Math.max(x1-x0,y1-y0);x.fillStyle='#d9b27c';x.fillRect(T/2+(x0-b)*cote,T/2+(y0-b)*cote,(x1-x0+2*b)*cote,(y1-y0+2*b)*cote);}
+    x.drawImage(f,0,0);if(deux&&reg.voir){x.globalAlpha=0.28;x.drawImage(teinter(P.filter(p=>p.pan!==reg.pan),'#1557b0'),0,0);x.globalAlpha=1;}
     x.strokeStyle='#1557b0';x.lineWidth=3;x.setLineDash([12,8]);x.beginPath();coins(choix).forEach(([X,Y],i)=>x[i?'lineTo':'moveTo'](T/2+X*cote,T/2+Y*cote));x.closePath();x.stroke();x.setLineDash([]);};
   const plusTard=()=>{if(!demande){demande=true;requestAnimationFrame(peindre);}};
   const t0=new Map(P.map(p=>[p.no,Math.round(p.t*100)])),glisse=(t,min,max,unite,lire,ecrire,aide,origine)=>{const b=barre(t,{min,max,val:lire(),unite,aide,origine,f:v=>{ecrire(v);plusTard();}});return {maj:()=>b.poser(lire()),l:b.l};};
   const G=[glisse('Taille',10,250,' %',()=>Math.round(choix.t*100),v=>{choix.t=v/100;},'Agrandit ou réduit l’image choisie. Deux doigts sur le dessin font la même chose.',()=>t0.get(choix.no)),
     glisse('Rotation',-180,180,'°',()=>choix.r,v=>{choix.r=v;},'Fait tourner l’image choisie.',()=>0),
     glisse('Espace autour de l’image de devant',0,40,'',()=>Math.round(reg.espace*500),v=>{reg.espace=v/500;},'Sépare les dessins quand ils se chevauchent, pour bien les distinguer. 0 = ils se touchent et ne font plus qu’un.',()=>0)];
-  const B=P.slice().sort((a,b)=>a.no-b.no).map((p,i)=>{p.no=i+1;const b=bouton(`Image ${i+1}`,()=>{choix=p;maj();});b.p=p;return b;}),maj=()=>{B.forEach((b,i)=>b.setAttribute('aria-pressed',B[i].p===choix));G.forEach(g=>g.maj());plusTard();};
+  const B=P.slice().sort((a,b)=>a.no-b.no).map((p,i)=>{p.no=i+1;const b=bouton(`Image ${i+1}`,()=>{choix=p;maj();});b.p=p;return b;}).filter(b=>b.p.pan===reg.pan),maj=()=>{B.forEach((b,i)=>b.setAttribute('aria-pressed',B[i].p===choix));G.forEach(g=>g.maj());plusTard();};
   const cache=el('input',{type:'checkbox',checked:reg.cache});cache.addEventListener('change',()=>{reg.cache=cache.checked;plusTard();});
-  const rendu=el('select',{ariaLabel:'Les dessins fusionnés sont'},el('option',{value:'d'},'découpés dans une plaque'),el('option',{value:'b'},'en bois'));rendu.value=reg.decoupe?'d':'b';rendu.addEventListener('change',()=>{reg.decoupe=rendu.value==='d';plusTard();});
+  const rendu=el('select',{ariaLabel:'Les dessins fusionnés sont'},el('option',{value:'d'},'découpés dans une plaque'),el('option',{value:'b'},'en bois'));rendu.value=reg[clePan]?'d':'b';rendu.addEventListener('change',()=>{reg[clePan]=rendu.value==='d';plusTard();});
   const fermerPuis=f=>ev=>{const d=ev.target.closest('dialog');d.close();d.remove();f();};
   const D=new Map(),pt=ev=>{const b=c.getBoundingClientRect(),q=Math.min(b.width,b.height);return [((ev.clientX-b.left-b.width/2)/q)*V,((ev.clientY-b.top-b.height/2)/q)*V];};
-  c.addEventListener('pointerdown',ev=>{c.setPointerCapture(ev.pointerId);const q=pt(ev);D.set(ev.pointerId,q);if(D.size===1&&!dansBoite(choix,q)){const p=P.slice().reverse().find(p=>dansBoite(p,q));if(p){choix=p;maj();}}});
+  c.addEventListener('pointerdown',ev=>{c.setPointerCapture(ev.pointerId);const q=pt(ev);D.set(ev.pointerId,q);if(D.size===1&&!dansBoite(choix,q)){const p=ici().reverse().find(p=>dansBoite(p,q));if(p){choix=p;maj();}}});
   c.addEventListener('pointermove',ev=>{
     const a=D.get(ev.pointerId);if(!a)return;const q=pt(ev);
     if(D.size===1){choix.x=borner(choix.x+q[0]-a[0],-V/2,V/2);choix.y=borner(choix.y+q[1]-a[1],-V/2,V/2);}
@@ -10812,19 +10842,32 @@ function composer(n,P,regl,suite){
   });
   for(const t of ['pointerup','pointercancel','lostpointercapture'])c.addEventListener(t,ev=>D.delete(ev.pointerId));
   // Boîte de toutes les autres images
-  const autres=()=>{const E=P.filter(p=>p!==choix).flatMap(coins),X=E.map(q=>q[0]),Y=E.map(q=>q[1]);return {x:(Math.min(...X)+Math.max(...X))/2,y:(Math.min(...Y)+Math.max(...Y))/2,bas:Math.max(...Y)};};
-  fenetre(P.length>2?`Fusionner ${P.length} images`:'Fusionner deux images',[el('p',{className:'aide'},'Glisse une image avec le doigt pour la déplacer, écarte deux doigts pour l’agrandir. Le cadre bleu montre l’image choisie. Le bois est en beige, les découpes en blanc.'),c,
-    el('div',{className:'boutons'},...B,...(suite?[]:[...(P.length<6?[bouton('+ Ajouter une image',fermerPuis(()=>choisirImage(n,{pieces:P,reg})),true)]:[]),...(P.length>2?[bouton('Enlever l’image choisie',fermerPuis(()=>composer(n,P.filter(p=>p!==choix),reg)))]:[])])),
-    el('div',{className:'boutons'},bouton('Retoucher cette image',fermerPuis(()=>{const p=choix;retoucherPiece(P,p,(Q,q)=>composer(n,Q,{...reg,choisi:q.no},suite),()=>composer(n,P,{...reg,choisi:p.no},suite));})),bouton('Faire son contour',()=>{if(P.length>=6)return informer('6 images au plus dans une fusion.');const p=choix,d=c.closest('dialog');d.close();d.remove();faireContour(p,u=>{u.no=Math.max(...P.map(q=>q.no))+1;const Q=P.slice();Q.splice(P.indexOf(p),0,u);composer(n,Q,{...reg,choisi:u.no},suite);},()=>composer(n,P,{...reg,choisi:p.no},suite));})),
-    el('p',{className:'aide'},'« Retoucher cette image » : gomme, pinceau et morceaux sur l’image choisie seulement. « Faire son contour » ajoute un tour extérieur, comme une image de plus.'),
+  // Seule sur son panneau, une image se cale sur l'autre panneau
+  const autres=()=>{let R=P.filter(p=>p!==choix),m=R.filter(p=>p.pan===choix.pan);if(m.length)R=m;if(!R.length)R=[{...choix,x:0,y:0}];const E=R.flatMap(coins),X=E.map(q=>q[0]),Y=E.map(q=>q[1]);return {x:(Math.min(...X)+Math.max(...X))/2,y:(Math.min(...Y)+Math.max(...Y))/2,bas:Math.max(...Y)};};
+  const verifPlein=k=>P.filter(p=>p.pan===k).length>=6&&(informer(deux?`6 images au plus par panneau : le panneau ${k} est plein.`:'6 images au plus dans une fusion.'),true);
+  const passer=copie=>ev=>{
+    if(verifPlein(autrePan))return;if(!copie&&A.length<2&&!deux)return informer('Une seule image : utilise plutôt « Copier ».');
+    const p=choix;let Q=P;if(copie)Q=[...P,{...p,no:Math.max(...P.map(q=>q.no))+1,pan:autrePan}];else p.pan=autrePan;fermerPuis(()=>composer(n,Q,{...reg,pan:autrePan,choisi:copie?Q[Q.length-1].no:p.no}))(ev);};
+  const montage=el('select',{ariaLabel:'Les deux panneaux sont'},el('option',{value:'plaques'},'deux plaques séparées'),el('option',{value:'lightbox'},'superposés en lightbox'));montage.value=reg.montage;montage.addEventListener('change',()=>{reg.montage=montage.value;});
+  const voir=el('input',{type:'checkbox',checked:reg.voir});voir.addEventListener('change',()=>{reg.voir=voir.checked;plusTard();});
+  const onglets=!deux?[]:[el('div',{className:'boutons'},...[1,2].map(k=>{const b=bouton(`Panneau ${k}`,fermerPuis(()=>composer(n,P,{...reg,pan:k})));b.setAttribute('aria-pressed',k===reg.pan);return b;})),el('p',{className:'aide'},'Touche un panneau pour le modifier. Les deux ont la même taille : ils se superposent.')];
+  const lignesDeux=!permis?[]:[el('div',{className:'boutons'},bouton(deux?`Mettre sur le panneau ${autrePan}`:'Mettre sur un second panneau',passer(false)),bouton(deux?`Copier sur le panneau ${autrePan}`:'Copier sur un second panneau',passer(true))),
+    el('p',{className:'aide'},deux?'Déplace ou copie l’image choisie. Un panneau sans image disparaît.':'Le second panneau est une autre plaque, de la même taille. L’image choisie y part, ou y est copiée. Tu modifies ensuite l’un ou l’autre.'),
+    ...(deux?[el('table',{},el('tbody',{},el('tr',{},el('th',{},'Les deux panneaux sont'),el('td',{},montage)),el('tr',{},el('td',{colSpan:2,className:'coche val'},el('label',{},voir,'Voir l’autre panneau en bleu'))))),el('p',{className:'aide'},'« Séparées » : un fichier de découpe par plaque. « Lightbox » : le panneau 1 devant, le panneau 2 derrière.')]:[])];
+  fenetre(deux?`Panneau ${reg.pan} sur 2`:P.length>2?`Fusionner ${P.length} images`:P.length>1?'Fusionner deux images':'Placer l’image',[...onglets,el('p',{className:'aide'},'Glisse une image avec le doigt pour la déplacer, écarte deux doigts pour l’agrandir. Le cadre bleu montre l’image choisie. Le bois est en beige, les découpes en blanc.'),c,
+    el('div',{className:'boutons'},...B,...(suite?[]:[...(A.length<6?[bouton('+ Ajouter une image',fermerPuis(()=>choisirImage(n,{pieces:P,reg,place:6+P.length-A.length})),true)]:[]),...(P.length>2||deux?[bouton('Enlever l’image choisie',fermerPuis(()=>composer(n,P.filter(p=>p!==choix),reg)))]:[])])),
+    el('div',{className:'boutons'},bouton('Retoucher cette image',fermerPuis(()=>{const p=choix;retoucherPiece(P,p,(Q,q)=>composer(n,Q,{...reg,choisi:q.no},suite),()=>composer(n,P,{...reg,choisi:p.no},suite));})),bouton('Faire son contour',()=>{if(verifPlein(reg.pan)||deux&&verifPlein(autrePan))return;const p=choix,d=c.closest('dialog');d.close();d.remove();faireContour(p,(u,autre)=>{u.no=Math.max(...P.map(q=>q.no))+1;u.pan=autre?autrePan:p.pan;const Q=P.slice();Q.splice(P.indexOf(p),0,u);composer(n,Q,{...reg,pan:u.pan,choisi:u.no},suite);},()=>composer(n,P,{...reg,choisi:p.no},suite),permis?deux?`Sur le panneau ${autrePan}`:'Sur un second panneau':'');})),
+    el('p',{className:'aide'},'« Retoucher cette image » : gomme, pinceau et morceaux sur l’image choisie seulement. « Faire son contour » ajoute un tour extérieur, comme une image de plus.'),...lignesDeux,
     el('div',{className:'boutons'},bouton('Inverser le bois',()=>{inverserPiece(choix);maj();}),bouton(P.length>2?'Centrer sur les autres':'Centrer sur l’autre',()=>{const a=autres();choix.x=a.x;choix.y=a.y;plusTard();}),bouton('Aligner en bas',()=>{choix.y+=autres().bas-Math.max(...coins(choix).map(q=>q[1]));plusTard();}),bouton('Passer devant',()=>{P.sort((a,b)=>(a===choix)-(b===choix));plusTard();}),bouton('Miroir',()=>{choix.m*=-1;plusTard();})),
     el('p',{className:'aide'},'« Inverser le bois » échange le bois et le vide de l’image choisie. Les autres ne changent pas.'),
     el('table',{},el('tbody',{},el('tr',{},el('th',{},'Les dessins sont'),el('td',{},rendu)))),el('p',{className:'aide'},'« Découpés dans une plaque » : les découpes de toutes les images se réunissent dans une seule plaque. « En bois » : ce sont les dessins qui restent en bois.'),
     el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},cache,'Cacher ce qui est derrière'))))),el('p',{className:'aide'},'Décoché : on voit l’image de derrière à travers celle de devant. Coché : la silhouette de devant la cache.'),...G.map(g=>g.l)],()=>{
     // Résultat net, dessin en noir sur blanc, avec un petit bord blanc autour. Découpé dans une plaque : c'est le blanc qui est du bois.
     const [x0,y0,x1,y1]=tour(),k=2000/Math.max(x1-x0,y1-y0),b=40,w=Math.round((x1-x0)*k)+2*b,h=Math.round((y1-y0)*k)+2*b;
-    const r=el('canvas',{width:w,height:h}),x=r.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(peindreFusion(P,reg,k,b-x0*k,b-y0*k,w,h,true),0,0);
-    const src={nom:P.map(p=>p.nom.replace(/\.\w+$/,'').slice(0,35)).join(' + '),dessin:r,l:w,h,svg:false,fusion:{P,reg},depart:{lissage:1,points:3},reglages:{cadre:{x0:0,y0:0,x1:w,y1:h},seuil:null,inverse:reg.decoupe,lissage:1,points:3}};
+    const faire=(L,reg,decoupe)=>{const r=el('canvas',{width:w,height:h}),x=r.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);x.drawImage(peindreFusion(L,reg,k,b-x0*k,b-y0*k,w,h,true),0,0);
+      return {nom:L.map(p=>p.nom.replace(/\.\w+$/,'').slice(0,35)).join(' + '),dessin:r,l:w,h,svg:false,fusion:{P,reg},depart:{lissage:1,points:3},reglages:{cadre:{x0:0,y0:0,x1:w,y1:h},seuil:null,inverse:decoupe,lissage:1,points:3}};};
+    if(deux){reg.paire??=Date.now();return poserPaire([1,2].map(j=>faire(P.filter(p=>p.pan===j),{...reg,pan:j},j===2?reg.decoupe2:reg.decoupe)),reg);}
+    delete reg.paire;const src=faire(P,reg,reg.decoupe);
     if(suite)return suite(src);
     garderSource(n,src);reglerImage(n);
   },'large');
@@ -10909,7 +10952,7 @@ function reglerImage(n=0,pour=null,repris=null){
   fenetre(pour?pour.titre||'Régler la deuxième image':n?`Régler l’image de la case ${n}`:'Régler l’image',[...(pour&&pour.note?[el('p',{},pour.note)]:[]),el('p',{className:'aide'},'À gauche : tire les poignées pour ajuster le cadre, ou glisse au milieu pour le déplacer. Pour en tracer un nouveau, pars de l’extérieur. À droite : le bois en beige, les vides en blanc. Touche un morceau beige pour l’effacer.'),
     el('div',{className:'avap'},el('figure',{},el('figcaption',{},'Avant'),av),el('figure',{},el('figcaption',{},'Après'),ap)),
     el('div',{className:'boutons'},bouton('Coller au dessin',ajuster,true),bouton('Retoucher au doigt',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();const suite=q=>reglerImage(n,pour,q);retoucher(source,g,suite,()=>suite({...source,reglages:g}));}),remettre,...(pour?[]:[bouton('Découper en plusieurs images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();decouperPlanche(source);}),bouton('Ajouter une autre image',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();choisirImage(n,{nom:source.nom,l:v.l,h:v.h,c:v.c,retour:true});}),
-      ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),...(pour?[]:[bouton('Faire son contour',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();const p=pieceFusion({nom:source.nom,l:v.l,h:v.h,c:v.c});p.t=0.9;p.no=1;faireContour(p,u=>{u.no=2;composer(n,[u,p],{cache:false,espace:0,decoupe:p.plaque,choisi:2});},()=>reglerImage(n));})]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();}),...(source.banque?[]:[bouton('Garder dans ma banque',ev=>{const b=ev.target;b.disabled=true;garderDansBanque(source,g).then(ok=>{b.disabled=false;b.hidden=ok;});})])),
+      ...(source.fusion?[bouton('Replacer les images',ev=>{const d=ev.target.closest('dialog');d.close();d.remove();composer(n,source.fusion.P,source.fusion.reg);})]:[])]),...(pour?[]:[bouton('Faire son contour',ev=>{calcul();if(!v.c.length)return informer('Rien à découper avec ces réglages.');source.reglages=g;const d=ev.target.closest('dialog');d.close();d.remove();const p=pieceFusion({nom:source.nom,l:v.l,h:v.h,c:v.c});p.t=0.9;p.no=1;faireContour(p,(u,autre)=>{u.no=2;u.pan=autre?2:1;p.pan=1;composer(n,[u,p],{cache:false,espace:0,decoupe:p.plaque,choisi:2,pan:u.pan});},()=>reglerImage(n),n?'':'Sur un second panneau');})]),bouton('Reprendre toute l’image',()=>{g.cadre={x0:0,y0:0,x1:source.l,y1:source.h};peindreAv();calcul();}),bouton('Seuil automatique',()=>{g.seuil=null;calcul();}),...(source.banque?[]:[bouton('Garder dans ma banque',ev=>{const b=ev.target;b.disabled=true;garderDansBanque(source,g).then(ok=>{b.disabled=false;b.hidden=ok;});})])),
     el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},inv,'Inverser : le blanc devient du bois'))))),lSeuil,lNet,lLisse,el('p',{className:'aide'},'« Coller au dessin » serre le cadre sur les bords du dessin. Si l’image a déjà un cadre ou un fond, trace d’abord un rectangle à l’intérieur, ou efface-les.'),etatI],()=>{
     calcul();
     if(!v.c.length){informer('Rien à découper avec ces réglages.');return false;}
