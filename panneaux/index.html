@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.1';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.2';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -10685,9 +10685,127 @@ function assemblerHauteur(E,R,dx,dy){
     t+=y1-y0;}
   return booleen(CL.ClipType.ctUnion,L,[]);
 }
-const DEPART_HAUTEUR={n:4,taille:390,queue:true,motifs:0,debut:0,bois:false,separees:false};
+/* ----- Une forme répétée au hasard sur les cadres du dessous -----
+   F : liste de tracés dans un carré de 1 x 1, y vers le bas. t : 'forme' (fermée, découpée), 'trait' (découpé), 'bois' (trait qui reste en bois), 'poly' (prise dans une image) */
+const FORMES={
+  griffe:['Griffe',[{t:'forme',p:[[0.3,0.06],[0.3,0.06],[0.64,0.3],[0.74,0.6],[0.52,0.94],[0.52,0.94],[0.52,0.62],[0.42,0.34]]}]],
+  feuille:['Feuille',[{t:'forme',p:[[0.5,0.05],[0.5,0.05],[0.74,0.3],[0.79,0.55],[0.68,0.78],[0.5,0.95],[0.5,0.95],[0.32,0.78],[0.21,0.55],[0.26,0.3]]},{t:'bois',ep:0.05,p:[[0.5,0.3],[0.5,1]]}]],
+  goutte:['Goutte',[{t:'forme',p:[[0.5,0.05],[0.5,0.05],[0.69,0.42],[0.77,0.68],[0.5,0.94],[0.23,0.68],[0.31,0.42]]}]],
+  etoile:['Étoile',[{t:'forme',p:Array.from({length:10},(_,i)=>{const a=-Math.PI/2+i*Math.PI/5,d=i%2?0.2:0.46,q=[0.5+d*Math.cos(a),0.5+d*Math.sin(a)];return [q,q];}).flat()}]]
+};
+/* Courbe douce passant par les points ; un point doublé fait un angle */
+function courbeForme(P,ferme){
+  const n=P.length,R=[],q=i=>P[ferme?(i+n)%n:borner(i,0,n-1)];if(n<3&&!ferme)return P;
+  for(let i=0;i<(ferme?n:n-1);i++){const [a,b,c,d]=[q(i-1),q(i),q(i+1),q(i+2)];if(b[0]===c[0]&&b[1]===c[1])continue;for(let k=0;k<8;k++){const t=k/8,f=j=>0.5*(2*b[j]+(c[j]-a[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t*t+(3*b[j]-a[j]-3*c[j]+d[j])*t*t*t);R.push([f(0),f(1)]);}}
+  if(!ferme)R.push(P[n-1]);return R;
+}
+/* Contours de la forme, à l'échelle 1 = 100 mm */
+function contoursForme(F){
+  let A=[];
+  for(const f of F){
+    const m=p=>[p[0]*100,p[1]*100];let c;
+    if(f.t==='poly')c=f.P.map(l=>versCl(l.map(m)));else if(f.t==='forme')c=CL.Clipper.SimplifyPolygons([versCl(courbeForme(f.p,true).map(m))],CL.PolyFillType.pftNonZero);
+    else c=decaler([versCl(courbeForme(f.p,false).map(m))],f.ep*50,CL.EndType.etOpenRound);
+    A=booleen(f.t==='bois'?CL.ClipType.ctDifference:CL.ClipType.ctUnion,A,f.t==='bois'?c:[]).concat(f.t==='bois'?[]:c);if(f.t!=='bois')A=booleen(CL.ClipType.ctUnion,A,[]);
+  }
+  return CL.Clipper.CleanPolygons(A,20).filter(c=>c.length>2);
+}
+/* Forme centrée, plus grand côté = 1 */
+function normaliserForme(F){
+  const P=contoursForme(F).map(versMm);if(!P.length)return null;const b=etendue(P),g=Math.max(b.x1-b.x0,b.y1-b.y0);if(g<2)return null;
+  return P.map(c=>c.map(p=>[(p[0]-(b.x0+b.x1)/2)/g,(p[1]-(b.y0+b.y1)/2)/g]));
+}
+function hasard(n){return ()=>{n=n+0x6D2B79F5|0;let t=Math.imul(n^n>>>15,1|n);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};}
+/* Pose la forme au hasard dans chaque cadre, sans jamais laisser moins de bois que demandé entre deux formes */
+function placerFormes(N,l,C,o){
+  const t1=o.ftaille,n=borner(Math.ceil(t1/1.6),16,130),m=el('canvas',{width:n,height:n}),x=m.getContext('2d',{willReadFrequently:true});x.setTransform(n,0,0,n,n/2,n/2);x.beginPath();for(const c of N){c.forEach((p,i)=>x[i?'lineTo':'moveTo'](p[0],p[1]));x.closePath();}x.fill('evenodd');
+  const d=x.getImageData(0,0,n,n).data,S=[],R=[];for(let i=0;i<n*n;i++)if(d[4*i+3]>20)S.push([(i%n+0.5)/n-0.5,(Math.floor(i/n)+0.5)/n-0.5]);
+  C.forEach(([y0,y1],k)=>{
+    const al=hasard(o.graine*7919+k*104729),g=2,w=Math.ceil(l/g),h=Math.ceil((y1-y0)/g),G=new Uint8Array(w*h),e=(o.fecart+2)/g,D=[],pose=[];
+    for(let j=-Math.ceil(e);j<=e;j++)for(let i=-Math.ceil(e);i<=e;i++)if(i*i+j*j<=e*e)D.push([i,j]);
+    const Q=S.slice();for(let i=Q.length-1;i>0;i--){const j=Math.floor(al()*(i+1));[Q[i],Q[j]]=[Q[j],Q[i]];}
+    for(let essai=0,rate=0;essai<9000&&rate<2500&&pose.length<400;essai++){
+      const t=t1*(1-o.fvarie/100*al()),a=o.fsens==='tous'?al()*2*Math.PI:o.fsens==='peu'?(al()-0.5)*0.9:0,X=al()*l,Y=al()*(y1-y0),ca=Math.cos(a)*t,sa=Math.sin(a)*t,V=[];let ok=true;
+      for(const [u,v] of Q){const px=X+u*ca-v*sa,py=Y+u*sa+v*ca;if(px<2||py<2||px>l-2||py>y1-y0-2){ok=false;break;}const c=Math.floor(py/g)*w+Math.floor(px/g);if(G[c]){ok=false;break;}V.push(c);}
+      if(!ok){rate++;continue;}rate=0;pose.push({x:arrondir(X,2),y:arrondir(Y+y0,2),a:arrondir(a,4),t:arrondir(t,2)});
+      for(const c of new Set(V)){const i=c%w,j=(c-i)/w;for(const [u,v] of D){const p=i+u,q=j+v;if(p>=0&&q>=0&&p<w&&q<h)G[q*w+p]=1;}}
+    }
+    R.push(...pose.slice(0,Math.max(1,Math.round(pose.length*o.fplein/100))));
+  });
+  return R;
+}
+const formePosee=(N,p)=>{const c=Math.cos(p.a)*p.t,s=Math.sin(p.a)*p.t;return N.map(l=>l.map(([u,v])=>[p.x+u*c-v*s,p.y+u*s+v*c]));};
+/* Fenêtre de dessin à main levée */
+function dessinerForme(F0,suite,annule){
+  let F=JSON.parse(JSON.stringify(F0||FORMES.griffe[1])),exemple=!F0,outil='forme',ep=5,trait=null,pris=null;const H=[],T=700,c=el('canvas',{className:'compo',width:T,height:T,ariaLabel:'Dessine ta forme'}),note=el('p',{});c.style.touchAction='none';c.style.cursor='crosshair';
+  const memo=()=>{H.push(JSON.stringify({F,exemple}));if(H.length>60)H.shift();},peindre=()=>{
+    const x=c.getContext('2d');x.setTransform(1,0,0,1,0,0);x.fillStyle='#d9b27c';x.fillRect(0,0,T,T);x.fillStyle='#fff';x.beginPath();for(const l of contoursForme(F).map(versMm)){l.forEach((p,i)=>x[i?'lineTo':'moveTo'](p[0]*T/100,p[1]*T/100));x.closePath();}x.fill('evenodd');x.strokeStyle='#a0763f';x.lineWidth=2;x.stroke();
+    if(trait&&trait.length>1){x.strokeStyle='#1557b0';x.lineWidth=outil==='forme'?4:ep/100*T;x.lineCap=x.lineJoin='round';x.globalAlpha=0.7;x.beginPath();trait.forEach((p,i)=>x[i?'lineTo':'moveTo'](p[0]*T,p[1]*T));x.stroke();if(outil==='forme'){x.setLineDash([8,8]);x.lineWidth=2;x.beginPath();x.moveTo(trait[0][0]*T,trait[0][1]*T);x.lineTo(...trait[trait.length-1].map(v=>v*T));x.stroke();x.setLineDash([]);}x.globalAlpha=1;}
+    if(outil==='points'){x.fillStyle='#fff';x.strokeStyle='#1557b0';x.lineWidth=3;for(const f of F)if(f.p)for(const p of f.p){x.beginPath();x.arc(p[0]*T,p[1]*T,10,0,7);x.fill();x.stroke();}}
+    for(const [k,b] of Object.entries(B))b.setAttribute('aria-pressed',k===outil);bAn.disabled=!H.length;
+    note.textContent=exemple?'Voici un exemple. Commence à dessiner : ton dessin le remplace. Ou garde-le et modifie ses points.':outil==='points'?(F.some(f=>f.p)?'Tire un rond bleu pour changer la forme.':'Cette forme vient d’une image : elle n’a pas de points. Ajoute des traits, ou recommence.'):outil==='forme'?'Fais le tour de la forme avec le doigt. Elle se ferme toute seule.':outil==='trait'?'Trace un trait : il sera découpé.':'Trace un trait dans la forme : il restera en bois, comme une nervure.';
+  };
+  const pt=ev=>{const b=c.getBoundingClientRect(),q=Math.min(b.width,b.height);return [borner((ev.clientX-b.left-(b.width-q)/2)/q,0,1),borner((ev.clientY-b.top-(b.height-q)/2)/q,0,1),q];};
+  // Moins de points, mais les mêmes virages : la courbe est lisse et reste facile à modifier
+  const alleger=(P,e)=>{if(P.length<3)return P;const [a,b]=[P[0],P[P.length-1]],L=Math.hypot(b[0]-a[0],b[1]-a[1]);let m=0,k=0;for(let i=1;i<P.length-1;i++){const p=P[i],d=L<1e-6?Math.hypot(p[0]-a[0],p[1]-a[1]):Math.abs((b[0]-a[0])*(a[1]-p[1])-(a[0]-p[0])*(b[1]-a[1]))/L;if(d>m){m=d;k=i;}}return m<e?[a,b]:[...alleger(P.slice(0,k+1),e).slice(0,-1),...alleger(P.slice(k),e)];};
+  c.addEventListener('pointerdown',ev=>{const q=pt(ev);c.setPointerCapture(ev.pointerId);if(outil==='points'){let m=null;for(const f of F)if(f.p)for(const p of f.p){const d=Math.hypot(p[0]-q[0],p[1]-q[1])*q[2];if(d<30&&(!m||d<m.d))m={d,p,f};}if(m){memo();exemple=false;pris=m.f.p.filter(p=>p[0]===m.p[0]&&p[1]===m.p[1]);}}else trait=[[q[0],q[1]]];peindre();});
+  c.addEventListener('pointermove',ev=>{const q=pt(ev);if(pris){for(const p of pris){p[0]=q[0];p[1]=q[1];}peindre();}else if(trait){const a=trait[trait.length-1];if(Math.hypot(a[0]-q[0],a[1]-q[1])>0.006){trait.push([q[0],q[1]]);peindre();}}});
+  const fin=()=>{if(pris){pris=null;return peindre();}if(!trait)return;const t=trait;trait=null;let L=0;for(let i=1;i<t.length;i++)L+=Math.hypot(t[i][0]-t[i-1][0],t[i][1]-t[i-1][1]);const P=alleger(t,0.007).map(p=>p.map(v=>arrondir(v,4)));
+    if(L<0.06||outil==='forme'&&P.length<3){informer('Trop petit : fais un tracé plus long.');return peindre();}
+    memo();if(exemple&&outil!=='bois')F=[];exemple=false;F.push(outil==='forme'?{t:'forme',p:P}:{t:outil,ep:ep/100,p:P});peindre();};
+  c.addEventListener('pointerup',fin);c.addEventListener('pointercancel',()=>{trait=null;pris=null;peindre();});
+  const B={forme:'Forme',trait:'Trait',bois:'Trait en bois',points:'Modifier les points'};for(const k in B)B[k]=bouton(B[k],()=>{outil=k;peindre();});
+  const bAn=bouton('↶ Annuler le geste',()=>{const h=H.pop();if(h)({F,exemple}=JSON.parse(h));peindre();});
+  fenetre('Dessin à main levée',[note,c,el('div',{className:'boutons'},...Object.values(B)),el('div',{className:'boutons'},bAn,bouton('Tout effacer',()=>{memo();F=[];exemple=false;outil='forme';peindre();})),
+    barre('Largeur des traits',{min:1,max:20,val:ep,unite:' %',aide:'Pour « Trait » et « Trait en bois », en part de la largeur du dessin.',origine:()=>5,f:v=>{ep=v;}}).l,
+    el('p',{className:'aide'},'Exemples à garder ou à modifier :'),el('div',{className:'boutons'},...Object.values(FORMES).map(([t,f])=>bouton(t,()=>{memo();F=JSON.parse(JSON.stringify(f));exemple=true;peindre();})))],()=>{
+    if(!F.length||!normaliserForme(F)){informer('Dessine d’abord une forme.');return false;}suite(F);
+  },'large',annule);
+  peindre();
+}
+/* Fenêtre pour prendre une forme dans une image : toucher un morceau, ou l'entourer */
+function prendreForme(s0,suite,annule){
+  let s=s0,E=null,M=[],S=[],lasso=null;const c=el('canvas',{className:'compo',ariaLabel:'Touche ou entoure une forme'}),note=el('p',{});c.style.cssText='touch-action:none;cursor:pointer;max-height:56vh';
+  const charger=()=>{E=encreHauteur(s,100);S=[];M=E?regions(CL.ClipType.ctUnion,E.cl,[]).map(t=>[t.cl,...t.iles]):[];const k=E?Math.min(900/104,1200/(E.h+4)):4;c.width=Math.round(104*k);c.height=Math.round((E?E.h+4:104)*k);c.k=k;peindre();};
+  const chemin=(x,L)=>{x.beginPath();for(const l of L){l.forEach((p,i)=>x[i?'lineTo':'moveTo'](p.X/U,p.Y/U));x.closePath();}};
+  const peindre=()=>{const x=c.getContext('2d'),k=c.k;x.setTransform(1,0,0,1,0,0);x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.setTransform(k,0,0,k,2*k,2*k);
+    x.fillStyle='#5b645f';for(const m of M){chemin(x,m);x.fill('evenodd');}x.fillStyle='#e07b00';for(const m of S){chemin(x,m.P);x.fill('evenodd');}
+    if(lasso&&lasso.length>1){x.strokeStyle='#1557b0';x.lineWidth=3/k;x.setLineDash([10/k,6/k]);x.beginPath();lasso.forEach((p,i)=>x[i?'lineTo':'moveTo'](p[0],p[1]));x.closePath();x.stroke();x.setLineDash([]);}
+    note.textContent=!M.length?'Aucun dessin trouvé dans cette image.':S.length?`${S.length} morceau(x) choisi(s), en orange. Ils forment une seule forme à répéter.`:'Touche un morceau du dessin, ou entoure une partie avec le doigt.';};
+  const pt=ev=>{const b=c.getBoundingClientRect(),q=Math.min(b.width/c.width,b.height/c.height);return [((ev.clientX-b.left-(b.width-c.width*q)/2)/q)/c.k-2,((ev.clientY-b.top-(b.height-c.height*q)/2)/q)/c.k-2,q*c.k];};
+  c.addEventListener('pointerdown',ev=>{c.setPointerCapture(ev.pointerId);const q=pt(ev);lasso=[[q[0],q[1]]];});c.addEventListener('pointermove',ev=>{if(!lasso)return;const q=pt(ev);lasso.push([q[0],q[1]]);peindre();});c.addEventListener('pointercancel',()=>{lasso=null;peindre();});
+  c.addEventListener('pointerup',ev=>{
+    if(!lasso)return;const q=pt(ev),L=lasso;lasso=null;let d=0;for(const p of L)d=Math.max(d,Math.hypot(p[0]-L[0][0],p[1]-L[0][1]));
+    if(d*q[2]<14){ // Toucher : le morceau sous le doigt, ou le plus proche
+      const dans=(m,x,y)=>m.reduce((t,l)=>t+(CL.Clipper.PointInPolygon({X:Math.round(x*U),Y:Math.round(y*U)},l)?1:0),0)%2===1;let m=null;
+      const j=S.findIndex(z=>z.lasso&&dans(z.P,q[0],q[1]));if(j>=0){S.splice(j,1);return peindre();}
+      for(let e=0;e<=16&&!m;e+=4)for(let a=0;a<8&&!m;a++)m=M.find(z=>dans(z,q[0]+e/q[2]*Math.cos(a*Math.PI/4),q[1]+e/q[2]*Math.sin(a*Math.PI/4)));
+      if(m){const i=S.findIndex(z=>z.m===m);i>=0?S.splice(i,1):S.push({m,P:m});}
+    }else{const P=booleen(CL.ClipType.ctIntersection,E?E.cl:[],CL.Clipper.SimplifyPolygons([versCl(L)],CL.PolyFillType.pftNonZero)).filter(z=>Math.abs(aireCl(z))>0.05);if(P.length)S.push({lasso:true,P});else informer('Rien à découper dans ce tour.');}
+    peindre();
+  });
+  fenetre('Prendre une forme dans l’image',[el('p',{className:'aide'},'La forme choisie sera répétée sur les cadres du dessous. Touche un morceau orange pour l’enlever.'),c,note,el('div',{className:'boutons'},bouton('Tout enlever',()=>{S=[];peindre();}),bouton('Prendre dans une autre image',()=>choisirFichier(0,{formes:q=>{s=q;charger();}})))],()=>{
+    if(!S.length){informer('Choisis d’abord une forme.');return false;}
+    const P=booleen(CL.ClipType.ctUnion,S.flatMap(z=>z.P),[]).map(versMm),b=etendue(P),g=Math.max(b.x1-b.x0,b.y1-b.y0)/0.9;if(!(g>0.5)){informer('Cette forme est trop petite.');return false;}
+    suite([{t:'poly',P:P.map(l=>l.map(p=>[arrondir(0.5+(p[0]-(b.x0+b.x1)/2)/g,4),arrondir(0.5+(p[1]-(b.y0+b.y1)/2)/g,4)]))}]);
+  },'large',annule);
+  charger();
+}
+const DEPART_HAUTEUR={n:4,taille:390,queue:true,motifs:0,debut:0,bois:false,separees:false,dessous:'miroir',forme:null,poses:null,entier:false,graine:1,ftaille:80,fvarie:35,fecart:8,fplein:100,fsens:'tous'};
+/* Premier cadre avec le dessin, cadres du dessous avec la forme répétée */
+function calculerFormes(E,o,l,T,M,g,garde){
+  const bas=o.taille-M-20,L=[];
+  if(o.entier){const k=Math.min(1,(bas-2*g)/E.h),dx=(l-E.l*k)/2,dy=(bas-E.h*k)/2;for(const c of E.cl)L.push(c.map(p=>({X:Math.round(p.X*k+dx*U),Y:Math.round(p.Y*k+dy*U)})));}
+  else L.push(...assemblerHauteur(E,[[0,Math.min(E.h,o.taille-M-g)]],g,g));
+  const N=normaliserForme(o.forme),cle=JSON.stringify([o.forme,o.n,o.taille,o.graine,o.ftaille,o.fvarie,o.fecart,o.fplein,o.fsens]);if(!N)return null;
+  if(garde.cle!==cle){garde.cle=cle;garde.poses=placerFormes(N,l,Array.from({length:o.n-1},(_,i)=>[(i+1)*o.taille-M+20,(i+2)*o.taille-M-20]),o);}
+  const poses=o.poses||garde.poses,F=poses.flatMap(p=>formePosee(N,p).map(versCl));
+  // Chaque forme est soudée à part puis ensemble : deux formes déplacées l'une sur l'autre ne s'annulent pas
+  return {V:booleen(CL.ClipType.ctUnion,[...L,...F],[]),poses,N};
+}
 function calculerHauteur(s,o,garde={}){
   const M=20,l=o.taille-2*M,T=o.n*o.taille-2*M,g=l*0.01;if(garde.l!==l){garde.l=l;garde.E=encreHauteur(s,l-2*g);}const E=garde.E;if(!E)return null;
+  if(o.dessous!=='miroir'&&o.forme){const q=calculerFormes(E,o,l,T,M,g,garde);if(!q)return null;const F=o.bois?booleen(CL.ClipType.ctDifference,[rect(0,0,l,T)],q.V):q.V;return {l,T,M,auto:1,u0:60,haute:true,poses:q.poses,N:q.N,image:{l,h:T,c:F.map(c=>c.flatMap(p=>[arrondir(p.X/U,3),arrondir(T-p.Y/U,3)]))}};}
   const u0=Math.min(o.taille-M-g,E.h*0.6);let u=o.debut?E.h*o.debut/100:u0,haut=T-(o.queue?2*g:g),auto=motifsHauteur(E,haut,u,o.queue,o.taille),n=o.motifs||auto;
   // Début ajusté de quelques centimètres pour que le motif se retourne derrière une barre, là où ça ne se voit pas
   if(o.queue&&!o.debut&&haut>E.h){let m=null;for(let v=u0;v<=Math.min(E.h*0.8,u0+o.taille*0.15);v+=1){const e=(haut-E.h)/2/n;if(v+e>E.h)break;let d=0;for(let i=1;i<=n;i++){const t=v+2*i*e+g+M;d=Math.max(d,Math.abs(t-Math.round(t/o.taille)*o.taille));}d+=(v-u0)*0.02;if(!m||d<m.d)m={d,v};}if(m)u=m.v;}
@@ -10696,30 +10814,58 @@ function calculerHauteur(s,o,garde={}){
   return {l,T,M,auto,e,u0:Math.round(u/E.h*100),haute:E.h>=o.taille*1.3,image:{l,h:T,c:F.map(c=>c.flatMap(p=>[arrondir(p.X/U,3),arrondir(T-p.Y/U,3)]))}};
 }
 function ouvrirHauteur(s,avant=null){
-  const o={...DEPART_HAUTEUR,taille:Math.min(390,Math.floor(Math.min(etat.machine.zx,etat.machine.zy)/10)*10),...avant},garde={},c=el('canvas',{className:'compo',width:400,height:1200,ariaLabel:'Aperçu du tableau en hauteur'}),info=el('p',{}),note=el('div',{});c.style.cssText='height:58vh;max-height:none;touch-action:auto;cursor:default';
-  let R=null,att=null;const maxN=()=>Math.min(7,Math.floor(3000/o.taille));
-  const calcul=()=>{
-    att=null;R=calculerHauteur(s,o,garde);note.replaceChildren();if(!R){info.textContent='Aucun dessin trouvé dans cette image.';return;}
-    const H=o.n*o.taille,k=1400/H;c.width=Math.round(o.taille*k);c.height=1400;const x=c.getContext('2d'),p=new Path2D();x.setTransform(k,0,0,-k,0,1400);x.fillStyle='#d9b27c';x.fillRect(0,0,o.taille,H);x.fillStyle='#fff';
+  const o={...DEPART_HAUTEUR,taille:Math.min(390,Math.floor(Math.min(etat.machine.zx,etat.machine.zy)/10)*10),...(avant?JSON.parse(JSON.stringify(avant)):{})},garde={},c=el('canvas',{className:'compo',width:400,height:1200,ariaLabel:'Aperçu du tableau en hauteur'}),info=el('p',{}),note=el('div',{});c.style.cssText='height:58vh;max-height:none;touch-action:auto;cursor:default';
+  let R=null,att=null,vueC=0,sel=null;const maxN=()=>Math.min(7,Math.floor(3000/o.taille)),formes=()=>o.dessous!=='miroir'&&!!o.forme;
+  const peindre=()=>{
+    if(!R)return;const H=o.n*o.taille,une=vueC>0,Hv=une?o.taille:H,k=(une?900:1400)/Hv;c.width=Math.round(o.taille*k);c.height=Math.round(Hv*k);const x=c.getContext('2d'),p=new Path2D(),y0=une?H-vueC*o.taille:0;
+    x.setTransform(k,0,0,-k,0,(y0+Hv)*k);c.vue={k,haut:y0+Hv,H};x.fillStyle='#d9b27c';x.fillRect(0,0,o.taille,H);x.fillStyle='#fff';
     for(const l of R.image.c){for(let i=0;i<l.length;i+=2)p[i?'lineTo':'moveTo'](l[i]+R.M,l[i+1]+R.M);p.closePath();}x.fill(p,'evenodd');x.fillStyle='#d9b27c';for(let i=1;i<o.n;i++)x.fillRect(0,i*o.taille-20,o.taille,40);x.strokeStyle='#a0763f';x.lineWidth=1.5;for(let i=0;i<=o.n;i++){x.beginPath();x.moveTo(0,i*o.taille);x.lineTo(o.taille,i*o.taille);x.stroke();}
-    info.textContent=`${o.n} cadres de ${fr(o.taille)} x ${fr(o.taille)} mm : ${o.separees?`${o.n} plaques séparées`:`un panneau de ${fr(o.taille)} x ${fr(H)} mm`}.`;
+    if(sel!==null&&R.poses&&R.poses[sel]){x.strokeStyle='#1557b0';x.lineWidth=3/k;x.beginPath();for(const l of formePosee(R.N,R.poses[sel])){l.forEach((q,i)=>x[i?'lineTo':'moveTo'](q[0]+R.M,H-R.M-q[1]));x.closePath();}x.stroke();}
+    vues.replaceChildren(...['Tout',...Array.from({length:o.n},(_,i)=>`Cadre ${i+1}`)].map((t,i)=>{const b=bouton(t,()=>{vueC=i;peindre();});b.setAttribute('aria-pressed',i===vueC);b.style.cssText='flex:1 1 70px;padding:0 6px';return b;}));
+    bEnleve.hidden=bTourne.hidden=sel===null;zoneF.hidden=!formes();zoneM.hidden=formes();
+  };
+  const calcul=()=>{
+    att=null;if(vueC>o.n)vueC=0;R=calculerHauteur(s,o,garde);note.replaceChildren();if(!R){info.textContent='Aucun dessin trouvé dans cette image.';return;}
+    if(!R.poses||sel>=R.poses.length)sel=null;const H=o.n*o.taille;peindre();
+    info.textContent=`${o.n} cadres de ${fr(o.taille)} x ${fr(o.taille)} mm : ${o.separees?`${o.n} plaques séparées`:`un panneau de ${fr(o.taille)} x ${fr(H)} mm`}.${R.poses?` ${R.poses.length} forme(s) répétée(s).`:''}`;
+    if(R.poses&&!R.poses.length)note.append(el('p',{className:'alerte orange'},'Aucune forme n’a trouvé de place : réduis sa taille.'));
     if(!R.haute)note.append(el('p',{className:'alerte orange'},'Dessin peu haut : la tête risque de se voir une deuxième fois. Le mieux est une image au moins une fois et demie plus haute que large.'));
     bm.maj();bd.maj();
-  },plus=()=>{if(!att)att=setTimeout(calcul,60);};
+  },plus=()=>{if(!att)att=setTimeout(calcul,60);},refaireF=()=>{o.poses=null;sel=null;plus();};
+  // Une forme se prend au doigt : la glisser la déplace. Ailleurs, le doigt fait défiler la page
+  const ptF=ev=>{const b=c.getBoundingClientRect(),q=Math.min(b.width/c.width,b.height/c.height),v=c.vue;return [((ev.clientX-b.left-(b.width-c.width*q)/2)/q)/v.k-R.M,v.H-(v.haut-((ev.clientY-b.top-(b.height-c.height*q)/2)/q)/v.k)-R.M,q*v.k];};
+  const sous=q=>{if(!R||!R.poses)return -1;let m=-1,d=1e9;R.poses.forEach((p,i)=>{const e=Math.hypot(p.x-q[0],p.y-q[1]);if(e<Math.max(p.t*0.5,14/q[2])&&e<d){d=e;m=i;}});return m;};let geste=null;
+  c.addEventListener('touchstart',ev=>{if(ev.touches.length===1&&c.vue&&sous(ptF(ev.touches[0]))>=0)ev.preventDefault();},{passive:false});
+  c.addEventListener('pointerdown',ev=>{if(!R||!c.vue)return;const q=ptF(ev),i=sous(q);if(i<0){if(sel!==null){sel=null;peindre();}return;}c.setPointerCapture(ev.pointerId);sel=i;geste={q,p:{...R.poses[i]}};peindre();});
+  c.addEventListener('pointermove',ev=>{if(!geste||sel===null)return;const q=ptF(ev),dx=q[0]-geste.q[0],dy=q[1]-geste.q[1];if(!geste.va&&Math.hypot(dx,dy)*q[2]<5)return;geste.va=true;if(!o.poses)o.poses=R.poses.map(p=>({...p}));
+    const p=o.poses[sel];p.x=arrondir(borner(geste.p.x+dx,0,R.l),2);p.y=arrondir(borner(geste.p.y+dy,o.taille,R.T),2);R.poses=o.poses;plus();});
+  for(const t of ['pointerup','pointercancel'])c.addEventListener(t,()=>{geste=null;});
   const choix=(t,L,v,f)=>{const i=el('select',{ariaLabel:t},...L.map(([a,b])=>el('option',{value:a},b)));i.value=v;i.addEventListener('change',()=>{f(i.value);plus();});return el('tr',{},el('th',{},t),el('td',{className:'val'},i));};
   const bm=barre('Motifs répétés',{min:1,max:8,val:o.motifs||1,aide:'Combien de fois la bande descend et remonte. Plus de motifs = des dessins plus courts.',origine:()=>R?R.auto:1,mot:'Automatique',f:v=>{o.motifs=v;plus();},remettre:()=>{o.motifs=0;bm.poser(R?R.auto:1);plus();}});
   const bd=barre('Début du motif',{min:20,max:90,val:o.debut||60,unite:' %',aide:'Endroit du dessin où commence la partie répétée. Descends-le si un morceau de la tête se répète.',origine:()=>R?R.u0:60,mot:'Automatique',f:v=>{o.debut=v;plus();},remettre:()=>{o.debut=0;bd.poser(R?R.u0:60);plus();}});
+  const zoneM=el('div',{},el('table',{},el('tbody',{},choix('Le bas',[['q','Le vrai bas du dessin'],['r','Le motif jusqu’au bout']],o.queue?'q':'r',v=>{o.queue=v==='q';o.motifs=0;}))),bm.l,bd.l);
+  const surPose=f=>()=>{if(sel===null||!R.poses)return;if(!o.poses)o.poses=R.poses.map(p=>({...p}));f();plus();},bEnleve=bouton('Enlever cette forme',surPose(()=>{o.poses.splice(sel,1);sel=null;})),bTourne=bouton('Tourner cette forme',surPose(()=>{o.poses[sel].a=arrondir(o.poses[sel].a+Math.PI/12,4);}));
+  const vues=el('div',{className:'boutons'}),origines={ftaille:80,fvarie:35,fecart:8,fplein:100},bf=(t,k,min,max,unite,aide,pas=1)=>barre(t,{min,max,pas,val:o[k],unite,aide,origine:()=>origines[k],f:v=>{o[k]=v;refaireF();}}).l;
+  const editer=(genre,retour)=>{const fini=F=>{o.forme=F;o.dessous=genre;sDes.value=genre;refaireF();},annule=()=>{sDes.value=o.dessous;if(retour)retour();};genre==='main'?dessinerForme(o.forme,fini,annule):prendreForme(s,fini,annule);};
+  const sDes=el('select',{ariaLabel:'Les cadres du dessous'},...[['miroir','Le style du dessin, en miroir'],['main','Mon dessin à main levée, répété'],['image','Une forme de l’image, répétée']].map(([v,t])=>el('option',{value:v},t)));sDes.value=o.dessous;
+  sDes.addEventListener('change',()=>{const v=sDes.value;if(v==='miroir'){o.dessous=v;sel=null;plus();}else{if(v==='main'&&o.dessous==='image')o.forme=null;editer(v);}});
+  const sSens=el('select',{ariaLabel:'Sens des formes'},...[['tous','Dans tous les sens'],['peu','Un peu penchées'],['droit','Toujours droites']].map(([v,t])=>el('option',{value:v},t)));sSens.value=o.fsens;sSens.addEventListener('change',()=>{o.fsens=sSens.value;refaireF();});
+  const sEnt=el('select',{ariaLabel:'Le premier cadre'},el('option',{value:'h'},'Le haut du dessin'),el('option',{value:'e'},'Tout le dessin'));sEnt.value=o.entier?'e':'h';sEnt.addEventListener('change',()=>{o.entier=sEnt.value==='e';plus();});
+  const zoneF=el('div',{},el('div',{className:'boutons'},bouton('Autre disposition',()=>{o.graine++;refaireF();},true),bouton('Modifier la forme',()=>{dessinerForme(o.forme,F=>{o.forme=F;refaireF();});}),bouton('Prendre une autre forme',()=>editer('image')),bTourne,bEnleve),
+    el('p',{className:'aide'},'« Autre disposition » replace les formes au hasard. Dans l’aperçu, glisse une forme pour la déplacer, ou touche-la pour la tourner ou l’enlever. « Cadre 2 » montre un cadre en grand. Changer un réglage replace tout.'),
+    el('table',{},el('tbody',{},el('tr',{},el('th',{},'Sens des formes'),el('td',{className:'val'},sSens)),el('tr',{},el('th',{},'Le premier cadre'),el('td',{className:'val'},sEnt)))),
+    bf('Taille des formes','ftaille',15,250,' mm','Taille de la plus grande. Petite = plus de formes et plus de découpe.',5),bf('Différence de taille','fvarie',0,80,' %','0 = toutes pareilles. Plus haut : des petites se glissent entre les grandes.',5),bf('Bois entre les formes','fecart',3,40,' mm','Largeur de bois gardée au moins entre deux formes. 8 mm est solide en contreplaqué de 3 mm.'),bf('Remplissage','fplein',10,100,' %','100 = le plus de formes possible.',5));
   const majs0=calcul;const poser=()=>{majs0();if(R){if(!o.motifs)bm.poser(R.auto);if(!o.debut)bd.poser(borner(R.u0,20,90));}};
-  fenetre('Tableau en hauteur',[el('p',{className:'aide'},'Tout est déjà réglé : si l’aperçu te plaît, touche Valider. En beige le bois, en blanc les découpes.'),c,info,note,
-    el('table',{},el('tbody',{},choix('Nombre de cadres',[2,3,4,5,6,7].map(n=>[n,n]),o.n,v=>{o.n=+v;if(o.n>maxN()){o.n=maxN();informer(`${o.n} cadres au plus : 3 m de haut.`);}o.motifs=0;}),choix('Le bas',[['q','Le vrai bas du dessin'],['r','Le motif jusqu’au bout']],o.queue?'q':'r',v=>{o.queue=v==='q';o.motifs=0;}),choix('Le dessin est',[['d','découpé dans le bois'],['b','en bois']],o.bois?'b':'d',v=>{o.bois=v==='b';}),choix('À découper',[['u','Un seul panneau'],['s','Une plaque par cadre']],o.separees?'s':'u',v=>{o.separees=v==='s';}))),
-    el('p',{className:'aide'},'« Découpé » : le plus solide, presque sans ponts. « En bois » : le fond est vide, il faut plus de ponts. « Un seul panneau » : la feuille avance dans la machine, un cadre à la fois.'),bm.l,bd.l,
-    barre('Taille de chaque cadre',{min:100,max:Math.max(100,Math.min(1000,Math.floor(etat.machine.zx/10)*10)),pas:10,val:o.taille,unite:' mm',aide:'Largeur et hauteur d’un cadre, bords compris.',origine:()=>390,f:v=>{o.taille=v;if(o.n>maxN())o.n=maxN();plus();}}).l],()=>{
+  fenetre('Tableau en hauteur',[el('p',{className:'aide'},'Tout est déjà réglé : si l’aperçu te plaît, touche Valider. En beige le bois, en blanc les découpes.'),c,vues,info,note,
+    el('table',{},el('tbody',{},el('tr',{},el('th',{},'Les cadres du dessous'),el('td',{className:'val'},sDes)),choix('Nombre de cadres',[2,3,4,5,6,7].map(n=>[n,n]),o.n,v=>{o.n=+v;o.poses=null;if(o.n>maxN()){o.n=maxN();informer(`${o.n} cadres au plus : 3 m de haut.`);}o.motifs=0;}),choix('Le dessin est',[['d','découpé dans le bois'],['b','en bois']],o.bois?'b':'d',v=>{o.bois=v==='b';}),choix('À découper',[['u','Un seul panneau'],['s','Une plaque par cadre']],o.separees?'s':'u',v=>{o.separees=v==='s';}))),
+    zoneF,el('p',{className:'aide'},'« Découpé » : le plus solide, presque sans ponts. « En bois » : le fond est vide, il faut plus de ponts. « Un seul panneau » : la feuille avance dans la machine, un cadre à la fois.'),zoneM,
+    barre('Taille de chaque cadre',{min:100,max:Math.max(100,Math.min(1000,Math.floor(etat.machine.zx/10)*10)),pas:10,val:o.taille,unite:' mm',aide:'Largeur et hauteur d’un cadre, bords compris.',origine:()=>390,f:v=>{o.taille=v;o.poses=null;if(o.n>maxN())o.n=maxN();plus();}}).l],()=>{
     if(att){clearTimeout(att);calcul();}if(!R){informer('Aucun dessin trouvé dans cette image.');return false;}
     const refaire=hauteur&&avant&&hauteur.signe===signeImage(etat.image),remplir=n=>{
       const t=o.taille;Object.assign(n.panneau,{l:t,h:t*o.n,mh:R.M,mb:R.M,mg:R.M,md:R.M,liees:true,rayon:0,trous:true,retrait:10});Object.assign(n.motif,{type:'image',echelle:100,rotation:0,dx:0,dy:0,miroir:false,finesse:0});
       Object.assign(n.image,{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,nom:s.nom.replace(/\.\w+$/,'').slice(0,60)+' en hauteur',...R.image,ronds:[]});delete n.image.px;Object.assign(n.ponts,{plus:[],moins:[],pleins:[]});n.images=[];n.table=null;
       Object.assign(n.barres,{nv:0,nh:o.n-1,largeur:30,marge:5,egales:true,passage:'cachee'});Object.assign(n.plaques,{actif:o.separees,...(o.separees?{l:t,h:t,nx:1,ny:o.n}:{})});return n;};
-    hauteur={s,o:{...o},signe:signeImage({...R.image,nom:''})};
+    hauteur={s,o:JSON.parse(JSON.stringify(o)),signe:signeImage({...R.image,nom:''})};
     const fini=()=>{hauteur.signe=signeImage(etat.image);for(const f of majs)f();informer(o.separees?`${o.n} plaques prêtes. Regarde-les, puis va dans « Fichiers ».`:'Panneau prêt. Regarde-le, puis va dans « Reprises » pour les fichiers.');};
     if(refaire){remplir(etat);mode='matiere';valider(true);fini();}
     else changerProjet(()=>{const n=etatDepart();n.matieres=etat.matieres;n.machine=etat.machine;n.decoupe=etat.decoupe;n.grille=etat.grille;n.reprises=etat.reprises;for(const k of ['matiere','paroi','barre','scie'])n.structure[k]=etat.structure[k];n.nom=s.nom.replace(/\.\w+$/,'').slice(0,40)||'Tableau en hauteur';return remplir(n);},0).then(fini);
@@ -10746,6 +10892,7 @@ async function importerSerie(L,n,base){
 }
 function utiliserSource(s,n,base){
   if(base&&base.hauteur)return ouvrirHauteur(s);
+  if(base&&base.formes)return base.formes(s);
   if(s.dxf&&!base)return ouvrirDxf(s,n);
   if(base&&base.planche)return decouperPlanche(s);
   if(base&&base.fin)return importerSerie([async()=>s],n,base);
