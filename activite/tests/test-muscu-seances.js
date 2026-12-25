@@ -48,3 +48,10 @@ test("📋 En faire une séance préparée (sans fantôme), puis la recharger", 
   const B = base(); N.muscuDepuisLigne(B, ligne, false); assert.deepStrictEqual(N.fantLire(B).reps, {}); const sc = N.muscuSeanceGarder(B, -1, "Séance du 05/12");
   assert.strictEqual(sc.exos.length, 3); assert.strictEqual(N.muscuSeancesLire(B).length, 5); N.programmeEcrire(B, []); N.muscuSeanceCharger(B, 4); assert.strictEqual(N.programmeLire(B).length, 3); });
 console.log("\n" + n + " tests réussis.");
+{ /* 25/12/2026 : six exercices ajoutés une seule fois, avec leur fiche */
+  const assert = require("assert"), N = require(require("path").join(__dirname, "..", "noyau.js")), b = N.baseVide(); N.exoAjouter(b, "Mollets debout"); N.exoRegler(b, "Mollets debout", { charge: 12, obj: 99 });
+  assert.strictEqual(N.muscuExosMaj(b), true); const f = (n) => N.exosLire(b).find(x => x.nom === n);
+  N.MUSCU_EXOS_AJOUT.forEach(x => { assert.ok(f(x.nom), x.nom); assert.strictEqual(f(x.nom).conseils.split("\n").length, 3, x.nom); });
+  assert.deepStrictEqual([f("Mollets debout").charge, f("Mollets debout").obj], [12, 99], "ses réglages restent");
+  const r = f("Rotation externe d'épaule"); assert.deepStrictEqual([r.series, r.obj, r.charge, r.cote], [4, 60, 2.5, "alterne"]); assert.strictEqual(f("Gainage latéral").comptage, "duree"); assert.ok(f("Pompes") && f("Biceps barre"));
+  N.exoSupprimer(b, "Gainage latéral"); assert.strictEqual(N.muscuExosMaj(b), false); assert.ok(!f("Gainage latéral"), "supprimé, il ne revient pas"); console.log("✅ six exercices ajoutés une seule fois, sans toucher aux réglages existants"); }

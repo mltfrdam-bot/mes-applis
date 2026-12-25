@@ -2025,7 +2025,7 @@ function vueDepart() { const act = ECRAN.param || "pompes", ex = N.exosLire(BASE
       htmlFantReps(nomP) + '<div class="ligne"><button class="sec" data-do="avatarOuvrir" data-n="' + esc(nomP) + '">🧍 Voir le mouvement</button></div><table class="milieu reglageExo"><tbody>' + lignesReglageExo(e) + '</tbody></table><p style="font-size:16px">🏆 Record sur une série : <b>' + N.recordSerie(BASE, nomP) + '</b></p>' +
       '<p class="aide">L\'objectif peut être dépassé : le compteur ne s\'arrête jamais. La charge (sac lesté…) peut changer entre deux séries. ' + (N.fantRepsPour(BASE, "Pompes") ? "Avec le fantôme, le repos cible est le sien après chaque série." : "👻 Pour faire la séance contre un fantôme : onglet Historique, touche une séance de pompes, puis « faire contre cette séance ».") + '</p>' +
       htmlCapReglage() + '<div class="ligne"><button class="gros" data-do="repsDemarrer" data-a="pompes">▶ Démarrer</button></div><div class="ligne"><button class="sec" data-do="retour">‹ Retour</button></div>'; return; }
-  if (N.muscuSeancesMaj(BASE)) sauver(); const prog = N.programmeLire(BASE); titre("🏋️ Muscu", "enchaînement d'exercices");
+  { const s1 = N.muscuSeancesMaj(BASE), s2 = N.muscuExosMaj(BASE); if (s1 || s2) sauver(); } const prog = N.programmeLire(BASE); titre("🏋️ Muscu", "enchaînement d'exercices");
   $("#vue").innerHTML = htmlMuscuSeances() + '<div class="t">Enchaînement</div>' + (prog.length ? '<table class="milieu"><thead><tr><th style="width:30px">N°</th><th>Exercice</th><th style="width:1%"></th></tr></thead><tbody>' + prog.map((n, i) => { const e = ex.find(x => x.nom === n);
       return '<tr><td><b>' + (i + 1) + '</b></td><td class="ligneH" data-do="exoOuvrir" data-n="' + esc(n) + '"><b>' + esc(e.icone) + ' ' + esc(n) + '</b> ✎<br><span class="gris" style="font-size:13px">' + esc(N.exoResume(e)) + '</span>' + htmlFantReps(n, true) + '</td>' +
         '<td style="white-space:nowrap">' + (avatarA(n) ? '<button class="sec petit" data-do="avatarOuvrir" data-n="' + esc(n) + '" aria-label="Voir le mouvement">🧍</button> ' : "") + (i ? '<button class="sec petit" data-do="progMonter" data-i="' + i + '" aria-label="Monter">↑</button> ' : "") + '<button class="sec petit" data-do="progOter" data-i="' + i + '" aria-label="Retirer">✕</button></td></tr>'; }).join("") + '</tbody></table>'
@@ -2042,8 +2042,9 @@ const AVATAR_EXOS = ["Squat barre", "Développé couché", "Tirage vertical", "F
   "Soulevé de terre roumain", "Tractions", "Hip thrust", "Rowing un bras", "Face pull", "Biceps barre", "Relevés de jambes suspendu",
   "Goblet squat", "Kettlebell swing", "Développé incliné", "Tirage horizontal", "Squat bulgare", "Pompes", "Rotations à la poulie",
   "Pompes inclinées", "Squats", "Squat sumo", "Relevés de buste", "Rowing barre",
-  "Étirement ischios", "Étirement psoas", "Étirement quadriceps", "Étirement mollets", "Étirement épaule", "Étirement dos"],
-  AVATAR_AUTRES = ["Squat goblet", "Fentes", "Planche", "Rowing buste penché", "Rowing haltère", "Relevés de jambes"];
+  "Étirement ischios", "Étirement psoas", "Étirement quadriceps", "Étirement mollets", "Étirement épaule", "Étirement dos",
+  "Rotation externe d'épaule", "Mollets debout", "Fentes latérales", "Curl inversé barre", "Gainage latéral", "Extension triceps à la poulie"],
+  AVATAR_AUTRES = ["Squat goblet", "Fentes", "Planche", "Rowing buste penché", "Rowing haltère", "Relevés de jambes", "Mollets", "Extension triceps", "Curl inversé", "Rotation externe", "Planche latérale"];
 let AVATAR = null;
 const avatarA = (nom) => { const n = String(nom).replace(/\s+\d+$/, "").toLowerCase(); return AVATAR_EXOS.concat(AVATAR_AUTRES).some(x => x.toLowerCase() === n); };
 function avatarCharger(fin) { v3dCharger(() => { if (window.Avatar) { fin(); return; } const s = document.createElement("script"); s.src = "avatar/avatar.js"; s.onload = fin; s.onerror = () => { const z = $("#avZone"); if (z) z.textContent = "Le fichier de l'avatar manque dans l'appli."; }; document.head.appendChild(s); }); }
