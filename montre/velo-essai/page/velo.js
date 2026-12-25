@@ -46,6 +46,9 @@ function jaloner(t) { const d = new Date(); jal.push(t2(d.getHours()) + ':' + t2
 // 🎾 2.2.0 (22/12/2026) : TENNIS. Quand le Journal est en seance Tennis, la page compte coup droit / revers / service en direct.
 //   Les capteurs ne sont PAS arretes quand on change de page ou que l'ecran s'eteint : on mesure si la montre les laisse tourner.
 //   Corrige aussi la sortie en retard : l'ancienne part des que la montre donne son temps (meme sans distance), et toutes les 5 min.
+// 2.4.1 (25/12/2026, 1er vrai tennis) : page quittee = minuteurs arretes, donc plus d'envoi. Maintenant les mesures des capteurs font aussi avancer l'envoi,
+//   et les coups pas encore recus repartent des l'ouverture de la page, dans n'importe quel sport.
+let laPage = null, cacheMs = 0
 let ten = null, tenAcc = null, tenGyro = null, tenCap = '--', tenModele = null, tenVeilleChoix = false, tenDernier = 0
 function lireJson(k) { try { const m = memo(); const t = m && m.getItem(k, ''); return t ? JSON.parse(t) : null } catch (e) { return null } }
 function garderJson(k, v) { try { const m = memo(); if (m) m.setItem(k, v ? JSON.stringify(v) : '') } catch (e) {} }
@@ -57,7 +60,7 @@ function tenEcran(allume) {
   try { if (tenVeille) { if (affichage.resetDropWristScreenOff) affichage.resetDropWristScreenOff() } else if (affichage.pauseDropWristScreenOff) affichage.pauseDropWristScreenOff({ duration: 0 }) } catch (e) {}
   try { if (tenVeille) { if (affichage.resetPalmScreenOff) affichage.resetPalmScreenOff() } else if (affichage.pausePalmScreenOff) affichage.pausePalmScreenOff({ duration: 0 }) } catch (e) {}
 }
-function tenMesure() { if (!ten && !rep) return; let a = null, g = null; try { a = tenAcc ? tenAcc.getCurrent() : null; g = tenGyro ? tenGyro.getCurrent() : null } catch (e) {} if (ten) CO.mesure(ten, Date.now(), a, g); else MU.mesure(rep, Date.now(), a, g) }
+function tenMesure() { if (!ten && !rep) return; let a = null, g = null; try { a = tenAcc ? tenAcc.getCurrent() : null; g = tenGyro ? tenGyro.getCurrent() : null } catch (e) {} const t = Date.now(); if (!ten) { MU.mesure(rep, t, a, g); return } CO.mesure(ten, t, a, g); if (ten.enPause && laPage && t - cacheMs >= 10000) { cacheMs = t; laPage.tenCache() } }
 function tenDemarrer() {
   if (tenAcc || tenGyro) tenArreter()
   const haut = capteurs.FREQ_MODE_HIGH
@@ -79,7 +82,7 @@ let lienOk = 0, lienKo = 0, dernierDelai = 0, derniereErreur = ''
 let sonde = {}, journalVu = ''
 let fantSigne = 0, fantNom = ''
 let seanceDebut = 0, bu = 0, gourde = 'eau'
-let file = [], envoiEnCours = false
+let file = [], envoiEnCours = false, envoiMs = 0, demMs = 0
 let koSuite = 0, telF = null, telVuMs = 0
 let fantM = null, chargeEnCours = false, chargeMsg = ''     // 👻 fantôme gardé dans la montre
 let mSec = null, mD = null, mHist = [], mArrivee = 0, mEtat = null, mLuMs = 0
@@ -153,6 +156,7 @@ DataWidget(
       chargerMemo(); tenModele = lireJson('coupsModele'); tenVeilleChoix = !!lireJson('coupsVeille'); tenDernier = lireJson('coupsFin') || 0; test = lireTest(); sessTest = enTest()
       ouvertMs = Date.now(); htVuMs = lireJson('htVuMs') || 0; htSeanceMs = lireJson('htSeanceMs') || 0; if (quitteMs) { jaloner('page rouverte apres ' + Math.round((Date.now() - quitteMs) / 1000) + ' s'); quitteMs = 0 }
       enr = lireEnr()                                                     // sortie en cours (page refermee puis rouverte)
+      laPage = this; this.tenReste()
       enAttente().forEach((n) => { if (!file.some((x) => x.id === n.id)) file.push(n) })   // sorties pas encore recues par le Journal
       this.dessiner('attente')
       sonder()
@@ -162,10 +166,10 @@ DataWidget(
     },
     onResume() { if (quitteMs) { const s = Math.round((Date.now() - quitteMs) / 1000); if (s > 2) jaloner('ecran eteint ou autre page ' + s + ' s'); quitteMs = 0 }
       if (rep) tenEcran(true); if (ten && ten.enPause) CO.pause(ten, Date.now(), 0); this.lancer(); this.demander() },
-    onPause() { quitteMs = Date.now(); if (rep) return; if (ten) { CO.pause(ten, Date.now(), 1); garderJson('coupsT', CO.aGarder(ten)); return } this.arreter() },   // 🎾 au tennis on laisse tourner, pour voir
+    onPause() { quitteMs = Date.now(); if (rep) return; if (ten) { cacheMs = Date.now(); CO.pause(ten, Date.now(), 1); garderJson('coupsT', CO.aGarder(ten)); return } this.arreter() },   // 🎾 au tennis on laisse tourner, pour voir
     // 1.4.1 : la page est detruite aussi quand on change de page sur la montre : on garde la sortie EN COURS (meme debut),
     // on envoie juste ce qu'on a ; elle continue a la reouverture (avant : nouvelle sortie a chaque fois = doublons)
-    onDestroy() { quitteMs = Date.now(); this.arreter(); this.repArreter(); if (ten) { this.tenPaquet(false); garderJson('coupsT', CO.aGarder(ten)); this.envoyer(); tenArreter(); ten = null } if (enr) { garderEnr(); this.envoyerSortie() } },
+    onDestroy() { quitteMs = Date.now(); this.arreter(); this.repArreter(); laPage = null; if (ten) { this.tenPaquet(false); garderJson('coupsT', CO.aGarder(ten)); this.tenFile(ten.att); this.envoyer(); tenArreter(); ten = null } if (enr) { garderEnr(); this.envoyerSortie() } },
     // fin de la seance de la montre : la sortie part au Journal (et reste gardee jusqu'a ce qu'il confirme)
     finirSortie() {
       if (!enr) return
@@ -413,13 +417,23 @@ DataWidget(
       if (!ten) {
         const g = lireJson('coupsT'), now = Date.now()
         if (g && g.seance === r.debut) ten = CO.reprendre(g, now, tenModele)
-        else { if (g && g.att && g.att.length) file = file.concat(g.att.filter((p) => !file.some((x) => x.id === p.id))); ten = CO.nouveau(r.debut, now, tenModele, batterie()) }
+        else { ten = CO.nouveau(r.debut, now, tenModele, batterie()); if (g && g.att && g.att.length) { ten.att = g.att.slice(); this.tenFile(g.att) } }   // 2.4.1 : les coups d'avant restent gardes jusqu'a ce que le Journal les confirme
         tenDemarrer(); tenEcran(); vibrer(200); if (ten.k === 0) this.tenPaquet(false)
         try { this.request({ method: 'coups' }).then((x) => { if (x && x.modele && x.modele.ref) { tenModele = x.modele; garderJson('coupsModele', tenModele); if (ten && x.modele.src !== ten.re.m.src) ten.re.m = x.modele } }).catch(() => {}) } catch (e) {}
       }
       this.dessiner('tennis'); this.majTennis(); this.majPied()
     },
-    tenPaquet(fin) { if (ten) CO.paquet(ten, Date.now(), { bat: [ten.bat0, batterie()], veille: tenVeilleChoix, cap: tenCap }, fin) },
+    tenFile(l) { l.forEach((p) => { if (!file.some((x) => x.id === p.id)) file.push(p) }) },
+    // 2.4.1 : a l'ouverture, les coups d'une partie precedente partent tout de suite (avant : seulement au tennis suivant)
+    tenReste() {
+      if (ten) return
+      const g = lireJson('coupsT'); if (!g || !g.att) return
+      if (g.cours && g.cours.length) { CO.paquet(g, Date.now(), { bat: [g.bat0, null], veille: tenVeilleChoix, cap: g.cap || 'ag' }, false); garderJson('coupsT', CO.aGarder(g)) }
+      this.tenFile(g.att)
+    },
+    // page cachee : appele par les mesures des capteurs, toutes les 10 s
+    tenCache() { this.tenTic(); if (file.length) this.envoyer(); this.demander() },
+    tenPaquet(fin) { if (ten) ten.cap = tenCap; if (ten) CO.paquet(ten, Date.now(), { bat: [ten.bat0, batterie()], veille: tenVeilleChoix, cap: tenCap }, fin) },
     tenTic() {
       if (!ten) return
       const now = Date.now()
@@ -471,8 +485,8 @@ DataWidget(
 
     // ---------- lien avec le Journal ----------
     demander() {
-      if (enCours) return
-      enCours = true
+      if (enCours && Date.now() - demMs < 9000) return   // 2.4.1 : page cachee, le minuteur qui libere l'envoi est arrete aussi
+      enCours = true; demMs = Date.now()
       const t0 = Date.now(), num = ++demN
       let fini = false, tard = false
       // 2.3.1 : au demarrage, on redemande plus vite ; une reponse tardive est gardee (Zepp met parfois plus de 5 s a se reveiller)
@@ -733,8 +747,8 @@ DataWidget(
       ecrire(w.resume, e ? (e.m >= 0 ? '+' : '-') + Math.abs(e.m) + ' m . ' + kmTxt(e.d || mD || 0) : kmTxt(mD || 0))
     },
     envoyer() {
-      if (envoiEnCours || !file.length) return
-      envoiEnCours = true
+      if (!file.length || (envoiEnCours && Date.now() - envoiMs < 9000)) return
+      envoiEnCours = true; envoiMs = Date.now()
       const iS = file.findIndex((n) => n.type === 'sortie' || n.type === 'coupL')
       const paquet = iS === 0 ? [file[0]] : file.slice(0, iS > 0 ? Math.min(iS, 20) : 20)   // une sortie (grosse) part seule
       let fini = false

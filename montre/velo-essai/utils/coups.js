@@ -28,11 +28,12 @@ export function pause(c, now, quoi) { if (quoi === 0 && c.n) { trou(c, now, 'pag
 /** met un paquet en attente ; fin = seance terminee */
 export function paquet(c, now, infos, fin) {
   if (fin) trou(c, now, 'capteurs')
-  const n = Object.assign({ id: 'coupL-' + c.debut + '-' + c.k, t: c.debut, type: 'coupL', serie: 'libre', k: c.k, l: c.cours, fin: fin ? now : 0, tot: Object.assign({}, c.tot), noir: c.noir, trou: c.trou, reprises: c.reprises, trous: c.trous.slice(), pauses: c.pauses.slice(), m: c.m.slice(), src: c.re.m.src || 0, ext: 1 }, infos)
+  const n = Object.assign({ id: 'coupL-' + c.debut + '-' + c.k, t: c.debut, type: 'coupL', serie: 'libre', k: c.k, l: c.cours, fin: fin ? now : 0, tot: Object.assign({}, c.tot), noir: c.noir, trou: c.trou, reprises: c.reprises, trous: c.trous.slice(), pauses: c.pauses.slice(), m: c.m.slice(), src: (c.re && c.re.m.src) || 0, ext: 1 }, infos)
   c.k++; c.cours = []; c.dPaquet = now; c.att.push(n)
   if (c.att.length > 40) c.att.slice(0, c.att.length - 40).forEach((p) => { p.l = p.l.map((x) => x.slice(0, 5)) })
   return n
 }
 export function recu(c, ids) { const n = c.att.length; c.att = c.att.filter((p) => ids.indexOf(p.id) < 0); return c.att.length !== n }
 /** ce qui est garde dans la memoire de la montre (sans la forme des gestes) */
-export function aGarder(c) { const court = (l) => l.map((x) => x.slice(0, 5)); return Object.assign({}, c, { re: null, cours: court(c.cours), att: c.att.map((p) => Object.assign({}, p, { l: court(p.l) })) }) }
+// 2.4.1 : le releve des capteurs est repete dans chaque paquet : on ne le garde que dans le dernier de chaque partie (memoire legere)
+export function aGarder(c) { const court = (l) => l.map((x) => x.slice(0, 5)); return Object.assign({}, c, { re: null, cours: court(c.cours), att: c.att.map((p, i) => Object.assign({}, p, { l: court(p.l) }, c.att[i + 1] && c.att[i + 1].t === p.t ? { m: [], trous: [], pauses: [] } : {})) }) }

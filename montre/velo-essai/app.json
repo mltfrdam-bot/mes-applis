@@ -5,8 +5,8 @@
     "appName": "Journal sport",
     "appType": "app",
     "version": {
-      "code": 13,
-      "name": "2.4.0"
+      "code": 14,
+      "name": "2.4.1"
     },
     "icon": "icon.png",
     "vender": "frederic",

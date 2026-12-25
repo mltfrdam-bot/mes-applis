@@ -38,6 +38,18 @@ let n = 0; const ok = (t) => { n++; console.log("✅ " + t); };
   const fin = PA.fin + 1000, l = []; for (let i = 0; i < (fin - debut) / 1000; i++) l.push([i, 120, 0, 0, 0]); const base = N.baseVide(); N.ajouterEnregistrement(base, { debut, fin, act: "tennis", l, pics: [], deconnexions: [], coupures: 0, res: { pics: 0, actif: 0, fcMoy: 120, fcMax: 120 } }); const R = N.recParDebut(base, debut); assert.ok(N.coupsRanger(R, [PA])); assert.ok(!N.coupsRanger(R, [PA]));
   const t = N.lignesTennis(R).join("\n"); ["extension en mode Tennis", "accès OK", "pendant 60 s (page quittee ou ecran eteint)", "page quittée ou écran éteint", "page fermee", "réglage « écran s'éteint »"].forEach(x => assert.ok(t.includes(x), x + "\n" + t)); assert.ok(!/undefined|NaN/.test(t)); ok("rapport : coups, capteurs par 30 s, arrêts et leur cause"); if (process.env.VOIR) console.log(t);
 
+  /* 2.4.1 : comme le vrai tennis du 25/12/2026 (page quittée, minuteurs arrêtés, page fermée sans lien) */
+  { const d2 = M.now + 3600000, nb = () => { const p = N.coupsPartie(M.notes.filter(x => x.type === "coupL" && x.t >= d2 && x.t < d2 + 60000)); return p ? p.l.length : 0; }; M.now = d2; M.notes = []; M.etat = { ok: true, seance: true, act: "tennis", debut: d2, gourde: "erable" };
+    await passer(6000); await jouer("DRDRD"); P.onPause(); const tics = M.tics.slice(); M.tics.length = 0;
+    await jouer("DDDRRRSSDD"); await passer(70000); assert.strictEqual(nb(), 15); ok("page cachée, minuteurs arrêtés : les coups partent quand même (si la montre laisse passer l'envoi)");
+    M.tel = false; await jouer("DRDRDRDRDRDR"); assert.strictEqual(nb(), 15); P.onDestroy(); await souffle(); assert.strictEqual(M.g, null); M.tel = true; M.now += 3600000; M.sec = 0; M.etat = { ok: true, seance: false }; P.build(); await souffle(); await passer(60000);
+    assert.strictEqual(nb(), 27); assert.strictEqual(JSON.parse(M.memo.coupsT).att.length, 0); ok("page fermée sans lien : le reste part à l'ouverture suivante, sans séance Tennis");
+    const p = N.coupsPartie(M.notes.filter(x => x.type === "coupL" && x.t >= d2 && x.t < d2 + 60000)); assert.ok(!p.manque && p.m.some(x => x > 0));
+    const R2 = { debut: d2, fin: d2 + 54 * 60000, l: [] }; N.coupsRanger(R2, [p]); const q = N.coupsCompte(R2); assert.ok(q.partiel && q.tot === 54 && q.mn >= 2 && q.mn <= 4, JSON.stringify(q)); assert.ok(N.lignesTennis(R2).join("\n").includes("min sur 54")); ok("rapport : temps vraiment compté");
+    /* page tuée sans prévenir : les gestes gardés au moment de quitter la page repartent aussi */
+    const d3 = M.now; M.notes = []; M.etat = { ok: true, seance: true, act: "tennis", debut: d3 }; await passer(6000); M.tel = false; await jouer("DRD"); P.onPause(); const garde = M.memo.coupsT; P.onDestroy(); M.memo.coupsT = garde; M.tel = true; M.etat = { ok: true, seance: false }; M.now += 60000; P.build(); await souffle(); await passer(30000);
+    assert.strictEqual(new Set([].concat(...M.notes.filter(x => x.type === "coupL").map(x => x.l.map(y => y[0])))).size, 3); ok("page tuée par la montre : les gestes déjà gardés repartent"); }
+
   M.refus = true; M.notes = []; M.etat = { ok: true, seance: true, act: "tennis", debut: M.now, gourde: "erable" }; await passer(6000); assert.ok(voir(/Capteurs refuses/)); assert.ok(M.notes.some(x => x.type === "coupL" && x.cap === "--")); ok("capteurs refusés par la montre : dit sur l'écran et dans le rapport");
   console.log(n + " tests OK");
 })().catch(e => { console.error(e); process.exit(1); });
