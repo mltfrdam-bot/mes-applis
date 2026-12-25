@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '7.7';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '7.8';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -11199,7 +11199,7 @@ function lirePlanche(src){
   const k=Math.min(1,900/Math.max(src.l,src.h)),w=Math.max(8,Math.round(src.l*k)),h=Math.max(8,Math.round(src.h*k)),x=el('canvas',{width:w,height:h}).getContext('2d',{willReadFrequently:true});
   x.imageSmoothingQuality='high';x.drawImage(src.dessin,0,0,w,h);const d=x.getImageData(0,0,w,h).data,g=new Float32Array(w*h);for(let i=0;i<g.length;i++)g[i]=0.299*d[4*i]+0.587*d[4*i+1]+0.114*d[4*i+2];
   const t=seuilAuto(g),clair=Uint8Array.from(g,v=>v>t?1:0);let n=0,c=0;for(let i=0;i<w;i++){c+=clair[i]+clair[(h-1)*w+i];n+=2;}for(let j=0;j<h;j++){c+=clair[j*w]+clair[j*w+w-1];n+=2;}
-  return {w,h,k,clair,sombre:c<n/2};   // sombre : le fond est foncé, donc le bois est clair
+  return {w,h,k,clair,gris:g,sombre:c<n/2};   // sombre : le fond est foncé, donc le bois est clair
 }
 /* Part de points clairs sur une ligne (ou une colonne) d'une boîte */
 function partClair(q,b,col,v){let s=0;if(col){for(let y=b.y0;y<b.y1;y++)s+=q.clair[y*q.w+v];return s/(b.y1-b.y0);}for(let x=b.x0;x<b.x1;x++)s+=q.clair[v*q.w+x];return s/(b.x1-b.x0);}
@@ -11240,6 +11240,37 @@ function zoneDessin(v){
   }
   return z;
 }
+/* Retrouve les autres images de la planche à partir du premier cadre tracé.
+   Avec « ici » : cale seulement un cadre posé au doigt.
+   Le tour du cadre (juste dedans et juste dehors) sert d'empreinte : on cherche où il se répète. */
+function cadresPareils(q,F,pris,max,ici=null){
+  const l=F.x1-F.x0,h=F.y1-F.y0,s=Math.min(1,240/Math.max(q.w,q.h)),w=Math.max(4,Math.round(q.w*s)),H=Math.max(4,Math.round(q.h*s)),P=new Float32Array(w*H);
+  for(let y=0;y<H;y++)for(let x=0;x<w;x++){const x0=Math.floor(x/s),y0=Math.floor(y/s),x1=Math.min(q.w,Math.max(x0+1,Math.floor((x+1)/s))),y1=Math.min(q.h,Math.max(y0+1,Math.floor((y+1)/s)));let t=0;for(let j=y0;j<y1;j++)for(let i=x0;i<x1;i++)t+=q.gris[j*q.w+i];P[y*w+x]=t/((x1-x0)*(y1-y0));}
+  // Empreinte : points du tour de F, avec leur gris. En dehors de l'image : ignorés
+  const empreinte=(G,gw,gh,x,y,a,b,ecarts,pas)=>{const E=[],p=(u,v)=>{const i=Math.floor(x+u),j=Math.floor(y+v);if(i>=0&&j>=0&&i<gw&&j<gh)E.push(u,v,G[j*gw+i]);};
+    for(const e of ecarts){for(let t=0;t<=a;t+=pas){p(t,-e);p(t,b+e);}for(let t=0;t<=b;t+=pas){p(-e,t);p(a+e,t);}}return E;};
+  const ecart=(E,G,gw,gh,x,y,stop)=>{let t=0,n=0;const N=E.length/3;for(let k=0;k<E.length;k+=3){const i=Math.floor(x+E[k]),j=Math.floor(y+E[k+1]);if(i<0||j<0||i>=gw||j>=gh)continue;const d=Math.abs(G[j*gw+i]-E[k+2]);t+=d>70?70:d;n++;if(t>stop*70*N)return 1;}return n<N*0.7?1:t/(70*n);};
+  // Encre : là où le gris change d'un point à l'autre. Compté au cœur du cadre : un cadre vide n'est pas une image
+  const a=l*s,b=h*s,E=empreinte(P,w,H,F.x0*s,F.y0*s,a,b,[-3,-1.6,-0.6,0.6,1.6,3],Math.max(1,(a+b)/90));
+  const S=[0,1,2].map(()=>new Float64Array((w+1)*(H+1)));for(let y=0;y<H;y++)for(let x=0;x<w;x++){const e=Math.abs(P[y*w+x]-P[y*w+Math.max(0,x-1)])+Math.abs(P[y*w+x]-P[Math.max(0,y-1)*w+x])>40?1:0,V=[e,e*x,e*y];for(let k=0;k<3;k++)S[k][(y+1)*(w+1)+x+1]=V[k]+S[k][y*(w+1)+x+1]+S[k][(y+1)*(w+1)+x]-S[k][y*(w+1)+x];}
+  const bv=Math.max(3,Math.min(a,b)*0.12),encre=(x,y)=>{const x0=borner(Math.round(x+bv),0,w),y0=borner(Math.round(y+bv),0,H),x1=borner(Math.round(x+a-bv),0,w),y1=borner(Math.round(y+b-bv),0,H),T=S.map(t=>t[y1*(w+1)+x1]-t[y0*(w+1)+x1]-t[y1*(w+1)+x0]+t[y0*(w+1)+x0]);return T[0]<1?[0,0,0]:[T[0],T[1]/T[0]-x,T[2]/T[0]-y];};
+  const e0=encre(F.x0*s,F.y0*s),C=[],m=1;
+  for(let y=-m;y+b<=H+m;y++)for(let x=-m;x+a<=w+m;x++){
+    const c=ecart(E,P,w,H,x,y,0.5);if(c>=0.5)continue;const e=encre(x,y);if(e[0]<e0[0]*0.12)continue;
+    C.push({x:x/s,y:y/s,c,n:c+0.25*Math.hypot((e[1]-e0[1])/a,(e[2]-e0[2])/b)});
+  }
+  C.sort((x,y)=>x.n-y.n);const R=[],libre=(x,y)=>[...pris,...R].every(k=>Math.min(k.x1,x+l)-Math.max(k.x0,x)<l*0.08||Math.min(k.y1,y+h)-Math.max(k.y0,y)<h*0.08);
+  const fin=empreinte(q.gris,q.w,q.h,F.x0,F.y0,l,h,[-5,-3,-1.5,-0.5,0.5,1.5,3,5],Math.max(1,(l+h)/200));
+  // Calage au point près autour de la place trouvée
+  const caler=(k,r)=>{let g=null;for(let j=-r;j<=r;j++)for(let i=-r;i<=r;i++){const x=borner(Math.round(k.x)+i,0,q.w-l),y=borner(Math.round(k.y)+j,0,q.h-h),c=ecart(fin,q.gris,q.w,q.h,x,y,g?g.c:1)+0.0005*Math.hypot(i,j);if(!g||c<g.c)g={x,y,c};}return g;};
+  const poser=g=>R.push({x0:g.x,y0:g.y,x1:g.x+l,y1:g.y+h}),r=Math.ceil(1.6/s);
+  if(ici){const g=caler({x:ici.x0,y:ici.y0},Math.ceil(Math.min(l,h)*0.05));return g.c<0.5?[g]:[];}
+  for(const k of C){if(R.length>=max)break;if(!libre(k.x,k.y))continue;const g=caler(k,r);if(libre(g.x,g.y))poser(g);}
+  // Planche en lignes et colonnes : les places qui manquent à un croisement sont complétées, plus souplement
+  const axe=(c,t)=>{const V=[];for(const k of [F,...R]){const v=k[c],g=V.find(z=>Math.abs(z-v)<t*0.2);if(g===undefined)V.push(v);}return V;};
+  if(R.length)for(const y of axe('y0',h))for(const x of axe('x0',l)){if(R.length>=max||!libre(x,y))continue;const e=encre(x*s,y*s);if(e[0]<e0[0]*0.12)continue;const g=caler({x,y},Math.ceil(Math.min(l,h)*0.04));if(g.c<0.85&&libre(g.x,g.y))poser(g);}
+  return R;
+}
 function decouperPlanche(src){
   const q=lirePlanche(src),MAX=11;let L=[];
   let F=null;   // images touchées pendant qu'on choisit une fusion
@@ -11277,12 +11308,19 @@ function decouperPlanche(src){
     });
   };
   /* ----- Cadres tracés à la main (en points de la planche réduite q) ----- */
-  const meme=el('input',{type:'checkbox',checked:true}),MINI=12,nomCoin=['◤ Haut gauche','◥ Haut droit','◣ Bas gauche','◢ Bas droit'];
+  const meme=el('input',{type:'checkbox',checked:true}),seuls=el('input',{type:'checkbox',checked:true}),MINI=12,nomCoin=['◤ Haut gauche','◥ Haut droit','◣ Bas gauche','◢ Bas droit'];
   const taille=b=>[b.x1-b.x0,b.y1-b.y0],place=(b,x,y,l,h)=>{b.x0=borner(Math.round(x),0,Math.max(0,q.w-l));b.y0=borner(Math.round(y),0,Math.max(0,q.h-h));b.x1=b.x0+l;b.y1=b.y0+h;};
   // Même taille partout : le coin choisi de chaque cadre ne bouge pas
   const egaliser=(l,h,i,j)=>{for(const b of L)place(b,i?b.x1-l:b.x0,j?b.y1-h:b.y0,l,h);};
   const pointer=ev=>{const b=c.getBoundingClientRect(),z=Math.min(b.width/c.width,b.height/c.height)*c.width/q.w;return {x:(ev.clientX-b.left-(b.width-q.w*z)/2)/z,y:(ev.clientY-b.top-(b.height-q.h*z)/2)/z,z};};
   const nouveau=()=>({x0:0,y0:0,x1:0,y1:0,pris:true,main:true});
+  // À partir d'un cadre, les autres images de la planche sont trouvées et reçoivent le même cadre
+  const placerAutres=()=>{
+    const b=choix||L[0];if(!b)return informer('Trace d’abord un cadre.');meme.checked=true;L=[b];choix=b;
+    const R=cadresPareils(q,b,[b],MAX-1);for(const k of R)L.push({...nouveau(),...k,seul:true});L=enLecture(L);
+    informer(R.length?`${R.length} autre(s) cadre(s) placé(s). Vérifie-les, puis ajuste avec les flèches.`:'Aucune autre image pareille trouvée. Touche l’image pour poser les autres cadres.');peindre();
+  };
+  seuls.addEventListener('change',()=>{if(seuls.checked){if(L.length===1)placerAutres();}else{L=L.filter(b=>!b.seul);if(!L.includes(choix))choix=L[0]||null;peindre();}});
   c.addEventListener('pointerdown',ev=>{
     if(!M||geste)return;const p=pointer(ev);c.setPointerCapture(ev.pointerId);
     // Un coin se prend de loin depuis l'intérieur du cadre, de près depuis l'extérieur : l'image voisine peut être collée
@@ -11312,26 +11350,36 @@ function decouperPlanche(src){
     if(!geste)return;const g=geste;geste=null;
     if(g.t==='trace'&&Math.min(...taille(choix))<MINI){L=L.filter(b=>b!==choix);choix=null;informer('Glisse le doigt d’un coin de l’image à l’autre.');}
     // Toucher sans glisser, juste à côté d'un coin : c'est l'image voisine qu'on veut
-    if(g.t==='coin'&&!g.va&&g.libre&&meme.checked&&L.length<MAX){const [l,h]=taille(L[0]),b=nouveau();place(b,g.p.x-coin[0]*l,g.p.y-coin[1]*h,l,h);L.push(b);choix=b;}
+    if(g.t==='coin'&&!g.va&&g.libre&&meme.checked&&L.length<MAX){const [l,h]=taille(L[0]),b=nouveau();place(b,g.p.x-coin[0]*l,g.p.y-coin[1]*h,l,h);L.push(b);choix=b;g.t='pose';}
+    if(g.va)delete choix.seul;
+    if(seuls.checked&&meme.checked&&choix){
+      if(g.t==='trace'&&L.length===1)return placerAutres();
+      if(g.t==='pose'){const k=cadresPareils(q,L[0],[],1,choix)[0];if(k)place(choix,k.x,k.y,...taille(choix));L=enLecture(L);}
+    }
     peindre();
   };
   c.addEventListener('pointerup',finGeste);c.addEventListener('pointercancel',finGeste);
   meme.addEventListener('change',()=>{if(meme.checked&&L.length)egaliser(...taille(choix||L[0]),...coin);peindre();});
-  const bCoins=nomCoin.map((t,n)=>bouton(t,()=>{coin=[n%2,n>>1];peindre();})),pousser=(t,nom,x,y)=>{const b=bouton(t,()=>{if(!choix)return informer('Touche d’abord un cadre.');place(choix,choix.x0+x,choix.y0+y,...taille(choix));peindre();});b.ariaLabel=nom;b.style.flex='1 1 50px';return b;};
+  const bCoins=nomCoin.map((t,n)=>bouton(t,()=>{coin=[n%2,n>>1];peindre();})),pousser=(t,nom,x,y)=>{
+    // Un appui = un point de l'image ; appui long = ça avance tout seul
+    let h=0,n=0;const pas=()=>{if(!choix)return informer('Touche d’abord un cadre.');place(choix,choix.x0+x,choix.y0+y,...taille(choix));delete choix.seul;clearTimeout(loupe);loupe=setTimeout(()=>{loupe=0;peindre();},1500);peindre();},stop=()=>{clearTimeout(h);h=0;},suite=()=>{if(!b.isConnected)return;n++;pas();h=setTimeout(suite,90);};
+    const b=bouton(t,()=>{if(!n)pas();n=0;});b.ariaLabel=nom;b.style.cssText='flex:1 1 60px;font-size:20px;touch-action:manipulation';b.addEventListener('pointerdown',()=>{n=0;stop();h=setTimeout(suite,450);});for(const e of ['pointerup','pointerleave','pointercancel'])b.addEventListener(e,stop);b.addEventListener('contextmenu',ev=>ev.preventDefault());return b;};let loupe=0;
   const bMain=bouton('',()=>{
     if(!M){const garde=L.length&&L.every(b=>b.main);M=true;F=null;L.forEach(b=>{delete b.g;b.pris=true;});if(!garde)L=[];choix=L[0]||null;}else{M=false;choix=null;}peindre();
   },true);
-  const outilsMain=el('div',{},el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},meme,'Même taille pour tous les cadres'))))),
-    el('p',{className:'aide'},'Trace le premier cadre avec le doigt. Pour les autres, touche l’image à l’endroit du coin choisi ici : un cadre de même taille s’y pose.'),
+  const outilsMain=el('div',{},el('table',{},el('tbody',{},el('tr',{},el('td',{className:'coche val'},el('label',{},meme,'Même taille pour tous les cadres'))),el('tr',{},el('td',{className:'coche val'},el('label',{},seuls,'Placer les autres cadres tout seuls'))))),
+    el('p',{className:'aide'},'« Tout seuls » : dès que le premier cadre est tracé, l’appli cherche les autres images et pose un cadre dessus. Décoche pour tout placer toi-même.'),
+    el('div',{className:'boutons'},bouton('Replacer les autres cadres',placerAutres)),el('p',{className:'aide'},'Après avoir corrigé un cadre : les autres sont cherchés de nouveau à partir de lui.'),
+    el('p',{className:'aide'},'Trace le premier cadre avec le doigt. S’il en manque, touche l’image à l’endroit du coin choisi ici : un cadre de même taille s’y pose.'),
     el('div',{className:'boutons'},...bCoins),
-    el('p',{className:'aide'},'Glisse dans un cadre pour le déplacer. Tire un coin pour l’agrandir. Les flèches le décalent tout doucement.'),
-    el('div',{className:'boutons'},pousser('◀','Décaler à gauche',-1,0),pousser('▲','Décaler vers le haut',0,-1),pousser('▼','Décaler vers le bas',0,1),pousser('▶','Décaler à droite',1,0),bouton('Supprimer ce cadre',()=>{if(!choix)return informer('Touche d’abord un cadre.');L=L.filter(b=>b!==choix);choix=L[L.length-1]||null;peindre();})));
+    el('p',{className:'aide'},'Tu peux aussi glisser un cadre avec le doigt, ou tirer un coin pour l’agrandir.'));
+  const fleches=el('div',{},el('div',{className:'boutons'},pousser('◀','Décaler à gauche',-1,0),pousser('▲','Décaler vers le haut',0,-1),pousser('▼','Décaler vers le bas',0,1),pousser('▶','Décaler à droite',1,0),bouton('Supprimer ce cadre',()=>{if(!choix)return informer('Touche d’abord un cadre.');L=L.filter(b=>b!==choix);choix=L[L.length-1]||null;peindre();})),el('p',{className:'aide'},'Touche un cadre : il devient bleu. Un appui sur une flèche le décale d’un tout petit pas. Reste appuyé pour avancer.'));
   const poignees=(x,z)=>{
     const b=choix,u=c.width/(c.getBoundingClientRect().width||c.width);if(!b)return;x.lineWidth=2*u;x.strokeStyle='#1557b0';x.fillStyle='#fff';
     for(const X of [b.x0,b.x1])for(const Y of [b.y0,b.y1]){x.beginPath();x.arc(X*z,Y*z,8*u,0,7);x.fill();x.stroke();}
-    if(!geste||geste.t==='bouge')return;
+    if(geste?geste.t==='bouge':!loupe)return;
     // Loupe : le doigt cache le coin, on le montre agrandi à l'opposé
-    const [i,j]=geste.t==='pose'?coin:geste.t==='coin'?[geste.i,geste.j]:geste.c||[1,1],X=i?b.x1:b.x0,Y=j?b.y1:b.y0,R=Math.min(62*u,c.height*0.24),cx=X<q.w/2?c.width-R-6*u:R+6*u,cy=R+6*u,G=3*u,d=R/G;
+    const [i,j]=!geste||geste.t==='pose'?coin:geste.t==='coin'?[geste.i,geste.j]:geste.c||[1,1],X=i?b.x1:b.x0,Y=j?b.y1:b.y0,R=Math.min(62*u,c.height*0.24),cx=X<q.w/2?c.width-R-6*u:R+6*u,cy=R+6*u,G=3*u,d=R/G;
     x.save();x.beginPath();x.arc(cx,cy,R,0,7);x.fillStyle='#fff';x.fill();x.clip();x.drawImage(src.dessin,(X*z-d)/K,(Y*z-d)/K,2*d/K,2*d/K,cx-R,cy-R,2*R,2*R);
     x.strokeStyle='#e07b00';x.lineWidth=2*u;x.beginPath();x.moveTo(cx,cy);x.lineTo(cx+(i?-R:R),cy);x.moveTo(cx,cy);x.lineTo(cx,cy+(j?-R:R));x.stroke();x.restore();
     x.beginPath();x.arc(cx,cy,R,0,7);x.strokeStyle='#1557b0';x.lineWidth=3*u;x.stroke();
@@ -11339,11 +11387,11 @@ function decouperPlanche(src){
   const bFus=bouton('',()=>{M=false;choix=null;if(!F){F=[];}else if(F.length<2){F=null;}else return placer(enLecture(F));peindre();}),bSep=bouton('Séparer les fusions',()=>separer()),vues=el('div',{className:'boutons'});
   const peindre=()=>{
     bFus.textContent=!F?'Fusionner des images':F.length<2?'Annuler la fusion':`Placer les ${F.length} images`;bFus.setAttribute('aria-pressed',!!F);bSep.hidden=!L.some(b=>b.g);
-    bMain.textContent=M?'Cadres terminés':'Découper moi-même';bMain.setAttribute('aria-pressed',M);outilsMain.hidden=!M;bCoins.forEach((b,n)=>b.setAttribute('aria-pressed',coin[0]===n%2&&coin[1]===n>>1));bGarder.hidden=M;ligneSans.hidden=L.some(b=>b.main);ligneGrand.hidden=!pareils();
+    bMain.textContent=M?'Cadres terminés':'Découper moi-même';bMain.setAttribute('aria-pressed',M);outilsMain.hidden=fleches.hidden=!M;bCoins.forEach((b,n)=>b.setAttribute('aria-pressed',coin[0]===n%2&&coin[1]===n>>1));bGarder.hidden=M;ligneSans.hidden=L.some(b=>b.main);ligneGrand.hidden=!pareils();
     const C=cases();vues.replaceChildren(...C.flatMap((k,i)=>{if(!k.g)return [];const r=k.g.src,z=r.reglages.cadre,m=90/Math.max(z.x1-z.x0,z.y1-z.y0),t=el('canvas',{width:Math.max(1,Math.round((z.x1-z.x0)*m)),height:Math.max(1,Math.round((z.y1-z.y0)*m))});t.style.cssText=`position:static;flex:none;width:${t.width}px;height:${t.height}px`;t.getContext('2d').drawImage(r.dessin,z.x0,z.y0,z.x1-z.x0,z.y1-z.y0,0,0,t.width,t.height);const b=bouton('',()=>placer(null,k.g));b.style.cssText='height:auto;padding:8px;display:flex;align-items:center;justify-content:center;gap:10px';b.append(t,`Case ${i+1} : replacer`);return [b];}));
     const x=c.getContext('2d'),z=c.width/q.w;x.drawImage(image,0,0);x.textAlign='center';x.textBaseline='middle';
     for(const b of L){const u=utile(b),X=u.x0*z,Y=u.y0*z,l=(u.x1-u.x0)*z,h=(u.y1-u.y0)*z;
-      if(!b.pris){x.fillStyle='rgba(20,30,24,.7)';x.fillRect(X,Y,l,h);}x.strokeStyle=F&&F.includes(b)?'#1557b0':b.pris?'#e07b00':'#7c847f';x.lineWidth=c.width/180;x.strokeRect(X,Y,l,h);
+      if(!b.pris){x.fillStyle='rgba(20,30,24,.7)';x.fillRect(X,Y,l,h);}x.strokeStyle=F&&F.includes(b)||M&&b===choix?'#1557b0':b.pris?'#e07b00':'#7c847f';x.lineWidth=c.width/180;x.strokeRect(X,Y,l,h);
       if(F&&F.includes(b)){x.fillStyle='rgba(21,87,176,.35)';x.fillRect(X,Y,l,h);}
       if(b.pris){const R=Math.min(c.width/20,l/4)*(b.main?0.6:1);x.beginPath();x.arc(X+l/2,Y+h/2,R,0,7);x.fillStyle=b.g?'#217346':'#1557b0';x.fill();x.fillStyle='#fff';x.font=`700 ${Math.round(R*1.2)}px system-ui,sans-serif`;x.fillText(C.findIndex(k=>b.g?k.g===b.g:k.b===b)+1,X+l/2,Y+h/2);}}
     if(M)poignees(x,z);
@@ -11364,8 +11412,8 @@ function decouperPlanche(src){
   const ligneGrand=coche(grand,'Agrandir les dessins au maximum');
   const bGarder=bouton('Tout garder',()=>{for(const b of L)if(!b.pris&&cases().length<MAX)b.pris=true;peindre();}),ligneSans=coche(cadre,'Enlever le cadre de chaque image');
   auto();
-  fenetre('Découper une planche d’images',[el('p',{className:'aide'},'Chaque image numérotée ira dans sa case. Touche une image pour l’enlever ou la remettre.'),c,info,
-    el('div',{className:'boutons'},bMain),el('p',{className:'aide'},'« Découper moi-même » : tu traces les cadres au doigt, tous de la même taille si tu veux.'),outilsMain,
+  fenetre('Découper une planche d’images',[el('p',{className:'aide'},'Chaque image numérotée ira dans sa case. Touche une image pour l’enlever ou la remettre.'),c,fleches,info,
+    el('div',{className:'boutons'},bMain),el('p',{className:'aide'},'« Découper moi-même » : tu traces un cadre au doigt sur une image, l’appli pose les autres.'),outilsMain,
     el('div',{className:'boutons'},bouton('Recherche automatique',auto),bGarder,bouton('Tout enlever',()=>{F=null;if(M){L=[];choix=null;}L.forEach(b=>{b.pris=false;delete b.g;});peindre();}),bFus,bSep),vues,
     el('p',{className:'aide'},'« Fusionner des images » : touche 2 ou 3 images, place-les avec le doigt, elles ne font plus qu’une case.'),
     el('p',{className:'aide'},'Si la séparation est mauvaise, donne le nombre de colonnes et de lignes de la planche.'),
