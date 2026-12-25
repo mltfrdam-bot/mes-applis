@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['boite-auto','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
+const PARTIES=['boite-auto','cadres','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -897,6 +897,24 @@ if(!PARTIE){
     await p.locator('#debut').getByRole('button',{name:'Ma banque'}).click();await att();test('banque : tout est montré',await vues()===3);const [dl]=await Promise.all([p.waitForEvent('download'),bt('Sauvegarder ma banque').click()]),J=JSON.parse(fs.readFileSync(await dl.path(),'utf8'));const relire=async j=>p.evaluate(async t=>{for(const f of banque.slice())await enBanque('readwrite',(a,b)=>{a.delete(f.id);b.delete(f.id);});banque.length=0;await ouvrirSauveBanque(new File([t],'b.json'));return banque.map(f=>f.nom+':'+(f.forme?f.forme.length:0)).sort().join();},JSON.stringify(j));
     test('sauvegarde : formes relues',await relire(J)==='Bloc:1,Feuille à moi:2,Rond:0');for(const f of J.images)if(f.forme)f.forme=[{t:'forme',p:[[0,'x'],[1e9,2]]}];test('sauvegarde abîmée : sans danger',await relire(J)==='Bloc:0,Feuille à moi:0,Rond:0');
     test('téléphone : rien ne dépasse',await p.evaluate(()=>{const d=[...document.querySelectorAll('dialog')].pop();return d.scrollWidth<=d.clientWidth+1;}));await c.close();
+  }
+  // Tableau à cadres : une image de 3 cadres, une phase par cadre
+  if(PARTIE==='cadres'){
+    const c=await nav.newContext({viewport:{width:412,height:900}}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(15000);await p.goto(URL);
+    const image=n=>p.evaluate(n=>{const c=document.createElement('canvas');c.width=500;c.height=40+n*380;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+      for(let i=0;i<n;i++){const y=30+i*380;x.fillStyle='#000';x.fillRect(70,y,360,360);x.fillStyle='#fff';x.fillRect(86,y+16,328,328);x.fillStyle='#000';for(let k=0;k<=i;k++)x.fillRect(130+k*90,y,30,360);x.fillRect(70,y+150+i*20,360,3);}return c.toDataURL().split(',')[1];},n);
+    const charger=async(d,nom)=>{const [q]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#debut').getByRole('button',{name:'Tableau à cadres'}).click()]);await q.setFiles({name:nom,mimeType:'image/png',buffer:Buffer.from(d,'base64')});await p.waitForFunction(()=>document.querySelector('dialog'));await p.waitForTimeout(500);};
+    const tab=()=>p.locator('#reglagesCadres').innerText(),taille=async(n,v)=>{await p.locator('dialog').getByLabel(n).fill(String(v));await p.locator('dialog').getByLabel(n).press('Tab');await p.waitForTimeout(1200);};
+    await charger(await image(3),'bambou.png');let t=await tab();
+    test('cadres : tableau des réglages',/390 et 780/.test(t)&&(t.match(/Phase \d/g)||[]).length===3,t);
+    await taille('Hauteur de la feuille',1500);t=await p.locator('dialog .dcorps').innerText();test('cadres : feuille trop haute signalée',/dépasse la zone/.test(t),t.slice(0,300));
+    await taille('Hauteur de la feuille',1170);if(CAP)await p.screenshot({path:CAP+'/cadres.png'});
+    await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.panneau.h===1170);await p.waitForTimeout(700);
+    const r=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);const u=calculer(e);return {n:res.positions.length,b:[etat.barres.nv,etat.barres.nh],t:res.positions.map(q=>q.t),croix:res.positions.map(q=>q.croix.length),tb:res.tombent.length,mi:res.minces.length,meme:u.cle===res.cle,
+      cases:res.cases.map(([a,b])=>new Set(res.trous.filter(t=>t.type==='motif'&&t.b.y0>=a&&t.b.y1<=b).map(t=>t.pos)).size),motifs:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),d:res.positions.flatMap((_,i)=>['coupe','vide',...(i?['controle']:[])].flatMap(g=>fichierPosition(etat,res,i,g).defauts))};});
+    test('cadres : trois phases, deux barres',r.n===3&&r.b.join()==='0,2',JSON.stringify(r));test('cadres : croix à chaque reprise',r.croix.join()==='2,2,0',r.croix);test('cadres : une case par phase',r.cases.join()==='1,1,1',r.cases);
+    test('cadres : ordre de haut en bas',r.motifs.join()==='4,6,8',r.motifs);test('cadres : rien ne tombe, rien de trop fin',!r.tb&&!r.mi,[r.tb,r.mi]);test('cadres : G-code relu',!r.d.length,r.d);test('cadres : sauvegarde identique',r.meme);
+    await charger(await image(2),'deux.png');t=await tab();test('cadres : deux cadres',(t.match(/Phase \d/g)||[]).length===2&&/390 . 780/.test(t),t);
   }
   // Lightbox automatique : une planche de couches, tout se monte seul
   if(PARTIE==='boite-auto'){

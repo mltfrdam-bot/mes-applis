@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.6';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.7';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9078,7 +9078,7 @@ function placerPositions(e,r,orange){
   r.reprises=true;
   r.positions=T.map(t=>position(e,x0,pousser?p.h-t-mc.zy:t,t));
   const P=r.positions,n=P.length,mini=Math.ceil(p.h/mc.zy-E);
-  if(n>mini)orange(`${n} positions au lieu de ${mini} : il le faut pour découper chaque trou en entier et garder un recouvrement. ${r.cases.length?'« Une case = une passe » dans Barres peut l’éviter.':'Des trous moins longs peuvent en demander moins.'}`);
+  if(n>mini)orange(`${n} positions au lieu de ${mini} : il le faut pour découper chaque trou en entier et garder un recouvrement. ${r.cases.length?'« Une case = une passe » dans Barres peut l’éviter.':'Des trous moins longs peuvent en demander moins.'}${r.gravures.length&&r.cases.length?' La gravure devant les barres compte aussi : les choix 2, 3 et 4 de « Devant une barre » l’évitent.':''}`);
   // Chaque trou va dans la première position qui le contient en entier
   for(const t of r.trous){
     if(t.grand)continue;
@@ -9909,7 +9909,7 @@ function construire(){
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques. Les trous enlevés au doigt ne changent pas.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
-  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets),(()=>{const b=bouton('Tableau en hauteur',()=>choisirFichier(0,{hauteur:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Lightbox automatique',()=>choisirFichier(0,{boite:true}));b.style.flexBasis='180px';return b;})()),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble. « Tableau en hauteur » : une image, et tout le panneau se fait seul, la tête en haut et le style répété dessous. « Lightbox automatique » : une image avec toutes les couches, et la lightbox se monte seule.')));
+  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets),(()=>{const b=bouton('Tableau en hauteur',()=>choisirFichier(0,{hauteur:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Lightbox automatique',()=>choisirFichier(0,{boite:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Tableau à cadres',()=>choisirFichier(0,{cadres:true}));b.style.flexBasis='180px';return b;})()),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble. « Tableau en hauteur » : une image, et tout le panneau se fait seul, la tête en haut et le style répété dessous. « Tableau à cadres » : une image qui montre 2 à 6 cadres, et l’appli règle la feuille, les barres et les phases, une par cadre. « Lightbox automatique » : une image avec toutes les couches, et la lightbox se monte seule.')));
   $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,gravurePhoto,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve,impPhoto);
 }
 function duree(s){
@@ -10895,6 +10895,7 @@ async function importerSerie(L,n,base){
 function utiliserSource(s,n,base){
   if(base&&base.hauteur)return ouvrirHauteur(s);
   if(base&&base.boite)return ouvrirLightbox(s);
+  if(base&&base.cadres)return ouvrirCadres(s);
   if(base&&base.formes)return base.formes(s);
   if(s.dxf&&!base)return ouvrirDxf(s,n);
   if(base&&base.planche)return decouperPlanche(s);
@@ -11701,6 +11702,11 @@ function partFine(v,l,t){
   return Math.abs(s(fin))/(l*v.h*k);
 }
 const projetNeuf=nom=>{const n=etatDepart();n.matieres=etat.matieres;n.machine=etat.machine;n.decoupe=etat.decoupe;n.grille=etat.grille;n.reprises=etat.reprises;for(const k of ['matiere','paroi','barre','scie'])n.structure[k]=etat.structure[k];n.nom=nom;return n;};
+/* Une couche ou un cadre de la planche, aux bords affinés, avec ses réglages de découpe */
+function sourceNette(s,k){
+  const n=k.net(),a=k.cadre;
+  return {...s,dessin:n.dessin,l:n.l,h:n.h,points:n.points,svg:false,fichier:null,banque:0,reglages:{cadre:{x0:(a.x0-n.x0)*n.z,y0:(a.y0-n.y0)*n.z,x1:Math.min(n.l,(a.x1-n.x0)*n.z),y1:Math.min(n.h,(a.y1-n.y0)*n.z)},seuil:128,inverse:true,lissage:1,points:5}};
+}
 const TAILLES_AUTO=[['30x30',1],['30x30',2],['30x30',4],['a4',1],['a4',2],['a3',1],['a3',2]];
 function ouvrirLightbox(s0){informer('Je cherche les couches et j’affine les bords…');setTimeout(()=>monterLightbox(s0),40);}
 function monterLightbox(s0){
@@ -11713,7 +11719,7 @@ function monterLightbox(s0){
   const actives=()=>L.filter(k=>k.oui);
   const relire=()=>{
     const O=ordreCouches(C);V=null;L=O.map(k=>{
-      const n=k.net(),a=k.cadre,src={...s,dessin:n.dessin,l:n.l,h:n.h,points:n.points,svg:false,fichier:null,banque:0,reglages:{cadre:{x0:(a.x0-n.x0)*n.z,y0:(a.y0-n.y0)*n.z,x1:Math.min(n.l,(a.x1-n.x0)*n.z),y1:Math.min(n.h,(a.y1-n.y0)*n.z)},seuil:128,inverse:true,lissage:1,points:5}},v=vectoriser(src,src.reglages),ref=V||(V={l:v.l,h:v.h});
+      const src=sourceNette(s,k),v=vectoriser(src,src.reglages),ref=V||(V={l:v.l,h:v.h});
       // Photo un peu de travers : toutes les couches ramenées exactement à la même taille
       const fx=ref.l/v.l,fy=ref.h/v.h,o={l:ref.l,h:ref.h,c:v.c.map(z=>z.map((n,i)=>arrondir(n*(i%2?fy:fx),1)))},p=new Path2D();p.rect(-60,-60,o.l+120,o.h+120);for(const z of o.c){for(let i=0;i<z.length;i+=2)p[i?'lineTo':'moveTo'](z[i],z[i+1]);p.closePath();}
       return {...k,src,v:o,p,num:C.indexOf(k)+1,oui:v.c.length>0&&v.points<60000,vide:!v.c.length};
@@ -11764,6 +11770,63 @@ function monterLightbox(s0){
       A.forEach((z,i)=>{poserCase(i+1,{cadrage:'contenir',nom:`${nomP} ${i+1}`,l:z.v.l,h:z.v.h,c:z.v.c,px:pointsImage(z.src,z.src.reglages.cadre)});sourcesCases.set(i+1,z.src);});
       ecartVue=vueDepart();lumiere=true;valider(true);informer('Lightbox prête. Les fichiers sont dans « Lightbox », plus bas.');
     });
+  },'large');
+}
+/* ---------- Tableau à cadres ----------
+   Une image qui montre 2 à 6 cadres : un seul panneau, une barre derrière chaque joint, un cadre découpé par phase. */
+/* Cherche les marges qui donnent une phase par cadre, si possible avec les croix de calage à chaque reprise */
+function reglerCadres(V,o){
+  const n=V.length;let mieux=null;
+  for(const [m,retrait] of [[20,10],[25,17],[30,22],[35,27]]){
+    const e=projetNeuf(o.nom),p=e.panneau,b=e.barres,demi=b.largeur/2+b.marge,haut=o.h/n-m-demi;if(haut<20)continue;
+    const cote=borner(Math.round((o.l-haut*V[0].l/V[0].h)/2),20,Math.max(20,Math.floor(o.l*0.25)));
+    Object.assign(p,{l:o.l,h:o.h,mh:m,mb:m,mg:cote,md:cote,liees:false,rayon:0,trous:true,retrait});
+    Object.assign(e.motif,{type:'image',finesse:1});Object.assign(b,{nv:0,nh:n-1,egales:true,passage:'tableaux'});e.image.epaissir=o.epaissir;
+    // Quelques % d'écart de forme : le dessin s'étire pour toucher les quatre bords. Au-delà : ce qui dépasse est coupé
+    const R=(o.l-2*cote)/haut*V[0].h/V[0].l;
+    e.images=V.map((v,i)=>({n:i+1,nom:`${o.nom} ${i+1}`,l:v.l,h:v.h,c:v.c,px:v.px,cadrage:Math.abs(Math.log(R))<0.08?'etirer':'couvrir',plus:[],moins:[],pleins:[],ronds:[]}));
+    const r=calculer(e),P=r.positions,bon=!r.horsZone&&!r.bloque,croix=P.slice(0,-1).every(q=>q.croix.length)||!e.reprises.croix,note=(bon?0:100)+Math.abs(P.length-n)*10+(croix?0:1);
+    if(!mieux||note<mieux.note)mieux={e,r,note,bon,croix};
+    if(!note)break;
+  }
+  return mieux;
+}
+function ouvrirCadres(s){informer('Je cherche les cadres et j’affine les bords…');setTimeout(()=>monterCadres(s),40);}
+function monterCadres(s){
+  const nom=s.nom.replace(/\.\w+$/,'').slice(0,40)||'Tableau à cadres',q=trouverCouches(s);
+  if(!q||q.L.length>6){informer(q?'Plus de 6 cadres trouvés : choisis-les ici.':'Cadres non trouvés tout seuls : montre-les ici.');return decouperPlanche(s);}
+  const S=lireCouches(s,q).map(k=>sourceNette(s,k)),V=S.map(z=>({...vectoriser(z,z.reglages),px:pointsImage(z,z.reglages.cadre)})),n=V.length;
+  if(V.some(v=>!v.c.length)){informer('Un cadre est vide : montre-les ici.');return decouperPlanche(s);}
+  const o={nom,l:390,h:Math.min(3000,390*n),epaissir:1},c=el('canvas',{className:'compo',ariaLabel:'Aperçu du tableau à cadres'}),notes=el('div',{}),corps=el('tbody');c.style.cssText='height:46vh;max-height:none;touch-action:auto;cursor:default';let M=null,att=null;
+  const peindre=()=>{
+    const {e,r}=M,p=e.panneau,k=1300/p.h;c.width=Math.round(p.l*k);c.height=1300;const x=c.getContext('2d'),d=new Path2D();x.setTransform(k,0,0,-k,0,1300);x.fillStyle='#d9b27c';x.fillRect(0,0,p.l,p.h);
+    r.positions.forEach((q,i)=>{x.fillStyle=x.strokeStyle=TEINTES[i%4];const f=new Path2D();for(const t of r.trous)if(t.pos===i)for(const l of [t.nominal,...(t.iles||[])]){l.forEach((v,j)=>f[j?'lineTo':'moveTo'](v[0],v[1]));f.closePath();}x.fill(f,'evenodd');
+      x.lineWidth=2.5;x.beginPath();for(const [X,Y] of q.croix){x.strokeStyle='#111';x.moveTo(X-5,Y);x.lineTo(X+5,Y);x.moveTo(X,Y-5);x.lineTo(X,Y+5);}x.stroke();});
+  };
+  const calcul=()=>{
+    att=null;M=reglerCadres(V,o);notes.replaceChildren();if(!M){corps.replaceChildren();notes.append(el('p',{className:'alerte rouge'},'Feuille trop petite pour ces cadres et les barres.'));return;}
+    const {e,r}=M,p=e.panneau,b=e.barres,P=r.positions,d=e.decoupe,mm=v=>fr(v)+' mm',L=[
+      ['Feuille',`${fr(p.l)} x ${mm(p.h)}`],['Barres horizontales',`${b.nh}, axe à ${milieux(e).h.map(v=>fr(arrondir(v,1))).join(' et ')} mm de l’avant`],['Bande pleine devant la barre',mm(b.largeur+2*b.marge)],
+      ['Marges haut et bas',mm(p.mh)],['Marges des côtés',mm(p.mg)],['Trous de vis',`${mm(p.diametre)}, à ${mm(p.retrait)} des bords`],
+      ['Matière',d.matiere],['Laser',`${fr(d.puissance)} %, ${fr(d.vitesse)} mm/min, ${d.passes} passe${d.passes>1?'s':''}`],
+      ...P.map((q,i)=>[`Phase ${i+1}`,`${i?`${e.reprises.sens==='pousser'?'pousse':'tire'} la feuille de ${mm(arrondir(q.t-P[i-1].t,1))}, `:'départ, '}règle à ${mm(arrondir(coteRegle(e,q),1))}, ${duree(q.duree)}`])];
+    corps.replaceChildren(...L.map(([a,t],i)=>{const th=el('th',{},a),k=i-(L.length-P.length);if(k>=0)th.style.color=TEINTES[k%4];return el('tr',{},th,el('td',{},t));}));
+    if(P.length!==n&&!r.horsZone)notes.append(el('p',{className:'alerte orange'},`${P.length} phases au lieu de ${n} avec cette feuille.${p.h/n>e.machine.zy?` Chaque cadre dépasse la zone de la machine : reste à ${fr(e.machine.zy*n)} mm de haut au plus.`:''}`));
+    if(!r.horsZone&&P.length===n&&!M.croix)notes.append(el('p',{className:'alerte orange'},'Pas de place pour les croix de calage : fie-toi à la règle.'));
+    for(const a of r.alertes)if(a.niveau==='rouge'||a.texte===r.horsZone)notes.append(el('p',{className:'alerte '+a.niveau},a.texte));
+    const fins=chercherMinces(e,r).length;if(fins)notes.append(el('p',{className:'alerte orange'},`${fins} endroit(s) plus fin(s) que ${mm(e.reprises.mini)} : risque de casse. Renforce les branches fines.`));
+    peindre();
+  },plus=()=>{if(!att)att=setTimeout(calcul,250);};
+  const taille=(t,k)=>{const i=el('input',{type:'number',inputMode:'decimal',min:100,max:3000,value:o[k],ariaLabel:t});i.addEventListener('change',()=>{const v=parseFloat(i.value);if(Number.isFinite(v))o[k]=borner(arrondir(v,1),100,3000);i.value=o[k];plus();});return el('tr',{},el('th',{},t+' (mm)'),el('td',{className:'val'},i));};
+  const force=el('select',{ariaLabel:'Branches fines'},...[[0,'Comme l’image'],[0.5,'Un peu renforcées (+1 mm)'],[1,'Renforcées (+2 mm)'],[2,'Très renforcées (+4 mm)']].map(([v,t])=>el('option',{value:v},t)));force.addEventListener('change',()=>{o.epaissir=+force.value;plus();});
+  // Au départ : le plus petit renfort qui ne laisse aucun endroit plus fin que la matière minimale
+  for(const v of [0,0.5,1,2]){o.epaissir=v;const m=reglerCadres(V,o);if(!m||!chercherMinces(m.e,m.r).length)break;}
+  force.value=o.epaissir;calcul();
+  fenetre('Tableau à cadres',[el('p',{className:'aide'},`${n} cadres trouvés. Tout est déjà réglé : si l’aperçu te plaît, touche Valider. Une couleur = une phase, les croix noires servent au calage.`),c,notes,
+    el('table',{},el('tbody',{},taille('Largeur de la feuille','l'),taille('Hauteur de la feuille','h'),el('tr',{},el('th',{},'Branches fines'),el('td',{className:'val'},force)))),
+    el('h3',{},'Réglages calculés'),el('table',{id:'reglagesCadres'},corps),el('p',{className:'aide'},'« Règle » : distance entre le point zéro de la machine et le bout de la feuille. La matière et le laser se changent ensuite dans Machine.')],()=>{
+    if(att){clearTimeout(att);calcul();}if(!M||!M.bon){informer('Change la taille de la feuille : ces réglages ne se découpent pas.');return false;}
+    const e=M.e;changerProjet(()=>e,0).then(()=>{S.forEach((z,i)=>sourcesCases.set(i+1,z));informer('Panneau prêt. Les fichiers de chaque phase sont dans « Reprises ».');});
   },'large');
 }
 function decouperPlanche(src,enBoiteDirect=false){
