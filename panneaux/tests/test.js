@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder'];
+const PARTIES=['planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -805,6 +805,36 @@ if(!PARTIE){
     // Plusieurs cases : on choisit laquelle
     await p.evaluate(()=>{etat.image.c=[];etat.barres.nh=0;etat.barres.nv=1;etat.barres.passage='tableaux';poserCase(1,{cadrage:'contenir',nom:'un',l:50,h:50,c:[[10,10,40,10,40,40,10,40]]});poserCase(2,{cadrage:'contenir',nom:'deux',l:50,h:50,c:[[20,10,40,10,40,40]]});valider(true);});await att();await bt('Garder ce dessin dans ma banque').click();await p.getByLabel('Dessin à garder').selectOption('2');test('garder : le nom suit le choix',await p.getByLabel('Nom dans la banque').inputValue()==='deux modifié');await bt('✓ Valider').click();await att(600);test('garder : case choisie',await p.evaluate(()=>banque.length===2&&banque.some(f=>f.nom==='deux modifié')));
     const z=await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1);test('garder : téléphone',z);await c.close();
+  }
+  // Tableau en hauteur : une image, un panneau entier ; miroirs exacts, options, reprise
+  if(PARTIE==='hauteur'){
+    const c=await nav.newContext({viewport:{width:820,height:1180}}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);await p.waitForTimeout(400);
+    const bt=n=>p.getByRole('button',{name:n,exact:true}).last(),att=t=>p.waitForTimeout(t||400),ok=async()=>{await bt('✓ Valider').click();await att(900);},corps=()=>p.locator('dialog .dcorps').last().textContent(),
+      image=(nom,fond,trait,h=230)=>({name:nom+'.svg',mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 ${h}"><rect width="100" height="${h}" fill="${fond}"/><g fill="${trait}"><circle cx="70" cy="30" r="14"/>${h>150?'<path d="M10 50C40 90 5 120 40 160S50 210 55 220C60 200 60 170 50 150S40 90 30 50z"/><path d="M60 60C95 100 60 130 85 170C95 130 100 90 80 55z"/>':'<path d="M5 60h90v15h-90z"/>'}</g></svg>`)}),
+      ouvrir=async f=>{const [q]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#debut').getByRole('button',{name:'Tableau en hauteur'}).click()]);await q.setFiles(f);await att(900);};
+    await p.evaluate(()=>{etat.nom='Ancien';valider(true);});await ouvrir(image('oiseau','#fff','#000'));test('hauteur : tout est réglé',/4 cadres de 390 x 390 mm : un panneau de 390 x 1560 mm/.test((await corps()).replace(/×/g,'x').replace(/(\d)\s(?=\d{3})/g,'$1')),await corps());if(CAP)await p.screenshot({path:CAP+'/hauteur.png'});await ok();
+    const vu=()=>p.evaluate(()=>{calculMaintenant();const I=etat.image;return {nom:etat.nom,pan:[etat.panneau.l,etat.panneau.h].join('x'),im:[I.l,I.h].join('x'),nh:etat.barres.nh,pl:etat.plaques.actif?res.plaques.length:0,pos:res.positions.length,def:res.positions.flatMap((_,i)=>fichierPosition(etat,res,i,'coupe').defauts).length,bloque:!!res.bloque,trous:res.trous.length,
+      hors:res.trous.filter(t=>t.type==='motif').filter(t=>{const b=etendue([t.nominal]);return b.x0<19.9||b.x1>etat.panneau.l-19.9||[1,2,3].some(i=>b.y0<390*i-19.9&&b.y1>390*i+19.9);}).length};});
+    let q=await vu();test('hauteur : panneau prêt à découper',q.nom==='oiseau'&&q.pan==='390x1560'&&q.im==='350x1520'&&q.nh===3&&q.pos===4&&!q.def&&!q.bloque&&!q.hors&&q.trous>8,JSON.stringify(q));if(CAP)await p.screenshot({path:CAP+'/hauteur2.png'});
+    test('hauteur : ancien projet gardé',await p.evaluate(async()=>(await fichesProjets()).some(f=>f.nom==='Ancien')));
+    // Géométrie : haut = dessin d'origine, retournements symétriques, longueur totale juste
+    const g=await p.evaluate(()=>{const L=[];for(const queue of [true,false])for(const n of [2,4,6]){const G={},o={...DEPART_HAUTEUR,n,queue},R=calculerHauteur(hauteur.s,o,G),E=G.E,k=2,cv=el('canvas',{width:R.l*k,height:R.T*k}),x=cv.getContext('2d',{willReadFrequently:true});x.setTransform(k,0,0,-k,0,R.T*k);x.beginPath();for(const l of R.image.c){for(let i=0;i<l.length;i+=2)x[i?'lineTo':'moveTo'](l[i],l[i+1]);x.closePath();}x.fill('evenodd');
+        const d=x.getImageData(0,0,cv.width,cv.height).data,w=cv.width,row=y=>{const r=[];for(let i=0;i<w;i++)r.push(d[4*(Math.round(y*k)*w+i)+3]>127?1:0);return r;},ecart=(a,b)=>{const A=row(a),B=row(b);return A.reduce((t,v,i)=>t+(v!==B[i]),0);};
+        const g=R.l*0.01,u=R.u0/100*E.h;let pire=0,tours=0;const {R:S}=trajetHauteur(E.h,R.T-(queue?2*g:g),u,R.auto,queue,390);let t=g;S.forEach(([a,b],i)=>{t+=Math.abs(b-a);if(i<S.length-1)tours++;});
+        // symétrie autour du premier retournement, trouvé par l'appli
+        const t1=g+S[0][1]-S[0][0];let mieux=1e9;for(let z=-4;z<=4;z+=0.5){let s=0;for(let j=3;j<40;j+=4)s+=ecart(t1+z-j,t1+z+j);mieux=Math.min(mieux,s/10);}
+        L.push({queue,n,mieux,tours,long:Math.abs(t-(queue?R.T-g:R.T)),plein:row(R.T*0.6).some(v=>v)});}return L;});
+    test('hauteur : miroirs exacts, tout est rempli',g.every(v=>v.mieux<8&&v.long<0.1&&v.plein&&(v.n===2||v.tours>=1)),JSON.stringify(g));
+    // Refaire avec d'autres réglages : même projet
+    const id=await p.evaluate(()=>projet);await p.evaluate(()=>{for(const d of document.querySelectorAll('#regl details'))d.open=true;});await bt('Refaire le tableau en hauteur').click();await att(800);await p.getByLabel('À découper',{exact:true}).selectOption('s');await p.getByLabel('Nombre de cadres').selectOption('3');await p.getByLabel('Le bas').selectOption('r');await att();await ok();q=await vu();
+    test('hauteur : plaques séparées',q.pl===3&&q.pan==='390x1170'&&!q.def&&!q.bloque&&!q.hors,JSON.stringify(q));test('hauteur : relu pareil',await p.evaluate(()=>JSON.stringify(normaliser(JSON.parse(JSON.stringify(etat))).image.c)===JSON.stringify(etat.image.c)));
+    await bt('Refaire le tableau en hauteur').click();await att(800);test('hauteur : réglages retrouvés',await p.getByLabel('Nombre de cadres').inputValue()==='3');await p.getByLabel('Le dessin est').selectOption('b');await p.getByLabel('Motifs répétés').fill('3');await p.getByLabel('Taille de chaque cadre').fill('300');await att();await ok();q=await vu();test('hauteur : dessin en bois, cadres de 300',q.pan==='300x900'&&!q.bloque&&q.trous>3,JSON.stringify(q));
+    await bt('Nouveau projet').click();await ok();test('hauteur : bouton caché ailleurs',!await bt('Refaire le tableau en hauteur').isVisible().catch(()=>false));
+    // Fond foncé, image trop courte, image vide
+    await ouvrir(image('nuit','#111','#fff'));await ok();const q2=await vu();test('hauteur : dessin clair sur fond foncé',q2.nom==='nuit'&&q2.trous>8&&!q2.hors,JSON.stringify(q2));
+    await ouvrir(image('court','#fff','#000',90));test('hauteur : dessin trop court signalé',/peu haut/.test(await corps()));await ok();test('hauteur : court mais posé',(await vu()).pan==='390x1560');
+    await ouvrir({name:'vide.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 20"><rect width="10" height="20" fill="#fff"/></svg>')});test('hauteur : image vide expliquée',/Aucun dessin/.test(await corps()));await bt('✓ Valider').click();test('hauteur : image vide refusée',await p.locator('dialog').count()===1);await bt('Annuler et fermer').click();
+    await p.setViewportSize({width:360,height:740});await ouvrir(image('tel','#fff','#000'));const z=await p.evaluate(()=>{const d=document.querySelector('dialog');return [d.scrollWidth<=d.clientWidth+1,[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)];});test('hauteur : téléphone',z.every(Boolean),z);await c.close();
   }
   // Gravure de photo : le fichier rejoué redonne exactement la trame, laser éteint partout ailleurs
   if(PARTIE==='photo'){

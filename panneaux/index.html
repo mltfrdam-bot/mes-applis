@@ -7866,7 +7866,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.0';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.1';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -9656,7 +9656,7 @@ function construire(){
       outil('Retoucher l’image',()=>{const T=res.tableaux.filter(t=>imageDe(etat,t.n));if(!T.length)return retoucherImage(0);const c=el('select',{ariaLabel:'Image à retoucher',className:'large'},...T.sort((a,b)=>a.n-b.n).map(t=>el('option',{value:t.n},`${etat.lightbox.actif?'Couche':'Case'} ${t.n} : ${imageDe(etat,t.n).nom}`)),...(etat.image.c.length?[el('option',{value:0},`Image principale : ${etat.image.nom}`)]:[]));fenetre('Quelle image ?',[c],()=>{retoucherImage(+c.value);});},'Gomme, pinceau, zone et morceau entier, au doigt : efface un détail, relie deux traits, garde une seule partie.'),
       outil('Enlever un trou au doigt',()=>changerModeTrous(!modeTrous),'Touche un trou de l’aperçu : il reste en bois, il n’est pas découpé. Touche-le encore pour le remettre. Le bouton « Trous » de l’aperçu fait la même chose.'),
       outil('Ma banque d’images',()=>ouvrirBanque(0),'Tes images rangées dans l’appli, avec leurs réglages. Tu peux en ajouter, les classer et supprimer celles qui ne servent pas.'),
-      outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),siVisible(outil('Modifier les deux panneaux',modifierPaire,'Rouvre les deux panneaux créés ensemble : tu passes de l’un à l’autre, puis Valider remet les deux à jour.',true),()=>!!casesPaire()),outil('Garder ce dessin dans ma banque',garderDessin,'Range le dessin comme tu le vois ici, avec tes retouches et les trous enlevés. L’image d’origine ne change pas.'),
+      outil('Fusionner avec une autre image',()=>{const i=etat.image;if(!i.c.length)return informer('Importe d’abord une image.');choisirImage(0,{nom:i.nom,l:i.l,h:i.h,c:videsRonds(i,1,0)});},'Choisis une deuxième image, puis place les deux avec le doigt : elles deviennent un seul dessin.'),siVisible(outil('Modifier les deux panneaux',modifierPaire,'Rouvre les deux panneaux créés ensemble : tu passes de l’un à l’autre, puis Valider remet les deux à jour.',true),()=>!!casesPaire()),siVisible(outil('Refaire le tableau en hauteur',()=>ouvrirHauteur(hauteur.s,hauteur.o),'Rouvre ses réglages : nombre de cadres, motif répété, bas du dessin.',true),()=>!!hauteur&&etat.motif.type==='image'&&hauteur.signe===signeImage(etat.image)),outil('Garder ce dessin dans ma banque',garderDessin,'Range le dessin comme tu le vois ici, avec tes retouches et les trous enlevés. L’image d’origine ne change pas.'),
       siVisible(outil('Adapter le panneau à l’image',()=>{
         const i=etat.image,p=etat.panneau;if(!i.c.length)return informer('Importe d’abord une image.');
         const ga=i.ecart/100*i.l,L=i.nx*i.l+(i.nx-1)*ga,H=i.ny*i.h+(i.ny-1)*ga,h=arrondir((p.l-p.mg-p.md)*H/L+p.mh+p.mb,0);
@@ -9909,7 +9909,7 @@ function construire(){
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques. Les trous enlevés au doigt ne changent pas.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
-  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets)),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble.')));
+  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets),(()=>{const b=bouton('Tableau en hauteur',()=>choisirFichier(0,{hauteur:true}));b.style.flexBasis='180px';return b;})()),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble. « Tableau en hauteur » : une image, et tout le panneau se fait seul, la tête en haut et le style répété dessous.')));
   $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,gravurePhoto,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve,impPhoto);
 }
 function duree(s){
@@ -10646,6 +10646,86 @@ function ouvrirDxf(s,n=0){
   },'large');
   maj();
 }
+/* ---------- Tableau en hauteur ----------
+   Le haut du dessin remplit le premier cadre. Dessous, une bande du dessin est lue vers le bas, puis vers le haut, et ainsi de suite :
+   à chaque retournement le dessin est en miroir, donc les traits se raccordent exactement. */
+let hauteur=null;   // {s, o, signe} : dernier tableau fait, pour le refaire
+/* Dessin en mm, largeur voulue, y vers le bas */
+function encreHauteur(s,large){
+  const v=vectoriser(s,{...s.reglages,cadre:{x0:0,y0:0,x1:s.l,y1:s.h},seuil:null,inverse:!lirePlanche(s).sombre,effaces:[]});if(!v.c.length)return null;
+  const P=v.c.map(l=>{const c=[];for(let i=0;i<l.length;i+=2)c.push([l[i],-l[i+1]]);return c;}),b=etendue(P),k=large/(b.x1-b.x0);
+  const cl=CL.Clipper.CleanPolygons(CL.Clipper.SimplifyPolygons(P.map(c=>versCl(c.map(p=>[(p[0]-b.x0)*k,(p[1]-b.y0)*k]))),CL.PolyFillType.pftEvenOdd),10).filter(c=>c.length>2),h=(b.y1-b.y0)*k;
+  // Largeur occupée par le dessin, ligne par ligne
+  const n=400,m=el('canvas',{width:200,height:n}),x=m.getContext('2d',{willReadFrequently:true});x.setTransform(200/large,0,0,n/h,0,0);x.beginPath();for(const c of cl){c.forEach((p,i)=>x[i?'lineTo':'moveTo'](p.X/U,p.Y/U));x.closePath();}x.fill('evenodd');
+  const d=x.getImageData(0,0,200,n).data,etend=Array.from({length:n},(_,j)=>{let a=200,z=-1;for(let i=0;i<200;i++)if(d[4*(j*200+i)+3]>127){a=Math.min(a,i);z=i;}return z<0?0:(z-a+1)/200;});
+  return {cl,l:large,h,etend};
+}
+/* Trajet de lecture : [de, à] en mm du dessin, de >  à quand on remonte. T : hauteur à remplir */
+function trajetHauteur(H,T,u,n,queue,taille){
+  if(T<=H)return {R:[[0,T]],e:0};
+  const e=queue?Math.min(H-u,(T-H)/2/n):Math.min(H-u,taille/2/n),R=[[0,u+e]];let t=u+e;
+  while(t<T-0.01&&R.length<200){
+    if(queue&&T-t<=e+(H-u)+0.5){R.push([u+e,u]);t+=e;R.push([u,u+T-t]);break;}
+    const a=Math.min(e,T-t);R.push([u+e,u+e-a]);t+=a;if(t>=T-0.01)break;
+    const b=Math.min(e,T-t);R.push([u,u+b]);t+=b;
+  }
+  return {R,e};
+}
+/* Assez de répétitions pour que la bande répétée reste large */
+function motifsHauteur(E,T,u,queue,taille){
+  if(T<=E.h)return 1;
+  for(let n=1;n<=8;n++){const {e}=trajetHauteur(E.h,T,u,n,queue,taille),a=Math.floor(u/E.h*E.etend.length),b=Math.ceil((u+e)/E.h*E.etend.length),S=E.etend.slice(a,b);if(S.length&&Math.min(...S)>=0.55*Math.max(...S)&&(!queue||u+(T-E.h)/2/n<=E.h))return n;}
+  return 8;
+}
+/* Bandes découpées, retournées, posées bout à bout puis soudées */
+function assemblerHauteur(E,R,dx,dy){
+  const L=[];let t=dy;
+  for(const [a,b] of R){const y0=Math.min(a,b),y1=Math.max(a,b);if(y1-y0<0.01)continue;
+    for(const c of booleen(CL.ClipType.ctIntersection,E.cl,[rect(0,y0,E.l,y1)]))L.push(b>a?c.map(p=>({X:p.X+Math.round(dx*U),Y:p.Y+Math.round((t-y0)*U)})):c.map(p=>({X:p.X+Math.round(dx*U),Y:Math.round((t+y1)*U)-p.Y})).reverse());
+    t+=y1-y0;}
+  return booleen(CL.ClipType.ctUnion,L,[]);
+}
+const DEPART_HAUTEUR={n:4,taille:390,queue:true,motifs:0,debut:0,bois:false,separees:false};
+function calculerHauteur(s,o,garde={}){
+  const M=20,l=o.taille-2*M,T=o.n*o.taille-2*M,g=l*0.01;if(garde.l!==l){garde.l=l;garde.E=encreHauteur(s,l-2*g);}const E=garde.E;if(!E)return null;
+  const u0=Math.min(o.taille-M-g,E.h*0.6);let u=o.debut?E.h*o.debut/100:u0,haut=T-(o.queue?2*g:g),auto=motifsHauteur(E,haut,u,o.queue,o.taille),n=o.motifs||auto;
+  // Début ajusté de quelques centimètres pour que le motif se retourne derrière une barre, là où ça ne se voit pas
+  if(o.queue&&!o.debut&&haut>E.h){let m=null;for(let v=u0;v<=Math.min(E.h*0.8,u0+o.taille*0.15);v+=1){const e=(haut-E.h)/2/n;if(v+e>E.h)break;let d=0;for(let i=1;i<=n;i++){const t=v+2*i*e+g+M;d=Math.max(d,Math.abs(t-Math.round(t/o.taille)*o.taille));}d+=(v-u0)*0.02;if(!m||d<m.d)m={d,v};}if(m)u=m.v;}
+  const {R,e}=trajetHauteur(E.h,haut,u,n,o.queue,o.taille),V=assemblerHauteur(E,R,g,g);
+  const F=o.bois?booleen(CL.ClipType.ctDifference,[rect(0,0,l,T)],V):V;
+  return {l,T,M,auto,e,u0:Math.round(u/E.h*100),haute:E.h>=o.taille*1.3,image:{l,h:T,c:F.map(c=>c.flatMap(p=>[arrondir(p.X/U,3),arrondir(T-p.Y/U,3)]))}};
+}
+function ouvrirHauteur(s,avant=null){
+  const o={...DEPART_HAUTEUR,taille:Math.min(390,Math.floor(Math.min(etat.machine.zx,etat.machine.zy)/10)*10),...avant},garde={},c=el('canvas',{className:'compo',width:400,height:1200,ariaLabel:'Aperçu du tableau en hauteur'}),info=el('p',{}),note=el('div',{});c.style.cssText='height:58vh;max-height:none;touch-action:auto;cursor:default';
+  let R=null,att=null;const maxN=()=>Math.min(7,Math.floor(3000/o.taille));
+  const calcul=()=>{
+    att=null;R=calculerHauteur(s,o,garde);note.replaceChildren();if(!R){info.textContent='Aucun dessin trouvé dans cette image.';return;}
+    const H=o.n*o.taille,k=1400/H;c.width=Math.round(o.taille*k);c.height=1400;const x=c.getContext('2d'),p=new Path2D();x.setTransform(k,0,0,-k,0,1400);x.fillStyle='#d9b27c';x.fillRect(0,0,o.taille,H);x.fillStyle='#fff';
+    for(const l of R.image.c){for(let i=0;i<l.length;i+=2)p[i?'lineTo':'moveTo'](l[i]+R.M,l[i+1]+R.M);p.closePath();}x.fill(p,'evenodd');x.fillStyle='#d9b27c';for(let i=1;i<o.n;i++)x.fillRect(0,i*o.taille-20,o.taille,40);x.strokeStyle='#a0763f';x.lineWidth=1.5;for(let i=0;i<=o.n;i++){x.beginPath();x.moveTo(0,i*o.taille);x.lineTo(o.taille,i*o.taille);x.stroke();}
+    info.textContent=`${o.n} cadres de ${fr(o.taille)} x ${fr(o.taille)} mm : ${o.separees?`${o.n} plaques séparées`:`un panneau de ${fr(o.taille)} x ${fr(H)} mm`}.`;
+    if(!R.haute)note.append(el('p',{className:'alerte orange'},'Dessin peu haut : la tête risque de se voir une deuxième fois. Le mieux est une image au moins une fois et demie plus haute que large.'));
+    bm.maj();bd.maj();
+  },plus=()=>{if(!att)att=setTimeout(calcul,60);};
+  const choix=(t,L,v,f)=>{const i=el('select',{ariaLabel:t},...L.map(([a,b])=>el('option',{value:a},b)));i.value=v;i.addEventListener('change',()=>{f(i.value);plus();});return el('tr',{},el('th',{},t),el('td',{className:'val'},i));};
+  const bm=barre('Motifs répétés',{min:1,max:8,val:o.motifs||1,aide:'Combien de fois la bande descend et remonte. Plus de motifs = des dessins plus courts.',origine:()=>R?R.auto:1,mot:'Automatique',f:v=>{o.motifs=v;plus();},remettre:()=>{o.motifs=0;bm.poser(R?R.auto:1);plus();}});
+  const bd=barre('Début du motif',{min:20,max:90,val:o.debut||60,unite:' %',aide:'Endroit du dessin où commence la partie répétée. Descends-le si un morceau de la tête se répète.',origine:()=>R?R.u0:60,mot:'Automatique',f:v=>{o.debut=v;plus();},remettre:()=>{o.debut=0;bd.poser(R?R.u0:60);plus();}});
+  const majs0=calcul;const poser=()=>{majs0();if(R){if(!o.motifs)bm.poser(R.auto);if(!o.debut)bd.poser(borner(R.u0,20,90));}};
+  fenetre('Tableau en hauteur',[el('p',{className:'aide'},'Tout est déjà réglé : si l’aperçu te plaît, touche Valider. En beige le bois, en blanc les découpes.'),c,info,note,
+    el('table',{},el('tbody',{},choix('Nombre de cadres',[2,3,4,5,6,7].map(n=>[n,n]),o.n,v=>{o.n=+v;if(o.n>maxN()){o.n=maxN();informer(`${o.n} cadres au plus : 3 m de haut.`);}o.motifs=0;}),choix('Le bas',[['q','Le vrai bas du dessin'],['r','Le motif jusqu’au bout']],o.queue?'q':'r',v=>{o.queue=v==='q';o.motifs=0;}),choix('Le dessin est',[['d','découpé dans le bois'],['b','en bois']],o.bois?'b':'d',v=>{o.bois=v==='b';}),choix('À découper',[['u','Un seul panneau'],['s','Une plaque par cadre']],o.separees?'s':'u',v=>{o.separees=v==='s';}))),
+    el('p',{className:'aide'},'« Découpé » : le plus solide, presque sans ponts. « En bois » : le fond est vide, il faut plus de ponts. « Un seul panneau » : la feuille avance dans la machine, un cadre à la fois.'),bm.l,bd.l,
+    barre('Taille de chaque cadre',{min:100,max:Math.max(100,Math.min(1000,Math.floor(etat.machine.zx/10)*10)),pas:10,val:o.taille,unite:' mm',aide:'Largeur et hauteur d’un cadre, bords compris.',origine:()=>390,f:v=>{o.taille=v;if(o.n>maxN())o.n=maxN();plus();}}).l],()=>{
+    if(att){clearTimeout(att);calcul();}if(!R){informer('Aucun dessin trouvé dans cette image.');return false;}
+    const refaire=hauteur&&avant&&hauteur.signe===signeImage(etat.image),remplir=n=>{
+      const t=o.taille;Object.assign(n.panneau,{l:t,h:t*o.n,mh:R.M,mb:R.M,mg:R.M,md:R.M,liees:true,rayon:0,trous:true,retrait:10});Object.assign(n.motif,{type:'image',echelle:100,rotation:0,dx:0,dy:0,miroir:false,finesse:0});
+      Object.assign(n.image,{cadrage:'contenir',nx:1,ny:1,ecart:0,epaissir:0,nom:s.nom.replace(/\.\w+$/,'').slice(0,60)+' en hauteur',...R.image,ronds:[]});delete n.image.px;Object.assign(n.ponts,{plus:[],moins:[],pleins:[]});n.images=[];n.table=null;
+      Object.assign(n.barres,{nv:0,nh:o.n-1,largeur:30,marge:5,egales:true,passage:'cachee'});Object.assign(n.plaques,{actif:o.separees,...(o.separees?{l:t,h:t,nx:1,ny:o.n}:{})});return n;};
+    hauteur={s,o:{...o},signe:signeImage({...R.image,nom:''})};
+    const fini=()=>{hauteur.signe=signeImage(etat.image);for(const f of majs)f();informer(o.separees?`${o.n} plaques prêtes. Regarde-les, puis va dans « Fichiers ».`:'Panneau prêt. Regarde-le, puis va dans « Reprises » pour les fichiers.');};
+    if(refaire){remplir(etat);mode='matiere';valider(true);fini();}
+    else changerProjet(()=>{const n=etatDepart();n.matieres=etat.matieres;n.machine=etat.machine;n.decoupe=etat.decoupe;n.grille=etat.grille;n.reprises=etat.reprises;for(const k of ['matiere','paroi','barre','scie'])n.structure[k]=etat.structure[k];n.nom=s.nom.replace(/\.\w+$/,'').slice(0,40)||'Tableau en hauteur';return remplir(n);},0).then(fini);
+  },'large');
+  poser();
+}
 /* Plusieurs images d'un coup : chacune passe par son réglage, puis elles sont fusionnées. L : fonctions qui lisent une image, une seule à la fois en mémoire. */
 async function importerSerie(L,n,base){
   const P=base&&!base.fin?(base.pieces||[pieceFusion(base)]).slice():[],place=(base&&base.place||6)-P.length,non=[];let seule=null,nouvelles=0;
@@ -10665,6 +10745,7 @@ async function importerSerie(L,n,base){
   return suivant(0);
 }
 function utiliserSource(s,n,base){
+  if(base&&base.hauteur)return ouvrirHauteur(s);
   if(s.dxf&&!base)return ouvrirDxf(s,n);
   if(base&&base.planche)return decouperPlanche(s);
   if(base&&base.fin)return importerSerie([async()=>s],n,base);
