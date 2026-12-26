@@ -19,7 +19,12 @@ function lireNc(t){
     x=bx;y=by;
   }
   if(c&&c.length>1)r.boucles.push(c);
-  r.boucles=r.boucles.filter(b=>b.length>1);r.fin=l[l.length-1];r.retour=[x,y];r.lignes=l;return r;
+  r.boucles=r.boucles.filter(b=>b.length>1);
+  // Fin de coupe croisée : le bout refait est vérifié (il suit bien le début du tour), mesuré, puis mis de côté
+  for(const b of r.boucles){let j=b.length-1;while(j>0&&b[j].join()!==b[0].join())j--;if(j<3||j===b.length-1){b.croise=0;continue;}
+    let L=0,bon=true;for(let i=j+1;i<b.length;i++){L+=Math.hypot(b[i][0]-b[i-1][0],b[i][1]-b[i-1][1]);const k=i-j;if(segd(b[i],b[k-1],b[k])>0.003)bon=false;}
+    if(bon&&L<=5.02){b.croise=L;b.length=j+1;}else b.croise=-1;}
+  r.fin=l[l.length-1];r.retour=[x,y];r.lignes=l;return r;
 }
 const aire=p=>{let s=0;for(let i=0;i<p.length;i++){const a=p[i],b=p[(i+1)%p.length];s+=a[0]*b[1]-b[0]*a[1];}return Math.abs(s/2);};
 const segd=(p,a,b)=>{const u=b[0]-a[0],v=b[1]-a[1],L=u*u+v*v,t=L?Math.max(0,Math.min(1,((p[0]-a[0])*u+(p[1]-a[1])*v)/L)):0;return Math.hypot(p[0]-a[0]-t*u,p[1]-a[1]-t*v);};
@@ -961,6 +966,9 @@ if(!PARTIE){
     await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.panneau.h===2400);await p.waitForTimeout(900);
     const g=await p.evaluate(()=>{const X=n=>etat.images[n].c.flat().filter((_,i)=>i%2===0);return {n:res.positions.length,nh:etat.barres.nh,croix:res.positions.map(q=>q.croix.length),motifs:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),tb:res.tombent.length,mi:res.minces.length,pareil:JSON.stringify(etat.images[0].c)===JSON.stringify(etat.images[6].c),mir:Math.abs(Math.min(...X(0))+Math.max(...X(3))-etat.images[0].l)<0.2&&JSON.stringify(etat.images[0].c)!==JSON.stringify(etat.images[3].c),d:res.positions.flatMap((_,i)=>['coupe','vide',...(i?['controle']:[])].flatMap(k=>fichierPosition(etat,res,i,k).defauts))};});
     test('cadres : 7 phases, 6 barres, croix partout',g.n===7&&g.nh===6&&g.croix.join()==='2,2,2,2,2,2,0',JSON.stringify(g));test('cadres : dessins répétés dans l’ordre',g.motifs.join()==='4,6,8,4,6,8,4'&&g.pareil&&g.mir,JSON.stringify(g));test('cadres : 2400 solide et relu',!g.tb&&!g.mi&&!g.d.length,JSON.stringify(g));
+    // Fin de coupe croisée : 1 mm par défaut, rien sur les croix, réglable
+    const cro=await p.evaluate(()=>[1,0,2.5].map(v=>{const e=JSON.parse(JSON.stringify(etat));e.machine.croise=v;e.decoupe.passes=2;const r=calculer(e),f=fichierPosition(e,r,0,'coupe');return {v,t:f.texte,d:f.defauts};}));
+    test('coupe croisée',cro.every(({v,t,d})=>{const B=lireNc(t).boucles,C=B.filter(b=>b.S!==100);return !d.length&&C.length>3&&C.every(b=>Math.abs(b.croise-v)<0.01)&&B.filter(b=>b.S===100).every(b=>b.croise===0);})&&await p.evaluate(()=>normaliser({machine:{}}).machine.croise===1),JSON.stringify(cro.map(c=>lireNc(c.t).boucles.map(b=>[b.S,b.croise]).slice(0,8))));
     // Dessins prêts : la tête en carton et le dragon en papier
     for(const [v,l,h,n,pu,vi,mat] of [['tete',380,334,1,90,1400,'Carton ép. 1'],['entier',390,2400,7,35,2000,'Papier ultra fin']]){
       await p.locator('#debut').getByRole('button',{name:'Dessins prêts'}).click();await p.getByLabel('Dessin',{exact:true}).selectOption(v);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(h=>etat.panneau.h===h,h);await p.waitForTimeout(1200);if(CAP)await p.screenshot({path:CAP+'/dragon_'+v+'.png'});

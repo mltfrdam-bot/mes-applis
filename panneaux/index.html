@@ -7920,7 +7920,7 @@ function etatDepart(){
     hexagones:{taille:30,matiere:8,arrondi:0},
     vagues:{largeur:8,longueur:108,matiere:10,bouts:12,hauteur:24,onde:120,decale:false},
     decoupe:Object.assign({matiere:'Contreplaqué 3 mm'}, extraire(MATIERES_DEPART[1])),
-    machine:{zx:390,zy:390,origine:'coin',mode:'M4',smax:1000,vide:6000,bords:true,dxfKerf:false,viseur:'laser',tour:'eteint',vx:0,vy:0},
+    machine:{zx:390,zy:390,origine:'coin',mode:'M4',smax:1000,vide:6000,croise:1,bords:true,dxfKerf:false,viseur:'laser',tour:'eteint',vx:0,vy:0},
     reprises:{sens:'pousser',arrondi:'10',depassement:3,erreur:2,mini:6,croix:true,taille:6,puissance:10,vitesse:3000,pointage:1},
     marche:{cle:'',faits:[]},marcheAr:{cle:'',faits:[]},
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
@@ -7977,6 +7977,7 @@ const CHAMPS = {
   'machine.zx':['Zone utile en X','mm',50,1000,5,1,'Largeur que la tête peut vraiment couvrir.'],
   'machine.zy':['Zone utile en Y','mm',50,1000,5,1,'Profondeur que la tête peut vraiment couvrir.'],
   'machine.smax':['Puissance maximale S','',1,100000,100,0,'Valeur S qui veut dire 100 % sur ta machine (réglage $30 de GRBL, souvent 1000).'],
+  'machine.croise':['Croiser la fin de coupe','mm',0,5,0.5,1,'À la fin de chaque trou, le laser refait ce petit bout du début : la coupe se ferme bien et le morceau tombe. 0 = s’arrête pile au départ.'],
   'machine.vide':['Vitesse à vide','mm/min',100,30000,500,0,'Vitesse du contour à vide. Sert aussi à estimer la durée.'],
   'machine.vx':['Décalage croix X','mm',-100,100,0.1,1,'Où tombe la croix par rapport au point brûlé : + à droite, − à gauche.'],
   'machine.vy':['Décalage croix Y','mm',-100,100,0.1,1,'Pareil dans l’autre sens : + vers le fond, − vers toi.'],
@@ -9371,6 +9372,12 @@ function entete(e,titre,lieu){
 }
 const pied=e=>{const v=viseur(e);return ['M5 S0',`G0 X${nb(-v[0])} Y${nb(-v[1])} S0`,'G92.1','M5'];};
 const lieuZero=(e,r)=>r.lieu||(e.machine.origine==='centre'?'Centre':'Coin avant gauche')+(r.reprises?' de la zone de la machine':' du panneau');
+/* Les premiers mm d'un tour, à refaire à la fin pour que la coupe se croise */
+function debutTour(pts,mm){
+  const l=[];let a=pts[0],reste=Math.min(mm,longueur(pts));
+  for(let i=1;reste>1e-6&&i<=pts.length;i++){const b=pts[i%pts.length],d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(d<1e-9)continue;const k=Math.min(1,reste/d);l.push(k<1?[a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k]:b);reste-=d;a=b;}
+  return l;
+}
 /* Écrit les tracés d'une liste ordonnée. Chaque tracé peut avoir sa puissance (s, en %), sa vitesse et ses passes. */
 function tracer(e,ordre,zero){
   const d=e.decoupe,l=[],xy=q=>`X${nb(q[0]-zero[0])} Y${nb(q[1]-zero[1])}`;let n=0;
@@ -9384,6 +9391,7 @@ function tracer(e,ordre,zero){
     l.push(rep?'; Repere':t.type==='contour'?'; Contour exterieur':`; Trou ${++n}`,`G0 ${xy(t.pts[0])} S0`);
     const suite=t.ouvert?t.pts.slice(1):[...t.pts.slice(1),t.pts[0]],retour=t.ouvert?t.pts.slice(0,-1).reverse():suite;
     for(let k=0;k<passes;k++)(k%2?retour:suite).forEach((q,i)=>l.push(`G1 ${xy(q)}`+(k===0&&i===0?` S${Math.max(1,Math.round(s/100*e.machine.smax))} F${f}`:'')));
+    if(!t.ouvert&&!rep)for(const q of debutTour(t.pts,e.machine.croise))l.push(`G1 ${xy(q)}`);
   }
   return l;
 }
@@ -9885,7 +9893,7 @@ function construire(){
   });
   const machine=section('Machine',false,aide('La matière, la force du laser et la façon de placer la tête.'),
     tableau(ligneListe('Matière',()=>etat.matieres.map(m=>[m.nom,m.nom+(m.teste?'':' (à tester)')]),()=>etat.decoupe.matiere,v=>{prendre(v);valider();},'Choisir une matière remplit les réglages ci-dessous.'),
-      ...N('decoupe.puissance','decoupe.vitesse','decoupe.passes','decoupe.kerf','decoupe.epaisseur','decoupe.densite'),
+      ...N('decoupe.puissance','decoupe.vitesse','decoupe.passes','decoupe.kerf','machine.croise','decoupe.epaisseur','decoupe.densite'),
       el('tr',{},el('td',{colSpan:2,className:'coche val'},el('label',{},teste,'J’ai testé ce réglage')))),
     etatMat,
     el('div',{className:'boutons'},enreg,nouvelle),aide('« Enregistrer » garde tes valeurs pour cette matière. « Nouvelle matière » en crée une avec les valeurs affichées.'),
