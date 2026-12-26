@@ -973,6 +973,12 @@ if(!PARTIE){
     for(const [v,l,h,n,pu,vi,mat] of [['tete',380,334,1,90,1400,'Carton ép. 1'],['entier',390,2400,7,35,2000,'Papier ultra fin']]){
       await p.locator('#debut').getByRole('button',{name:'Dessins prêts'}).click();await p.getByLabel('Dessin',{exact:true}).selectOption(v);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(h=>etat.panneau.h===h,h);await p.waitForTimeout(1200);if(CAP)await p.screenshot({path:CAP+'/dragon_'+v+'.png'});
       const g=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);return {l:etat.panneau.l,n:res.positions.length,d:etat.decoupe,tb:res.tombent.length,mi:res.minces.length,b:etat.machine.bords,trous:res.trous.length,t:res.positions.map(q=>q.t),r:res.alertes.filter(a=>a.niveau==='rouge').map(a=>a.texte),meme:calculer(e).cle===res.cle,def:res.positions.flatMap((_,i)=>fichierPosition(etat,res,i,'coupe').defauts)};});
+      // Les fichiers se trouvent dans « Fichiers », pour une ou plusieurs phases
+      {const F=p.locator('#regl details',{has:p.getByRole('button',{name:'Sauvegarder (JSON)',includeHidden:true})}),q=n=>F.getByRole('button',{name:n,exact:true});await F.locator('summary').first().click();const un=v==='tete';
+      test('fichiers trouvés : '+v,await q('G-code découpe').isVisible()===un&&await q('Fichiers de toutes les phases').isVisible()===!un&&await q('Choisir une seule phase').isVisible()===!un);
+      if(!un){if(CAP){await q('Fichiers de toutes les phases').scrollIntoViewIfNeeded();await p.screenshot({path:CAP+'/fichiers_phases.png'});}await q('Choisir une seule phase').click();await p.waitForTimeout(300);test('phases ouvertes',await p.locator('#marche').isVisible());if(CAP)await p.screenshot({path:CAP+'/phases.png'});
+        await F.locator('summary').first().scrollIntoViewIfNeeded();await q('Fichiers de toutes les phases').click();test('toutes les phases : 14 fichiers',/14/.test(await p.locator('dialog').innerText()));await p.keyboard.press('Escape');await p.waitForTimeout(200);}
+      await F.locator('summary').first().click();}
       test('dessins prêts : '+v,g.l===l&&g.n===n&&g.d.puissance===pu&&g.d.vitesse===vi&&g.d.matiere===mat&&g.b===(v==='entier')&&!g.tb&&!g.mi&&!g.r.length&&!g.def.length&&g.meme&&g.trous===(v==='tete'?49:227),JSON.stringify(g));
     }
     // Panneau en échelle : 7 cadres qui se touchent, image très haute

@@ -10008,6 +10008,8 @@ function construire(){
   const plaque=()=>!res.reprises;
   const fichiers=section('Fichiers',false,aide('Tout ce que tu peux envoyer à la machine, à un autre logiciel ou garder en sauvegarde.'),choixFace(),
     siVisible(outil('G-code découpe',()=>exporterPosition(0,'coupe'),'Le fichier .nc à envoyer à la machine pour découper.',true),plaque),
+    siVisible(outil('Fichiers de toutes les phases',exporterTout,'Panneau plus long que la machine : le cadre de vérification, puis le contrôle et la découpe de chaque phase. Accepte si Chrome demande l’autorisation d’envoyer plusieurs fichiers.',true),()=>enReprise()&&!enPlaques()),
+    siVisible(outil('Choisir une seule phase',()=>{reprises.open=true;document.getElementById('marche').scrollIntoView({block:'start'});},'Ouvre le tableau des phases, avec un bouton « Découpe » pour chacune.'),()=>enReprise()&&!enPlaques()),
     siVisible(outil('Contour à vide',()=>exporterPosition(0,'vide'),'La tête fait le tour du panneau pour vérifier la position. Laser éteint ou très faible : voir « Contour de vérification » dans Machine.'),plaque),
     siVisible(note('Panneau en plusieurs positions : les fichiers G-code sont dans la section Reprises.'),()=>res.reprises&&!enPlaques()),
     siVisible(outil('Tous les fichiers des plaques',()=>exporterTout(),'Un fichier G-code par plaque. Pour une seule plaque : section Reprises.',true),()=>enPlaques()&&!enBoite()),
@@ -11967,7 +11969,7 @@ function projetDragon(tete){
 function dessinsPrets(){
   const t=el('select',{ariaLabel:'Dessin'},el('option',{value:'tete'},'Tête de dragon, carton, 380 x 334 mm'),el('option',{value:'entier'},'Dragon entier, papier, 390 x 2400 mm'));
   fenetre('Dessins prêts',[el('p',{},'Ton dessin en cours est rangé dans « Mes projets ».'),t,
-    el('p',{className:'aide'},'Tête : une seule phase, le contour est découpé en dernier. Dragon entier : 7 phases, un cadre à chaque fois, sur une feuille déjà coupée à 390 mm de large.')],()=>{const v=t.value==='tete';changerProjet(()=>projetDragon(v),0).then(()=>informer(v?'Tête de dragon prête.':'Dragon prêt. Les fichiers de chaque phase sont dans « Reprises ».'));});
+    el('p',{className:'aide'},'Tête : une seule phase, le contour est découpé en dernier. Dragon entier : 7 phases, un cadre à chaque fois, sur une feuille déjà coupée à 390 mm de large.')],()=>{const v=t.value==='tete';changerProjet(()=>projetDragon(v),0).then(()=>informer(v?'Tête de dragon prête.':'Dragon prêt. Les fichiers de découpe sont dans « Fichiers ».'));});
 }
 /* Panneau en échelle : des cadres qui se touchent, séparés par des barres pleines sur toute la largeur */
 function trouverEchelle(src){
@@ -12021,7 +12023,7 @@ function monterCadres(s){
     el('table',{},el('tbody',{},taille('Largeur de la feuille','l'),taille('Hauteur de la feuille','h'),el('tr',{},el('th',{},'Nombre de cadres'),el('td',{className:'val'},sN)),ligneMiroir,el('tr',{},el('th',{},'Branches fines'),el('td',{className:'val'},force)))),
     el('h3',{},'Réglages calculés'),el('table',{id:'reglagesCadres'},corps),el('p',{className:'aide'},'« Règle » : distance entre le point zéro de la machine et le bout de la feuille. La matière et le laser se changent ensuite dans Machine.')],()=>{
     if(att){clearTimeout(att);calcul();}if(!M||!M.bon){informer('Change la taille de la feuille : ces réglages ne se découpent pas.');return false;}
-    const e=M.e;changerProjet(()=>e,0).then(()=>{repeterCadres(V,o).forEach((v,i)=>{if(!v.retourne)sourcesCases.set(i+1,S[i%N]);});informer('Panneau prêt. Les fichiers de chaque phase sont dans « Reprises ».');});
+    const e=M.e;changerProjet(()=>e,0).then(()=>{repeterCadres(V,o).forEach((v,i)=>{if(!v.retourne)sourcesCases.set(i+1,S[i%N]);});informer('Panneau prêt. Les fichiers de découpe sont dans « Fichiers ».');});
   },'large');
 }
 function decouperPlanche(src,enBoiteDirect=false){
