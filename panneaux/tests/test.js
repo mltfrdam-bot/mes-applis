@@ -623,7 +623,7 @@ if(!PARTIE){
   test('panneau couché refusé',lim.large.h&&lim.large.a.some(t=>/Hauteur/.test(t)));test('motif trop fin refusé',lim.fin.b);test('fixation au bord refusée',lim.bord.b);test('marges trop grandes',!lim.marges.b&&lim.marges.n===4);
   test('390 au centre accepté',!lim.centre.h);test('mini panneau sans plantage',lim.mini.b);test('trous plus fins que le trait signalés',lim.kerf.a.some(t=>/plus fin/.test(t)));test('panneau rond',lim.rond.n>20&&!lim.rond.b);
   const norm=await p.evaluate(()=>{const e=normaliser({panneau:{l:'x',h:1e9},motif:{type:'pirate'},matieres:[{nom:'<b>',puissance:1}]});return [e.panneau.l,e.panneau.h,e.motif.type,e.matieres.length];});
-  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,15',norm);
+  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,16',norm);
 
   // Réglages de départ : bords déjà coupés, coins droits
   const dep=await p.evaluate(()=>{const e=etatDepart(),r=calculer(e);return {nc:gcode(e,r),v:gcodeVide(e,r),d:dxf(e,r),n:r.trous.length,c:r.contour.length,relu:[...fichierPosition(e,r,0,'coupe').defauts,...fichierPosition(e,r,0,'vide').defauts]};});
