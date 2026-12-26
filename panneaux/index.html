@@ -94,6 +94,7 @@ p.aide{margin:0;padding:8px 12px}
 #impression{display:none}
 @media print{html,body{height:auto;overflow:visible}#appli,#info,dialog{display:none!important}#impression{display:block}#impression svg{display:block;max-width:100%;height:auto;max-height:120mm;margin:4mm auto}#impression h1{font-size:18px}#impression table{margin-bottom:5mm}#impression td,#impression th{height:auto;padding:4px 6px;width:auto;border:1px solid #888}}
 .apercu{display:block;width:100%;max-height:260px;background:#f7f8f7}
+.apercu.grilles{max-height:560px}
 .boutons{display:flex;flex-wrap:wrap;gap:8px;padding:10px}
 .boutons button{flex:1 1 150px}
 .alerte{margin:0 0 8px;padding:9px 12px;border-left:5px solid;background:#fff}
@@ -7866,7 +7867,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.7';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.8';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7878,8 +7879,28 @@ const MATIERES_DEPART = [
   {nom:'Contreplaqué marine 3 mm', epaisseur:3,   densite:600, puissance:90, vitesse:400,  passes:1, kerf:0.20, teste:false},
   {nom:'Contreplaqué marine 5 mm', epaisseur:5,   densite:600, puissance:90, vitesse:350,  passes:2, kerf:0.25, teste:false},
   {nom:'MDF 3 mm',                 epaisseur:3,   densite:750, puissance:90, vitesse:350,  passes:1, kerf:0.20, teste:false},
-  {nom:'Personnalisé',             epaisseur:3,   densite:600, puissance:50, vitesse:500,  passes:1, kerf:0.20, teste:false}
+  {nom:'Personnalisé',             epaisseur:3,   densite:600, puissance:50, vitesse:500,  passes:1, kerf:0.20, teste:false},
+  {nom:'Papier ultra fin',         epaisseur:0.05,densite:800, puissance:10, vitesse:4000, passes:1, kerf:0.10, teste:false},
+  {nom:'Papier 80 g',              epaisseur:0.1, densite:800, puissance:18, vitesse:4000, passes:1, kerf:0.10, teste:false},
+  {nom:'Papier 160 g',             epaisseur:0.2, densite:800, puissance:28, vitesse:3500, passes:1, kerf:0.10, teste:false},
+  {nom:'Papier 320 g',             epaisseur:0.4, densite:800, puissance:50, vitesse:2000, passes:1, kerf:0.12, teste:false},
+  {nom:'Carton ép. 1',             epaisseur:1,   densite:650, puissance:70, vitesse:1400, passes:1, kerf:0.15, teste:false},
+  {nom:'Carton ép. 2',             epaisseur:2,   densite:650, puissance:80, vitesse:800,  passes:1, kerf:0.18, teste:false},
+  {nom:'Carton ép. 3',             epaisseur:3,   densite:650, puissance:90, vitesse:400,  passes:1, kerf:0.20, teste:false},
+  {nom:'Contreplaqué 5 mm',        epaisseur:5,   densite:550, puissance:90, vitesse:250,  passes:2, kerf:0.25, teste:false}
 ];
+/* Grilles toutes prêtes. d et g (découpe, gravure) : puissance mini, maxi, nombre, vitesse mini, maxi, nombre. m : puissance et vitesse des chiffres. */
+const GRILLES = {
+  fin:{nom:'Papier ultra fin',d:[4,20,5,2000,6000,5],passes:1,m:[3,6000]},
+  p80:{nom:'Papier 80 g',d:[10,30,5,2000,6000,5],passes:1,m:[4,6000]},
+  p160:{nom:'Papier 160 g',d:[15,45,5,2000,6000,5],passes:1,m:[6,5000]},
+  p320:{nom:'Papier 320 g',d:[30,70,5,1000,4000,5],passes:1,m:[8,4000]},
+  c1:{nom:'Carton ép. 1',d:[50,90,5,600,2200,5],g:[4,20,5,3000,6000,4],passes:1,m:[8,4000]},
+  c2:{nom:'Carton ép. 2',d:[60,100,5,400,1200,5],g:[5,25,5,3000,6000,4],passes:1,m:[10,4000]},
+  c3:{nom:'Carton ép. 3',d:[70,100,4,200,800,4],g:[5,25,5,3000,6000,4],passes:1,m:[10,4000]},
+  cp3:{nom:'Contreplaqué 3 mm',d:[70,100,4,200,600,5],g:[10,50,5,2000,6000,5],passes:1,m:[15,3000]},
+  cp5:{nom:'Contreplaqué 5 mm',d:[80,100,3,100,400,4],g:[10,50,5,2000,6000,5],passes:2,m:[15,3000]}
+};
 const CLES_MATIERE = ['epaisseur','densite','puissance','vitesse','passes','kerf'];
 
 function etatDepart(){
@@ -7903,7 +7924,7 @@ function etatDepart(){
     ponts:{auto:true,largeur:4,nombre:2,tous:250,ignorer:10,graver:false,epouser:true,plus:[],moins:[],pleins:[]},
     barres:{nv:0,nh:0,largeur:30,marge:5,egales:true,passage:'gravure',style:'hachures',pas:1,puissance:15,vitesse:6000,voir:true,
       v1:100,v2:200,v3:300,v4:400,v5:500,v6:600,h1:300,h2:600,h3:900,h4:1200,h5:1500,h6:1800,h7:2000,h8:2100,h9:2200,h10:2300},
-    grille:{pmin:50,pmax:100,np:5,vmin:200,vmax:800,nv:5,taille:10},
+    grille:{pmin:50,pmax:100,np:5,vmin:200,vmax:800,nv:5,taille:10,passes:1,modele:'perso',phase:'decoupe',chiffres:true,gpmin:5,gpmax:25,gnp:5,gvmin:3000,gvmax:6000,gnv:4},
     matieres:MATIERES_DEPART.map(m=>Object.assign({},m))
   };
 }
@@ -8010,7 +8031,14 @@ const CHAMPS = {
   'grille.vmin':['Vitesse la plus lente','mm/min',10,20000,50,0,'Première rangée, en bas.'],
   'grille.vmax':['Vitesse la plus rapide','mm/min',10,20000,50,0,'Dernière rangée, en haut.'],
   'grille.nv':['Nombre de vitesses','',1,10,1,0,'Nombre de rangées.'],
-  'grille.taille':['Taille des carrés','mm',5,40,1,0,'Côté de chaque carré découpé.']
+  'grille.passes':['Passes de découpe','',1,20,1,0,'Nombre de fois où le laser repasse sur chaque carré.'],
+  'grille.gpmin':['Gravure : la plus faible','%',1,100,1,0,'Première colonne, à gauche.'],
+  'grille.gpmax':['Gravure : la plus forte','%',1,100,1,0,'Dernière colonne, à droite.'],
+  'grille.gnp':['Nombre de puissances','',1,10,1,0,'Nombre de colonnes à graver.'],
+  'grille.gvmin':['Gravure : la plus lente','mm/min',10,20000,100,0,'Première rangée, en bas.'],
+  'grille.gvmax':['Gravure : la plus rapide','mm/min',10,20000,100,0,'Dernière rangée, en haut.'],
+  'grille.gnv':['Nombre de vitesses','',1,10,1,0,'Nombre de rangées à graver.'],
+  'grille.taille':['Taille des carrés','mm',5,40,1,0,'Côté de chaque carré.']
 };
 const COUCHES_7=[1,2,3,4,5,6,7];
 for(const i of COUCHES_7)CHAMPS['lightbox.c'+i]=[`Couche ${i} : cran`,'',1,20,1,0,'Encoche où tu places cette couche. Le cran 1 est devant.'];
@@ -8031,6 +8059,8 @@ const CHOIX = {
   'structure.arriere':['Face arrière',[['miroir','Miroir (trous face à face)'],['decalee','Motif décalé'],['pleine','Pleine, sans motif'],['aucune','Pas de face arrière']],'Miroir : la lumière traverse. Décalé : on voit moins à travers. Pleine : seulement les trous de vis.'],
   'structure.fixation':['Trous de vis',[['tubes','Le long des tubes'],['coins','Aux 4 coins']],'Le long des tubes : centrés sur le cadre et sur les barres.'],
   'structure.matiere':['Matière du tube',[['acier','Acier'],['alu','Aluminium'],['bois','Bois plein']],'Sert seulement à estimer le poids.'],
+  'grille.modele':['Matière à tester',[...Object.entries(GRILLES).map(([k,v])=>[k,v.nom]),['perso','Mes valeurs']],'Remplit la grille avec des valeurs de départ prudentes. « Mes valeurs » garde celles affichées.'],
+  'grille.phase':['Phase',[['decoupe','Découpe'],['gravure','Gravure'],['deux','Gravure puis découpe']],'« Gravure puis découpe » : les deux grilles dans le même fichier, la gravure devant.'],
   'reprises.sens':['Sens d’avance',[['pousser','Je pousse vers le fond'],['tirer','Je tire vers moi']],'Dans quel sens la feuille bouge entre deux découpes. En poussant, le bout du fond est découpé en premier.'],
   'reprises.arrondi':['Arrondi de l’avance',[['1','au mm'],['5','à 5 mm'],['10','à 10 mm']],'Pour lire une valeur ronde sur ta règle.']
 };
@@ -8058,6 +8088,7 @@ const COCHES = {
   'ponts.graver':['Graver le dessin sur les ponts','Le pont se voit moins : le dessin continue dessus, avec le style de gravure de la section Barres.'],
   'barres.egales':['Barres réparties régulièrement','Décoche pour choisir la position de chaque barre.'],
   'barres.voir':['Montrer les barres dans l’aperçu','En pointillés gris : elles sont cachées derrière la feuille.'],
+  'grille.chiffres':['Écrire les chiffres','Puissance et vitesse marquées très légèrement à côté des carrés. Décoché : un petit triangle découpé montre le coin avant gauche.'],
   'reprises.croix':['Graver des repères','Deux petites croix à chaque reprise, pour vérifier le calage à la position suivante.']
 };
 const FORMATS = [['A4',210,297],['A3',297,420],['300 x 300',300,300],['390 x 390',390,390],['390 x 1170',390,1170],['400 x 2440',400,2440]];
@@ -9408,22 +9439,33 @@ function fichierPosition(e,r,n,genre){
 const SEGMENTS={a:[[0,2],[1,2]],b:[[1,2],[1,1]],c:[[1,1],[1,0]],d:[[1,0],[0,0]],e:[[0,0],[0,1]],f:[[0,1],[0,2]],g:[[0,1],[1,1]]};
 const CHIFFRES=['abcdef','bc','abged','abgcd','fgbc','afgcd','afgedc','abc','abcdefg','abcdfg'];
 const ecrireNombre=(v,x,y,h)=>[...String(v)].flatMap((c,i)=>[...CHIFFRES[+c]].map(s=>({type:'repere',ouvert:true,pts:SEGMENTS[s].map(q=>[x+i*h*0.8+q[0]*h/2,y+q[1]*h/2])})));
+const serieGrille=(a,b,n)=>Array.from({length:n},(_,i)=>Math.round(n>1?Math.min(a,b)+Math.abs(b-a)*i/(n-1):a));
+const phaseGrille=g=>GRILLES[g.modele]&&!GRILLES[g.modele].g?'decoupe':g.phase;
 function grilleTest(e){
-  const g=e.grille,T=g.taille,ec=5,h=3,gx=14,gy=8,serie=(a,b,n)=>Array.from({length:n},(_,i)=>Math.round(n>1?a+(b-a)*i/(n-1):a));
-  const ps=serie(Math.min(g.pmin,g.pmax),Math.max(g.pmin,g.pmax),g.np),vs=serie(Math.min(g.vmin,g.vmax),Math.max(g.vmin,g.vmax),g.nv),pas=Math.max(T+ec,12),el=[];
-  ps.forEach((p,i)=>el.push(...ecrireNombre(p,gx+i*pas+1,2,h)));
-  vs.forEach((v,j)=>el.push(...ecrireNombre(v,1,gy+j*pas+T/2-h/2,h)));
-  // Du plus rapide au plus lent : les carrés les moins risqués d'abord
-  const carres=[];vs.forEach((v,j)=>ps.forEach((p,i)=>{const x=gx+i*pas,y=gy+j*pas;carres.push({type:'motif',ouvert:false,s:p,f:v,pts:[[x,y],[x+T,y],[x+T,y+T],[x,y+T]]});}));
-  const l=gx+(ps.length-1)*pas+T+2,H=gy+(vs.length-1)*pas+T+2;
-  return {ps,vs,l,h:H,ordre:[...ordonner(el,[0,0]),...carres.reverse()]};
+  const g=e.grille,T=g.taille,h=3,gx=14,gy=8,pas=Math.max(T+5,12),M=GRILLES[g.modele],[ms,mf]=M?M.m:[e.reprises.puissance,e.reprises.vitesse],phase=phaseGrille(g),blocs=[];let y0=0,l=0;
+  for(const quoi of phase==='deux'?['gravure','decoupe']:[phase]){
+    const gr=quoi==='gravure',ps=gr?serieGrille(g.gpmin,g.gpmax,g.gnp):serieGrille(g.pmin,g.pmax,g.np),vs=gr?serieGrille(g.gvmin,g.gvmax,g.gnv):serieGrille(g.vmin,g.vmax,g.nv),el=[],carres=[];
+    if(g.chiffres){ps.forEach((p,i)=>el.push(...ecrireNombre(p,gx+i*pas+1,y0+2,h)));vs.forEach((v,j)=>el.push(...ecrireNombre(v,1,y0+gy+j*pas+T/2-h/2,h)));for(const t of el){t.s=ms;t.f=mf;}}
+    vs.forEach((v,j)=>ps.forEach((p,i)=>{
+      const x=gx+i*pas,y=y0+gy+j*pas,c=[[x,y],[x+T,y],[x+T,y+T],[x,y+T]];let pts=c;
+      // Gravure : le carré est rempli par un seul trait qui va et vient, tous les 0,2 mm
+      if(gr){pts=[];for(let k=0,n=Math.round(T/0.2);k<=n;k++){const Y=y+T*k/n;pts.push(...(k%2?[[x+T,Y],[x,Y]]:[[x,Y],[x+T,Y]]));}}
+      carres.push({type:gr?'repere':'motif',ouvert:gr,s:p,f:v,passes:gr?1:g.passes,pts,c,quoi});}));
+    // Du plus rapide au plus lent : les carrés les moins risqués d'abord
+    blocs.push({quoi,ps,vs,carres,ordre:[...ordonner(el,[0,0]),...carres.slice().reverse()]});
+    l=Math.max(l,gx+(ps.length-1)*pas+T+2);y0+=gy+(vs.length-1)*pas+T+2;
+  }
+  const ordre=blocs.flatMap(b=>b.ordre);
+  if(!g.chiffres){const b=blocs[blocs.length-1],c=b.quoi==='decoupe';ordre.unshift({type:c?'motif':'repere',ouvert:false,s:b.ps[b.ps.length-1],f:b.vs[0],passes:c?g.passes:1,pts:[[2,2],[9,2],[2,9]]});}
+  return {ps:blocs[0].ps,vs:blocs[0].vs,blocs,carres:blocs.flatMap(b=>b.carres),l,h:y0,ordre,duree:ordre.reduce((t,x)=>t+longueurTrace(x)*(x.passes||1)/((x.f||mf)/60)+0.15,0)};
 }
 function fichierGrille(e){
   const g=grilleTest(e),mc=e.machine,c=mc.origine==='centre',zero=c?[g.l/2,g.h/2]:[0,0],boite=c?{x0:zero[0]-mc.zx/2,y0:zero[1]-mc.zy/2,x1:zero[0]+mc.zx/2,y1:zero[1]+mc.zy/2}:{x0:0,y0:0,x1:mc.zx,y1:mc.zy};
   const l=entete(e,'grille de test',c?'Centre de la grille':'Coin avant gauche de la grille');
-  l.splice(2,0,`; Colonnes : puissance ${g.ps.join(', ')} %`,`; Rangees : vitesse ${g.vs.join(', ')} mm/min`);
+  l.splice(2,0,...g.blocs.flatMap(b=>[`; ${b.quoi==='gravure'?'Gravure':'Decoupe'}, colonnes : puissance ${b.ps.join(', ')} %`,`; Rangees : vitesse ${b.vs.join(', ')} mm/min`]));
   const texte=l.concat(`${mc.mode} S0`,tracer(e,g.ordre,zero),pied(e)).join('\n')+'\n';
-  return {nom:'Grille_de_test.nc',texte,g,defauts:relire(texte,{boite,zero,v:viseur(e),eteint:false,plafond:mc.smax})};
+  const M=GRILLES[e.grille.modele],nom=M?`Grille_${ascii(M.nom).replace(/[^A-Za-z0-9]+/g,'_').replace(/_+$/,'')}_${{decoupe:'decoupe',gravure:'gravure',deux:'gravure_et_decoupe'}[phaseGrille(e.grille)]}.nc`:'Grille_de_test.nc';
+  return {nom,texte,g,defauts:relire(texte,{boite,zero,v:viseur(e),eteint:false,plafond:mc.smax})};
 }
 
 /* ---------- 5 ter. Gravure de photo ----------
@@ -9838,21 +9880,47 @@ function construire(){
     siVisible(aide('Sans gravure, découpe la belle face dessous pour cacher les croix (le dessin est alors inversé : voir « Miroir »).'),()=>res.reprises&&!grave()),
     siVisible(outil('Tous les fichiers des positions',exporterTout,'Télécharge tout d’un coup. Chrome peut demander l’autorisation d’envoyer plusieurs fichiers : accepte.',true),()=>enReprise()&&!enPlaques()));
 
-  // Grille de test
-  const dessinGrille=el('div'),infoGrille=note('');
+  // Grilles de test : toutes les matières au même endroit
+  const dessinGrille=el('div'),infoGrille=note(''),choixGrille=note(''),G=()=>etat.grille,phaseG=()=>phaseGrille(G());let carre=null;
+  const prendreGrille=k=>{
+    const M=GRILLES[k],g=G();g.modele=k;carre=null;if(!M)return valider();
+    [g.pmin,g.pmax,g.np,g.vmin,g.vmax,g.nv]=M.d;if(M.g)[g.gpmin,g.gpmax,g.gnp,g.gvmin,g.gvmax,g.gnv]=M.g;g.passes=M.passes;g.taille=10;g.chiffres=!/Papier/.test(M.nom);valider();
+  };
+  const nomGrille=()=>GRILLES[G().modele]?GRILLES[G().modele].nom:etat.decoupe.matiere;
+  const garderCarre=bouton('Garder ce réglage',()=>{
+    if(!carre)return;const {s,f,quoi}=carre;
+    if(quoi==='gravure'){etat.barres.puissance=s;etat.barres.vitesse=f;valider();return informer(`Gravure du motif réglée à ${s} %, ${fr(f)} mm/min.`);}
+    const m=etat.matieres.find(x=>x.nom===nomGrille());Object.assign(m,{puissance:s,vitesse:f,passes:G().passes,teste:true});etat.decoupe=Object.assign({matiere:m.nom},extraire(m));valider();informer(`${m.nom} : ${s} %, ${fr(f)} mm/min. Matière choisie pour ton panneau.`);
+  },true);
   majs.push(()=>{
-    const g=grilleTest(etat);infoGrille.textContent=`Grille de ${fr(g.l)} x ${fr(g.h)} mm, ${g.ps.length*g.vs.length} carrés, ${etat.decoupe.passes} passe(s).`;
-    const ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg');v.setAttribute('viewBox',`-3 -3 ${g.l+6} ${g.h+6}`);v.setAttribute('class','apercu');
-    for(const [rep,c] of [[true,'#5b645f'],[false,'#1557b0']]){
-      const t=document.createElementNS(ns,'path');t.setAttribute('d',g.ordre.filter(x=>(x.type==='repere')===rep).map(x=>'M'+x.pts.map(q=>q[0]+' '+(g.h-q[1])).join('L')+(x.ouvert?'':'Z')).join(''));
-      t.setAttribute('fill','none');t.setAttribute('stroke',c);t.setAttribute('stroke-width','0.5');v.append(t);
+    const g=grilleTest(etat);if(carre&&!g.carres.some(c=>c.quoi===carre.quoi&&c.s===carre.s&&c.f===carre.f))carre=null;
+    infoGrille.textContent=`Grille de ${fr(g.l)} x ${fr(g.h)} mm, ${g.carres.length} carrés, environ ${duree(g.duree)}.`;
+    choixGrille.textContent=carre?`${carre.quoi==='gravure'?'Gravure':'Découpe'} : ${carre.s} %, ${fr(carre.f)} mm/min. « Garder » ${carre.quoi==='gravure'?'règle la gravure du motif devant les barres.':`l’enregistre pour ${nomGrille()} et choisit cette matière pour ton panneau.`}`:'Après l’essai, touche ici le meilleur carré.';garderCarre.disabled=!carre;
+    const ns='http://www.w3.org/2000/svg',v=document.createElementNS(ns,'svg'),mg=12;v.setAttribute('viewBox',`${-mg} -3 ${g.l+mg+3} ${g.h+9}`);v.setAttribute('class','apercu grilles');
+    const ajoute=(n,a,t)=>{const q=document.createElementNS(ns,n);for(const k in a)q.setAttribute(k,a[k]);if(t!==undefined)q.textContent=t;v.append(q);return q;};
+    ajoute('rect',{x:0,y:0,width:g.l,height:g.h,fill:'#fff',stroke:'#b9c2bd','stroke-width':0.4});
+    for(const b of g.blocs){
+      const Y=q=>g.h-q,bas=b.carres[0].c[0][1],T=G().taille;
+      b.ps.forEach((p,i)=>ajoute('text',{x:b.carres[i].c[0][0]+T/2,y:Y(bas)+5,'font-size':4,'text-anchor':'middle',fill:'#222'},p+' %'));
+      b.vs.forEach((f,j)=>ajoute('text',{x:12,y:Y(b.carres[j*b.ps.length].c[0][1]+T/2)+1.4,'font-size':4,'text-anchor':'end',fill:'#222'},f));
+      for(const c of b.carres){
+        const pris=carre&&carre.quoi===c.quoi&&carre.s===c.s&&carre.f===c.f,gr=c.quoi==='gravure',q=ajoute('rect',{x:c.c[0][0],y:Y(c.c[2][1]),width:T,height:T,fill:pris?'#ffe08a':gr?`rgba(120,70,20,${0.15+0.5*c.s/100})`:'#eef4ff',stroke:pris?'#b34700':gr?'#7a4a1a':'#1557b0','stroke-width':pris?1.4:0.5,role:'button',tabindex:0,'aria-label':`${gr?'Gravure':'Découpe'} ${c.s} % ${c.f} mm/min`});
+        q.style.cursor='pointer';const f=()=>{carre={s:c.s,f:c.f,quoi:c.quoi};for(const m of majs)m();};q.addEventListener('click',f);q.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();f();}});
+      }
     }
+    if(!G().chiffres)ajoute('path',{d:`M2 ${g.h-2}h7L2 ${g.h-9}Z`,fill:'#1557b0'});
     dessinGrille.replaceChildren(v);
   });
-  const essai=section('Grille de test',false,aide('Découpe des petits carrés avec plusieurs forces et vitesses sur une chute. Garde le réglage le plus rapide dont le carré tombe tout seul.'),
-    tableau(...N('grille.pmin','grille.pmax','grille.np','grille.vmin','grille.vmax','grille.nv','grille.taille')),dessinGrille,infoGrille,
-    aide('Chiffres du bas : puissance en %. Chiffres de gauche : vitesse en mm/min. Reporte le meilleur réglage dans Machine, puis « Enregistrer dans cette matière ».'),
-    outil('G-code de la grille',exporterGrille,'Prends une chute de la même matière que ton panneau. Les chiffres sont gravés, les carrés découpés.',true));
+  const ligneM=ligneListe(CHOIX['grille.modele'][0],()=>CHOIX['grille.modele'][1],()=>G().modele,prendreGrille,CHOIX['grille.modele'][2]);
+  const essai=section('Grilles de test',false,aide('Toutes les matières au même endroit. La grille fait des petits carrés avec plusieurs forces et vitesses, sur une chute.'),
+    tableau(ligneM),siVisible(tableau(ligneChoix('grille.phase')),()=>!GRILLES[G().modele]||!!GRILLES[G().modele].g),
+    siVisible(aide('Papier : découpe seulement. Garde le réglage le plus rapide et le plus faible dont le carré tombe tout seul, avec un bord peu bruni.'),()=>/Papier/.test(nomGrille())&&!!GRILLES[G().modele]),
+    dessinGrille,infoGrille,outil('G-code de la grille',exporterGrille,'Prends une chute de la même matière que ton panneau. Départ : coin avant gauche ou centre, comme dans Machine.',true),
+    el('h3',{},'Résultat'),choixGrille,el('div',{className:'boutons'},garderCarre),aide('Puissance en bas, vitesse à gauche. Découpe : le carré le plus rapide qui tombe tout seul. Gravure : la teinte qui te plaît, sans traverser.'),
+    el('h3',{},'Changer les valeurs'),tableau(ligneCoche('grille.chiffres'),...N('grille.taille')),
+    siVisible(tableau(...N('grille.pmin','grille.pmax','grille.np','grille.vmin','grille.vmax','grille.nv','grille.passes')),()=>phaseG()!=='gravure'),
+    siVisible(tableau(...N('grille.gpmin','grille.gpmax','grille.gnp','grille.gvmin','grille.gvmax','grille.gnv')),()=>phaseG()!=='decoupe'));
+  const versGrilles=()=>{essai.open=true;essai.scrollIntoView({block:'start'});};
 
   // Liste des pièces
   const corpsPieces=el('tbody'),resumePieces=el('table'),listePieces=section('Liste des pièces',false,aide('Tout ce qu’il faut préparer pour ce panneau. Les lettres sont celles de l’aperçu Structure.'),
@@ -9914,7 +9982,7 @@ function construire(){
     outil('Oublier mes changements',()=>{for(const q of [etat.ponts,...etat.images]){q.plus=[];q.moins=[];}valider();},'Revient aux seuls ponts automatiques. Les trous enlevés au doigt ne changent pas.'),
     aide('Dans l’aperçu Matière : en rouge ce qui va tomber, en orange ce qui est trop fin, en bleu les ponts quand le bouton « Ponts » est allumé.'));
   // Tout en haut : importer une image, sans avoir à chercher
-  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets),(()=>{const b=bouton('Tableau en hauteur',()=>choisirFichier(0,{hauteur:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Lightbox automatique',()=>choisirFichier(0,{boite:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Tableau à cadres',()=>choisirFichier(0,{cadres:true}));b.style.flexBasis='180px';return b;})()),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble. « Tableau en hauteur » : une image, et tout le panneau se fait seul, la tête en haut et le style répété dessous. « Tableau à cadres » : une image qui montre 2 à 11 cadres, séparés ou collés, et l’appli règle la feuille, les barres et les phases, une par cadre. Feuille plus longue : les dessins se répètent. « Lightbox automatique » : une image avec toutes les couches, et la lightbox se monte seule.')));
+  $('regl').prepend(el('div',{id:'debut'},el('div',{className:'boutons'},bouton('Importer une image',()=>importerIci(),true),bouton('Ma banque',()=>ouvrirBanque(0)),bouton('Table de travail',()=>ouvrirTable()),bouton('Nouveau projet',nouveau),bouton('Mes projets',ouvrirProjets),(()=>{const b=bouton('Tableau en hauteur',()=>choisirFichier(0,{hauteur:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Lightbox automatique',()=>choisirFichier(0,{boite:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Tableau à cadres',()=>choisirFichier(0,{cadres:true}));b.style.flexBasis='180px';return b;})(),(()=>{const b=bouton('Grilles de test',versGrilles);b.style.flexBasis='180px';return b;})()),aide('L’appli rouvre toujours ton dernier dessin. « Nouveau projet » repart de zéro. « Mes projets » garde les anciens : touche-en un pour le reprendre.'),aide('Commence ici : ton image (JPG, PNG, SVG) ou ton plan DXF devient le dessin à découper. Tu peux en choisir plusieurs : tu les règles une par une, puis tu les fusionnes. « Table de travail » : place et règle toutes les couches d’une lightbox ensemble. « Tableau en hauteur » : une image, et tout le panneau se fait seul, la tête en haut et le style répété dessous. « Tableau à cadres » : une image qui montre 2 à 11 cadres, séparés ou collés, et l’appli règle la feuille, les barres et les phases, une par cadre. Feuille plus longue : les dessins se répètent. « Lightbox automatique » : une image avec toutes les couches, et la lightbox se monte seule.')));
   $('regl').append(panneau,motif,boite,siVisible(separees,()=>!enBoite()),siVisible(structure,()=>!enBoite()),siVisible(barres,()=>!enBoite()),ponts,siVisible(reprises,()=>!enBoite()),machine,essai,gravurePhoto,listePieces,fichiers,section('Mesures',true,aide('Calculées pour tout le panneau. La durée et le poids sont des estimations.'),el('table',{},lignesMesures)),imp,impImage,impBanque,impSauve,impPhoto);
 }
 function duree(s){
@@ -10037,8 +10105,9 @@ function exporterGrille(){
   const f=fichierGrille(etat);
   if(f.g.l>etat.machine.zx||f.g.h>etat.machine.zy)return refuser('Export refusé','La grille est plus grande que la zone utile : réduis le nombre ou la taille des carrés.');
   if(f.defauts.length)return refusRelecture(f.nom,f.defauts);
-  fenetre('Grille de test',[recap([['Fichier',f.nom],['Taille',`${fr(f.g.l)} x ${fr(f.g.h)} mm`],['Point zéro',etat.machine.origine==='centre'?'Centre de la grille':'Coin avant gauche de la grille'],['Je vise avec',texteVisee()],['Passes',String(etat.decoupe.passes)]]),
-    el('p',{},'Reste à côté de la machine : les réglages lents et forts peuvent faire des flammes.')],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
+  fenetre('Grille de test',[recap([['Fichier',f.nom],['Taille',`${fr(f.g.l)} x ${fr(f.g.h)} mm`],['Point zéro',etat.machine.origine==='centre'?'Centre de la grille':'Coin avant gauche de la grille'],['Je vise avec',texteVisee()],['Matière',GRILLES[etat.grille.modele]?GRILLES[etat.grille.modele].nom:'Mes valeurs'],['Passes de découpe',String(etat.grille.passes)],['Durée estimée',duree(f.g.duree)]]),
+    ...(/Papier/.test((GRILLES[etat.grille.modele]||{nom:''}).nom)?[el('p',{},'Papier : tiens la feuille bien à plat avec des aimants ou des poids hors de la grille, et règle l’air au plus faible, sinon les petits carrés s’envolent.')]:[]),
+    el('p',{className:'alerte orange'},'Reste à côté de la machine : papier, carton et réglages lents peuvent prendre feu.')],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
 }
 function exporterEssai(){
   const t=pieceEssai(etat),x=fichierPosition(t.e,t.r,0,'coupe'),ep=etat.decoupe.epaisseur;if(x.defauts.length)return refusRelecture(x.nom,x.defauts);
