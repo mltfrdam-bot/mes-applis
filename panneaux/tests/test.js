@@ -623,7 +623,7 @@ if(!PARTIE){
   test('panneau couché refusé',lim.large.h&&lim.large.a.some(t=>/Hauteur/.test(t)));test('motif trop fin refusé',lim.fin.b);test('fixation au bord refusée',lim.bord.b);test('marges trop grandes',!lim.marges.b&&lim.marges.n===4);
   test('390 au centre accepté',!lim.centre.h);test('mini panneau sans plantage',lim.mini.b);test('trous plus fins que le trait signalés',lim.kerf.a.some(t=>/plus fin/.test(t)));test('panneau rond',lim.rond.n>20&&!lim.rond.b);
   const norm=await p.evaluate(()=>{const e=normaliser({panneau:{l:'x',h:1e9},motif:{type:'pirate'},matieres:[{nom:'<b>',puissance:1}]});return [e.panneau.l,e.panneau.h,e.motif.type,e.matieres.length];});
-  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,14',norm);
+  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,15',norm);
 
   // Réglages de départ : bords déjà coupés, coins droits
   const dep=await p.evaluate(()=>{const e=etatDepart(),r=calculer(e);return {nc:gcode(e,r),v:gcodeVide(e,r),d:dxf(e,r),n:r.trous.length,c:r.contour.length,relu:[...fichierPosition(e,r,0,'coupe').defauts,...fichierPosition(e,r,0,'vide').defauts]};});
@@ -914,7 +914,7 @@ if(!PARTIE){
     test('grilles : réglage gardé',await p.evaluate(()=>{const m=etat.matieres.find(m=>m.nom==='Papier 80 g');return m.teste&&m.puissance===45&&m.vitesse===2500&&etat.decoupe.matiere==='Papier 80 g'&&etat.decoupe.puissance===45;}));
     await choisir('Matière à tester','c2');await choisir('Phase','deux');const[d]=await Promise.all([p.waitForEvent('download'),(async()=>{await p.getByRole('button',{name:'G-code de la grille'}).click();await p.getByRole('button',{name:'✓ Valider'}).click();})()]);
     const x=fs.readFileSync(await d.path(),'utf8');test('grilles : fichier des deux phases',d.suggestedFilename()==='Grille_Carton_ep_2_gravure_et_decoupe.nc'&&x.indexOf('Gravure, colonnes')<x.indexOf('Decoupe, colonnes'),d.suggestedFilename());
-    await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.screenshot({path:CAP+'/grille_carton.png'});
+    await p.evaluate(()=>document.querySelector('.apercu.grilles').scrollIntoView({block:'center'}));if(CAP)await p.screenshot({path:CAP+'/grille_carton.png'});
     // Gravure approfondie : les écarts gravés sont bien ceux annoncés, et le réglage passe à la gravure de photo
     await choisir('Phase','fine');const fi=await p.evaluate(()=>{const f=fichierGrille(etat);return {t:f.texte,c:f.g.carres.map(c=>[c.s,c.f,c.ecart])};}),fb=lireNc(fi.t).boucles.filter(b=>b.length>50),ecr=b=>{const y=[...new Set(b.map(q=>q[1]))];return Math.round((y[1]-y[0])*100)/100;};
     test('grilles : gravure approfondie',fb.length===56&&fi.c.every(([s,,k])=>fb.filter(b=>b.S===s*10&&Math.abs(ecr(b)-k)<0.02).length>=1),JSON.stringify(fb.map(b=>[b.S,ecr(b)])));
@@ -928,7 +928,7 @@ if(!PARTIE){
     test('grilles : tours sûrs',q2.every(z=>{const w=bornes(z.a);return !z.d.length&&w.l===z.l&&w.h===z.h&&w.m===(z.v==='laser'&&z.t==='faible'?10:0);}),JSON.stringify(q2.map(z=>[z.o,z.v,z.t,z.d,bornes(z.a)])));
     test('grilles : tour au même endroit que la grille',bornes(q2[0].a).x===0&&bornes(q2[3].a).x===-q2[3].l/2&&bornes(q2[2].a).x===-12&&bornes(q2[2].a).y===7);
     test('grilles : placement 100 x 60',q2.every(z=>{const w=bornes(z.b);return w.l===100&&w.h===60&&w.m===120;}));
-    await p.locator('details',{has:p.locator('.apercu.grilles')}).getByLabel('Contour de vérification').selectOption('faible');await p.waitForTimeout(300);await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.locator('details',{has:p.locator('.apercu.grilles')}).screenshot({path:CAP+'/grille_tour.png'});
+    await p.locator('details',{has:p.locator('.apercu.grilles')}).getByLabel('Contour de vérification').selectOption('faible');await p.waitForTimeout(300);await p.evaluate(()=>document.querySelector('.apercu.grilles').scrollIntoView({block:'center'}));if(CAP)await p.locator('details',{has:p.locator('.apercu.grilles')}).screenshot({path:CAP+'/grille_tour.png'});
     await p.getByRole('button',{name:'Faire le tour de la grille'}).click();test('grilles : lunettes demandées',/lunettes/.test(await p.locator('dialog').innerText()));if(CAP)await p.screenshot({path:CAP+'/tour_fenetre.png'});
     const[dt]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);test('grilles : fichier du tour',dt.suggestedFilename()==='Tour_86_x_145.nc',dt.suggestedFilename());
     const pan=await p.evaluate(()=>{const f=fichierPosition(etat,res,0,'vide');return [f.defauts.length,/M3 S0\nG1 [^\n]* S10 F3000/.test(f.texte)];});test('contour du panneau, point faible',pan[0]===0&&pan[1],JSON.stringify(pan));

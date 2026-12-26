@@ -7887,6 +7887,7 @@ const MATIERES_DEPART = [
   {nom:'Carton ép. 1',             epaisseur:1,   densite:650, puissance:90, vitesse:1400, passes:1, kerf:0.15, teste:true},
   {nom:'Carton ép. 2',             epaisseur:2,   densite:650, puissance:90, vitesse:600,  passes:1, kerf:0.18, teste:false},
   {nom:'Carton ép. 3',             epaisseur:3,   densite:650, puissance:90, vitesse:350,  passes:1, kerf:0.20, teste:false},
+  {nom:'Carton double cannelure',  epaisseur:7,   densite:130, puissance:100,vitesse:500,  passes:3, kerf:0.25, teste:false},
   {nom:'Contreplaqué 5 mm',        epaisseur:5,   densite:550, puissance:90, vitesse:250,  passes:2, kerf:0.25, teste:false}
 ];
 /* Anciennes valeurs de départ : [puissance, vitesse, format] et découpe des grilles. Une sauvegarde plus vieille que ce format, qui les a encore sans les avoir essayées, prend les nouvelles. */
@@ -7901,6 +7902,7 @@ const GRILLES = {
   c1:{nom:'Carton ép. 1',d:[50,90,5,600,2200,5],g:[4,20,5,3000,6000,4],f:[8,20,7,1500,3000,4,3000,0.1,0.25,4],passes:1,m:[8,1000]},
   c2:{nom:'Carton ép. 2',d:[60,100,5,300,1100,5],g:[5,25,5,3000,6000,4],f:[8,20,7,1500,3000,4,3000,0.1,0.25,4],passes:1,m:[10,1000]},
   c3:{nom:'Carton ép. 3',d:[70,100,4,200,800,5],g:[5,25,5,3000,6000,4],f:[8,20,7,1500,3000,4,3000,0.1,0.25,4],passes:1,m:[10,1000]},
+  cd:{nom:'Carton double cannelure',d:[80,100,3,400,1000,5],g:[5,25,5,3000,6000,4],f:[8,20,7,1500,3000,4,3000,0.1,0.25,4],passes:3,m:[10,1000]},
   cp3:{nom:'Contreplaqué 3 mm',d:[70,100,4,200,600,5],g:[10,50,5,2000,6000,5],f:[10,40,7,1500,3000,4,2500,0.1,0.25,4],passes:1,m:[15,1000]},
   cp5:{nom:'Contreplaqué 5 mm',d:[80,100,3,100,400,4],g:[10,50,5,2000,6000,5],f:[10,40,7,1500,3000,4,2500,0.1,0.25,4],passes:2,m:[15,1000]}
 };
