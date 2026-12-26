@@ -919,6 +919,12 @@ if(!PARTIE){
     await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.panneau.h===2400);await p.waitForTimeout(900);
     const g=await p.evaluate(()=>{const X=n=>etat.images[n].c.flat().filter((_,i)=>i%2===0);return {n:res.positions.length,nh:etat.barres.nh,croix:res.positions.map(q=>q.croix.length),motifs:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),tb:res.tombent.length,mi:res.minces.length,pareil:JSON.stringify(etat.images[0].c)===JSON.stringify(etat.images[6].c),mir:Math.abs(Math.min(...X(0))+Math.max(...X(3))-etat.images[0].l)<0.2&&JSON.stringify(etat.images[0].c)!==JSON.stringify(etat.images[3].c),d:res.positions.flatMap((_,i)=>['coupe','vide',...(i?['controle']:[])].flatMap(k=>fichierPosition(etat,res,i,k).defauts))};});
     test('cadres : 7 phases, 6 barres, croix partout',g.n===7&&g.nh===6&&g.croix.join()==='2,2,2,2,2,2,0',JSON.stringify(g));test('cadres : dessins répétés dans l’ordre',g.motifs.join()==='4,6,8,4,6,8,4'&&g.pareil&&g.mir,JSON.stringify(g));test('cadres : 2400 solide et relu',!g.tb&&!g.mi&&!g.d.length,JSON.stringify(g));
+    // Panneau en échelle : 7 cadres qui se touchent, image très haute
+    const ech=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=3730;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,600,3730);x.fillStyle='#000';x.fillRect(30,30,540,3670);
+      for(let i=0;i<7;i++){const y=60+i*520;x.fillStyle='#fff';x.fillRect(70,y,460,490);x.fillStyle='#000';for(let k=0;k<=i;k++)x.fillRect(100+k*60,y,24,490);}return c.toDataURL().split(',')[1];});
+    await charger(ech,'echelle.png');await taille('Hauteur de la feuille',2400);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.nom==='echelle');await p.waitForTimeout(900);
+    const h=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);return {haut:res.positions.length,m:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),croix:res.positions.map(q=>q.croix.length),meme:calculer(e).cle===res.cle&&e.images.length===7};});
+    test('cadres : panneau en échelle',h.haut===7&&h.m.join()==='2,3,4,5,6,7,8'&&h.croix.join()==='2,2,2,2,2,2,0'&&h.meme,JSON.stringify(h));
     await charger(await image(2),'deux.png');t=await tab();test('cadres : deux cadres',(t.match(/Phase \d/g)||[]).length===2&&/390 . 780/.test(t),t);
   }
   // Lightbox automatique : une planche de couches, tout se monte seul
