@@ -11848,7 +11848,7 @@ function monterCadres(s){
   const sM=el('select',{ariaLabel:'Dessins répétés'},el('option',{value:'m'},'Retournés une fois sur deux'),el('option',{value:'p'},'Tous pareils'));sM.addEventListener('change',()=>{o.miroir=sM.value==='m';plus();});
   const ligneMiroir=el('tr',{},el('th',{},'Dessins répétés'),el('td',{className:'val'},sM));
   // Au départ : le plus petit renfort qui ne laisse aucun endroit plus fin que la matière minimale
-  for(const v of [0,0.5,1,2]){o.epaissir=v;calcul();if(!M||!M.fins||M.fins>200)break;}
+  for(let L=[0,0.5,1,2];L.length;){o.epaissir=L.shift();calcul();if(!M||!M.fins)break;if(M.fins>200)L=L.slice(-1);}   // très fin : directement le plus fort renfort
   force.value=o.epaissir;
   fenetre('Tableau à cadres',[el('p',{className:'aide'},`${N} cadres trouvés. Tout est déjà réglé : si l’aperçu te plaît, touche Valider. Une couleur = une phase, les croix noires servent au calage.`),c,notes,
     el('table',{},el('tbody',{},taille('Largeur de la feuille','l'),taille('Hauteur de la feuille','h'),el('tr',{},el('th',{},'Nombre de cadres'),el('td',{className:'val'},sN)),ligneMiroir,el('tr',{},el('th',{},'Branches fines'),el('td',{className:'val'},force)))),
