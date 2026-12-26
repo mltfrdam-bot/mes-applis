@@ -1,0 +1,53 @@
+# Fabrique le programme Windows « Doublons », lance tous les tests, puis le met en téléchargement dans « Releases ».
+# Un seul test en échec : rien n'est publié.
+name: Fabrication Doublons (PC)
+
+on:
+  push:
+    branches: [pc-doublons]
+    paths: ["doublons/**", ".github/workflows/doublons.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  doublons:
+    runs-on: windows-latest
+    env:
+      NumVersion: ${{ github.run_number }}
+      DOUBLONS_EXE: ${{ github.workspace }}\Doublons.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: "8.0.x" }
+      - name: Fabriquer
+        run: |
+          dotnet build doublons/tests -c Release
+          if ($LASTEXITCODE) { exit 1 }
+          Copy-Item doublons/app/bin/Release/net48/Doublons.exe $env:DOUBLONS_EXE
+      - name: Tests du moteur
+        run: dotnet test doublons/tests -c Release -f net8.0 --no-build
+      - name: Tests sous Windows (vrai programme)
+        run: dotnet test doublons/tests -c Release -f net48 --no-build --logger "console;verbosity=normal"
+      - name: Le programme seul démarre
+        run: |
+          New-Item -ItemType Directory seul | Out-Null
+          Copy-Item $env:DOUBLONS_EXE seul
+          $p = Start-Process seul/Doublons.exe -PassThru
+          Start-Sleep 8
+          $p.Refresh()
+          if ($p.HasExited -or $p.MainWindowTitle -notlike "Doublons 1.0.*") { Write-Error "Le programme ne démarre pas : $($p.MainWindowTitle)"; exit 1 }
+          Write-Host $p.MainWindowTitle
+          Stop-Process $p
+      - name: Mettre en téléchargement
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: doublons-pc
+          target_commitish: ${{ github.sha }}
+          name: "Doublons pour PC (dernière version)"
+          body: |
+            **Doublons.exe** : pour Windows 10 ou 11, rien à installer. Version 1.0.${{ github.run_number }}.
+            Étape 1 : analyse seule. Cette version ne supprime aucun fichier.
+          files: Doublons.exe
+          make_latest: false
