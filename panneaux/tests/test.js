@@ -915,6 +915,18 @@ if(!PARTIE){
     await choisir('Matière à tester','c2');await choisir('Phase','deux');const[d]=await Promise.all([p.waitForEvent('download'),(async()=>{await p.getByRole('button',{name:'G-code de la grille'}).click();await p.getByRole('button',{name:'✓ Valider'}).click();})()]);
     const x=fs.readFileSync(await d.path(),'utf8');test('grilles : fichier des deux phases',d.suggestedFilename()==='Grille_Carton_ep_2_gravure_et_decoupe.nc'&&x.indexOf('Gravure, colonnes')<x.indexOf('Decoupe, colonnes'),d.suggestedFilename());
     await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.screenshot({path:CAP+'/grille_carton.png'});
+    // Départ, tour de la grille et test de placement
+    test('grilles : départ montré',await p.locator('.apercu.grilles .depart').count()===1&&/coin avant gauche.*14 mm à droite et 8 mm/.test(await p.locator('details',{has:p.locator('.apercu.grilles')}).innerText()));
+    const q2=await p.evaluate(()=>['coin','centre'].flatMap(o=>[['laser','eteint'],['laser','faible'],['croix','faible']].map(([v,t])=>{const e=JSON.parse(JSON.stringify(etat));Object.assign(e.machine,{origine:o,viseur:v,tour:t,vx:v==='croix'?12:0,vy:v==='croix'?-7:0});
+      const g=grilleTest(e),a=fichierTour(e,g.l,g.h,'la grille'),b=fichierPlacement(e);return {o,v,t,d:[...a.defauts,...b.defauts],a:a.texte,b:b.texte,l:g.l,h:g.h};})));
+    const bornes=x=>{let S=0,m=0,on=false;const X=[],Y=[];for(const l of x.split('\n')){if(/^M[345]/.test(l))on=!/^M5/.test(l);const s=l.match(/S(\d+)/);if(s)S=+s[1];if(on)m=Math.max(m,S);const c=l.match(/^G1 X(-?[\d.]+) Y(-?[\d.]+)/);if(c){X.push(+c[1]);Y.push(+c[2]);}}return {m,l:Math.max(...X)-Math.min(...X),h:Math.max(...Y)-Math.min(...Y),x:Math.min(...X),y:Math.min(...Y)};};
+    test('grilles : tours sûrs',q2.every(z=>{const w=bornes(z.a);return !z.d.length&&w.l===z.l&&w.h===z.h&&w.m===(z.v==='laser'&&z.t==='faible'?10:0);}),JSON.stringify(q2.map(z=>[z.o,z.v,z.t,z.d,bornes(z.a)])));
+    test('grilles : tour au même endroit que la grille',bornes(q2[0].a).x===0&&bornes(q2[3].a).x===-q2[3].l/2&&bornes(q2[2].a).x===-12&&bornes(q2[2].a).y===7);
+    test('grilles : placement 100 x 60',q2.every(z=>{const w=bornes(z.b);return w.l===100&&w.h===60&&w.m===120;}));
+    await p.locator('details',{has:p.locator('.apercu.grilles')}).getByLabel('Contour de vérification').selectOption('faible');await p.waitForTimeout(300);await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.locator('details',{has:p.locator('.apercu.grilles')}).screenshot({path:CAP+'/grille_tour.png'});
+    await p.getByRole('button',{name:'Faire le tour de la grille'}).click();test('grilles : lunettes demandées',/lunettes/.test(await p.locator('dialog').innerText()));if(CAP)await p.screenshot({path:CAP+'/tour_fenetre.png'});
+    const[dt]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);test('grilles : fichier du tour',dt.suggestedFilename()==='Tour_86_x_145.nc',dt.suggestedFilename());
+    const pan=await p.evaluate(()=>{const f=fichierPosition(etat,res,0,'vide');return [f.defauts.length,/M3 S0\nG1 [^\n]* S10 F3000/.test(f.texte)];});test('contour du panneau, point faible',pan[0]===0&&pan[1],JSON.stringify(pan));
     test('grilles : sauvegarde relue',await p.evaluate(()=>JSON.stringify(normaliser(JSON.parse(JSON.stringify(etat))).grille)===JSON.stringify(etat.grille)));
     test('grilles : pas de débordement',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }

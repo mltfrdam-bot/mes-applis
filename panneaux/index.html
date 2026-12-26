@@ -7867,7 +7867,7 @@ and disclaimer.
 
 /* ---------- 1. Réglages : valeurs de départ et limites ---------- */
 const VERSION = 2;                // format des sauvegardes
-const EDITION = '8.8';           // version de l'appli, affichée dans « Fichiers »
+const EDITION = '8.9';           // version de l'appli, affichée dans « Fichiers »
 const TOLERANCE_CONTOUR = 0.5;   // dépassement total accepté, contour extérieur seulement
 const TOL_ARC = 0.02;            // précision des arrondis (mm)
 const CELLULES_MAX = 15000;      // garde-fou : au-delà le téléphone rame
@@ -7912,7 +7912,7 @@ function etatDepart(){
     hexagones:{taille:30,matiere:8,arrondi:0},
     vagues:{largeur:8,longueur:108,matiere:10,bouts:12,hauteur:24,onde:120,decale:false},
     decoupe:Object.assign({matiere:'Contreplaqué 3 mm'}, extraire(MATIERES_DEPART[1])),
-    machine:{zx:390,zy:390,origine:'coin',mode:'M4',smax:1000,vide:6000,bords:true,dxfKerf:false,viseur:'laser',vx:0,vy:0},
+    machine:{zx:390,zy:390,origine:'coin',mode:'M4',smax:1000,vide:6000,bords:true,dxfKerf:false,viseur:'laser',tour:'eteint',vx:0,vy:0},
     reprises:{sens:'pousser',arrondi:'10',depassement:3,erreur:2,mini:6,croix:true,taille:6,puissance:10,vitesse:3000,pointage:1},
     marche:{cle:'',faits:[]},marcheAr:{cle:'',faits:[]},
     structure:{actif:false,arriere:'miroir',decauto:true,ddx:10,ddy:0,fixation:'tubes',espacement:250,matiere:'acier',paroi:2,barre:6000,scie:2},
@@ -8053,6 +8053,7 @@ const CHOIX = {
   'lightbox.feuille':['Feuille à découper',[['30x30','30 x 30 cm'],['a4','A4 (21 x 29,7 cm)'],['a3','A3 (29,7 x 42 cm)'],['perso','Autre taille']],'La feuille que tu poses dans la machine. Les pièces y sont rangées toutes seules, au plus grand.'],
   'machine.origine':['Origine',[['coin','Coin avant gauche'],['centre','Centre']],'Le point où tu places la tête avant de lancer. Panneau d’une seule pièce : coin ou centre du panneau. Reprises : coin ou centre de la zone de la machine.'],
   'machine.mode':['Mode laser',[['M4','M4 (puissance adaptée)'],['M3','M3 (puissance constante)']],'M4 baisse la puissance dans les virages et évite de brûler les angles. Garde M4 sauf problème.'],
+  'machine.tour':['Contour de vérification',[['eteint','Laser éteint'],['faible','Point du laser très faible']],'La tête fait le tour avant de graver ou découper. Avec le point très faible, tu vois où ça tombera : lunettes obligatoires.'],
   'machine.viseur':['Je vise avec',[['laser','Le point du laser'],['croix','La croix lumineuse']],'Ce que tu regardes pour placer la tête. La croix n’est pas toujours au même endroit que le laser : mesure son décalage.'],
   'barres.passage':['Devant une barre',[['gravure','1. Le dessin continue en gravure'],['cachee','2. Bande pleine, image cachée'],['ecartee','3. Bande pleine, image écartée'],['tableaux','4. Tableaux : un dessin par case']],'La feuille reste toujours d’une seule pièce. 1 : gravé devant la barre. 2 : le dessin passe derrière la bande, un morceau est caché. 3 : le dessin s’arrête à la bande et reprend juste après, rien n’est perdu. 4 : chaque case entre les barres a son dessin complet. 2, 3 et 4 : découpe seulement.'],
   'barres.style':['Style de gravure',[['hachures','Hachures'],['contour','Contour seulement'],['plein','Gravure pleine']],'Contour : le plus rapide. Hachures : bon compromis. Pleine : le plus foncé, mais très long.'],
@@ -9369,15 +9370,23 @@ function gcode(e,r,n=0){
   if(r.reprises)l.splice(3,0,`; Bout de la feuille a ${nb(coteRegle(e,q))} mm du point zero, bord gauche a ${nb(coteGauche(q))} mm`);
   return l.concat(`${e.machine.mode} S0`,tracer(e,q.ordre,q.zero),pied(e)).join('\n')+'\n';
 }
-/* Laser éteint : suit les bords de la feuille visibles dans la zone, avec le point ou la croix qui sert à viser */
+/* Le tour de vérification : laser éteint, ou point très faible (seulement si on vise avec le point du laser) */
+const tourFaible=e=>e.machine.tour==='faible'&&e.machine.viseur==='laser',forceTour=e=>Math.max(1,Math.round(e.reprises.pointage/100*e.machine.smax));
+const texteTour=()=>tourFaible(etat)?`Allumé très faible (${fr(etat.reprises.pointage)} %), 3 tours`:'Éteint';
+const alerteTour=()=>tourFaible(etat)?[el('p',{className:'alerte rouge'},'Mets tes lunettes de protection : le laser s’allume. Si tu ne vois pas le point, monte un peu la « Puissance de pointage ».')]:[];
+function lignesTour(e,pts,xy,pause){
+  const l=[`G0 ${xy(pts[0])} S0`],n=pts.length,faible=tourFaible(e);
+  if(faible)l.push('M3 S0');else if(pause)l.push('G4 P1');
+  for(let t=0;t<(faible?3:pause?2:1);t++)for(let i=1;i<=n;i++){l.push(`G1 ${xy(pts[i%n])}`+(t===0&&i===1?` S${faible?forceTour(e):0} F${faible?Math.min(3000,e.machine.vide):e.machine.vide}`:''));if(pause&&!faible)l.push('G4 P1');}
+  if(faible)l.push('M5 S0');return l;
+}
+/* Suit les bords de la feuille visibles dans la zone, avec le point ou la croix qui sert à viser */
 function gcodeVide(e,r,n=0){
   const q=r.positions[n],b=q.boite,p=e.panneau,v=viseur(e);let pts;
   if(r.reprises){const x0=Math.max(0,b.x0),x1=Math.min(p.l,b.x1),y0=Math.max(0,b.y0),y1=Math.min(p.h,b.y1);pts=[[x0,y0],[x1,y0],[x1,y1],[x0,y1]];}
   else pts=e.machine.bords?r.contour:r.contourCoupe;
-  const xy=c=>`X${nb(c[0]-q.zero[0]-v[0])} Y${nb(c[1]-q.zero[1]-v[1])}`,l=entete(e,(r.positions.length>1?`position ${n+1} sur ${r.positions.length}, `:'')+'contour a vide, laser eteint',lieuZero(e,r));
-  l.push(`G0 ${xy(pts[0])} S0`);
-  for(let i=1;i<=pts.length;i++)l.push(`G1 ${xy(pts[i%pts.length])}`+(i===1?` S0 F${e.machine.vide}`:''));
-  return l.concat(pied(e)).join('\n')+'\n';
+  const xy=c=>`X${nb(c[0]-q.zero[0]-v[0])} Y${nb(c[1]-q.zero[1]-v[1])}`,l=entete(e,(r.positions.length>1?`position ${n+1} sur ${r.positions.length}, `:'')+(tourFaible(e)?'contour, laser tres faible':'contour a vide, laser eteint'),lieuZero(e,r));
+  return l.concat(lignesTour(e,pts,xy,false),pied(e)).join('\n')+'\n';
 }
 /* Contrôle du calage : va sur les croix gravées à la position précédente */
 function gcodeControle(e,r,n){
@@ -9431,8 +9440,8 @@ function fichierPosition(e,r,n,genre){
   const q=r.positions[n],N=r.positions.length,base=nomFichier(e,r)+(N>1?`_pos${n+1}_sur_${N}`:''),croix=e.machine.viseur==='croix';
   const texte=genre==='coupe'?gcode(e,r,n):genre==='vide'?gcodeVide(e,r,n):gcodeControle(e,r,n);
   const nom=base+{coupe:'.nc',vide:r.reprises?'_cadre.nc':'_contour_a_vide.nc',controle:'_controle.nc'}[genre];
-  const max=genre==='controle'?Math.max(1,Math.round(e.reprises.pointage/100*e.machine.smax)):e.machine.smax;
-  return {nom,texte,defauts:relire(texte,{boite:q.boite,zero:q.zero,v:viseur(e),eteint:genre==='vide'||(genre==='controle'&&croix),plafond:max})};
+  const faible=genre==='vide'&&tourFaible(e),max=genre==='controle'||faible?Math.max(1,Math.round(e.reprises.pointage/100*e.machine.smax)):e.machine.smax;
+  return {nom,texte,defauts:relire(texte,{boite:q.boite,zero:q.zero,v:viseur(e),eteint:(genre==='vide'&&!faible)||(genre==='controle'&&croix),plafond:max})};
 }
 
 /* ---------- 5 bis. Grille de test puissance / vitesse ---------- */
@@ -9458,6 +9467,20 @@ function grilleTest(e){
   const ordre=blocs.flatMap(b=>b.ordre);
   if(!g.chiffres){const b=blocs[blocs.length-1],c=b.quoi==='decoupe';ordre.unshift({type:c?'motif':'repere',ouvert:false,s:b.ps[b.ps.length-1],f:b.vs[0],passes:c?g.passes:1,pts:[[2,2],[9,2],[2,9]]});}
   return {ps:blocs[0].ps,vs:blocs[0].vs,blocs,carres:blocs.flatMap(b=>b.carres),l,h:y0,ordre,duree:ordre.reduce((t,x)=>t+longueurTrace(x)*(x.passes||1)/((x.f||mf)/60)+0.15,0)};
+}
+const repereGrille=(e,l,h)=>{const mc=e.machine,c=mc.origine==='centre',zero=c?[l/2,h/2]:[0,0];return {zero,lieu:c?'Centre':'Coin avant gauche',boite:c?{x0:zero[0]-mc.zx/2,y0:zero[1]-mc.zy/2,x1:zero[0]+mc.zx/2,y1:zero[1]+mc.zy/2}:{x0:0,y0:0,x1:mc.zx,y1:mc.zy}};};
+/* Fait le tour de l'emplacement de la grille, sans rien marquer */
+function fichierTour(e,l,h,quoi){
+  const {zero,lieu,boite}=repereGrille(e,l,h),v=viseur(e),faible=tourFaible(e),xy=c=>`X${nb(c[0]-zero[0]-v[0])} Y${nb(c[1]-zero[1]-v[1])}`;
+  const texte=entete(e,`tour de ${quoi}, ${nb(l)} x ${nb(h)} mm, laser ${faible?'tres faible':'eteint'}`,`${lieu} de ${quoi}`).concat(lignesTour(e,[[0,0],[l,0],[l,h],[0,h]],xy,true),pied(e)).join('\n')+'\n';
+  return {nom:`Tour_${nb(l)}_x_${nb(h)}.nc`,texte,l,h,defauts:relire(texte,{boite,zero,v,eteint:!faible,plafond:faible?forceTour(e):e.machine.smax})};
+}
+/* Quatre coins marqués légèrement, à comparer avec un rectangle tracé au crayon */
+function fichierPlacement(e){
+  const l=100,h=60,b=10,{zero,lieu,boite}=repereGrille(e,l,h),M=GRILLES[e.grille.modele],[s,f]=M&&/Papier/.test(M.nom)?[M.m[0]*2,M.m[1]]:[12,3000];
+  const coins=[[[0,b],[0,0],[b,0]],[[l-b,0],[l,0],[l,b]],[[l,h-b],[l,h],[l-b,h]],[[b,h],[0,h],[0,h-b]]].map(pts=>({type:'repere',ouvert:true,pts,s,f}));
+  const texte=entete(e,'test de placement, 100 x 60 mm',`${lieu} du rectangle`).concat(`${e.machine.mode} S0`,tracer(e,coins,zero),pied(e)).join('\n')+'\n';
+  return {nom:'Test_de_placement_100_x_60.nc',texte,s,f,defauts:relire(texte,{boite,zero,v:viseur(e),eteint:false,plafond:e.machine.smax})};
 }
 function fichierGrille(e){
   const g=grilleTest(e),mc=e.machine,c=mc.origine==='centre',zero=c?[g.l/2,g.h/2]:[0,0],boite=c?{x0:zero[0]-mc.zx/2,y0:zero[1]-mc.zy/2,x1:zero[0]+mc.zx/2,y1:zero[1]+mc.zy/2}:{x0:0,y0:0,x1:mc.zx,y1:mc.zy};
@@ -9605,7 +9628,7 @@ function el(nom,props={},...enfants){
 }
 const champsVus=new Set();
 function ligneNombre(ch){
-  const [lib,unite,min,max,pas,dec,texteAide]=CHAMPS[ch],id='c-'+ch.replace('.','-')+(champsVus.has(ch)?'-bis':'');champsVus.add(ch);
+  const [lib,unite,min,max,pas,dec,texteAide]=CHAMPS[ch];let id='c-'+ch.replace('.','-');while(champsVus.has(id))id+='-bis';champsVus.add(id);
   const saisie=el('input',{type:'text',inputMode:'decimal',id,autocomplete:'off'});
   const poser=v=>{
     const b=arrondir(borner(v,min,max),dec);
@@ -9842,6 +9865,7 @@ function construire(){
     etatMat,
     el('div',{className:'boutons'},enreg,nouvelle),aide('« Enregistrer » garde tes valeurs pour cette matière. « Nouvelle matière » en crée une avec les valeurs affichées.'),
     tableau(...N('machine.zx','machine.zy'),ligneCoche('machine.bords'),ligneChoix('machine.origine'),ligneChoix('machine.viseur')),
+    siVisible(tableau(ligneChoix('machine.tour')),()=>etat.machine.viseur==='laser'),siVisible(tableau(...N('reprises.pointage')),()=>tourFaible(etat)),
     siVisible(tableau(...N('machine.vx','machine.vy')),()=>etat.machine.viseur==='croix'),
     siVisible(aide('Pour mesurer : fais une petite marque au laser sur une chute, sans bouger la tête, puis allume la croix. Mesure du point brûlé jusqu’à la croix.'),()=>etat.machine.viseur==='croix'),
     tableau(ligneChoix('machine.mode'),...N('machine.smax','machine.vide')),
@@ -9881,7 +9905,7 @@ function construire(){
     siVisible(outil('Tous les fichiers des positions',exporterTout,'Télécharge tout d’un coup. Chrome peut demander l’autorisation d’envoyer plusieurs fichiers : accepte.',true),()=>enReprise()&&!enPlaques()));
 
   // Grilles de test : toutes les matières au même endroit
-  const dessinGrille=el('div'),infoGrille=note(''),choixGrille=note(''),G=()=>etat.grille,phaseG=()=>phaseGrille(G());let carre=null;
+  const dessinGrille=el('div'),infoDepart=note(''),infoGrille=note(''),choixGrille=note(''),G=()=>etat.grille,phaseG=()=>phaseGrille(G());let carre=null;
   const prendreGrille=k=>{
     const M=GRILLES[k],g=G();g.modele=k;carre=null;if(!M)return valider();
     [g.pmin,g.pmax,g.np,g.vmin,g.vmax,g.nv]=M.d;if(M.g)[g.gpmin,g.gpmax,g.gnp,g.gvmin,g.gvmax,g.gnv]=M.g;g.passes=M.passes;g.taille=10;g.chiffres=!/Papier/.test(M.nom);valider();
@@ -9908,6 +9932,9 @@ function construire(){
         q.style.cursor='pointer';const f=()=>{carre={s:c.s,f:c.f,quoi:c.quoi};for(const m of majs)m();};q.addEventListener('click',f);q.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();f();}});
       }
     }
+    const ce=etat.machine.origine==='centre',zx=ce?g.l/2:0,zy=ce?g.h/2:g.h;ajoute('circle',{cx:zx,cy:zy,r:2,fill:'#d6200f',class:'depart'});
+    ajoute('text',{x:ce?0:zx+1,y:g.h+5,'font-size':4,'font-weight':700,fill:'#d6200f'},ce?'Point rouge : départ, au centre':'Départ du laser');
+    const c0=g.blocs[0].carres[0].c[0];infoDepart.textContent=`Départ exact (point rouge) : ${ce?'centre':'coin avant gauche'} du dessin, X0 Y0. Le premier carré commence ${ce?`à ${fr(g.l/2-c0[0])} mm à gauche et ${fr(g.h/2-c0[1])} mm devant`:`${fr(c0[0])} mm à droite et ${fr(c0[1])} mm plus au fond`}. Prends une chute d’au moins ${fr(g.l)} x ${fr(g.h)} mm.`;
     if(!G().chiffres)ajoute('path',{d:`M2 ${g.h-2}h7L2 ${g.h-9}Z`,fill:'#1557b0'});
     dessinGrille.replaceChildren(v);
   });
@@ -9915,7 +9942,11 @@ function construire(){
   const essai=section('Grilles de test',false,aide('Toutes les matières au même endroit. La grille fait des petits carrés avec plusieurs forces et vitesses, sur une chute.'),
     tableau(ligneM),siVisible(tableau(ligneChoix('grille.phase')),()=>!GRILLES[G().modele]||!!GRILLES[G().modele].g),
     siVisible(aide('Papier : découpe seulement. Garde le réglage le plus rapide et le plus faible dont le carré tombe tout seul, avec un bord peu bruni.'),()=>/Papier/.test(nomGrille())&&!!GRILLES[G().modele]),
-    dessinGrille,infoGrille,outil('G-code de la grille',exporterGrille,'Prends une chute de la même matière que ton panneau. Départ : coin avant gauche ou centre, comme dans Machine.',true),
+    dessinGrille,infoGrille,infoDepart,
+    outil('Test de placement',exporterPlacement,'Marque 4 petits coins pour mesurer si tu places bien le départ. À faire une fois, sur un carton.'),
+    siVisible(tableau(ligneChoix('machine.tour')),()=>etat.machine.viseur==='laser'),siVisible(tableau(...N('reprises.pointage')),()=>tourFaible(etat)),
+    outil('Faire le tour de la grille',exporterTour,'La tête suit les bords de l’endroit sans rien découper, pour vérifier que ta chute est bien placée.'),
+    outil('G-code de la grille',exporterGrille,'Prends une chute de la même matière que ton panneau. Départ : coin avant gauche ou centre, comme dans Machine.',true),
     el('h3',{},'Résultat'),choixGrille,el('div',{className:'boutons'},garderCarre),aide('Puissance en bas, vitesse à gauche. Découpe : le carré le plus rapide qui tombe tout seul. Gravure : la teinte qui te plaît, sans traverser.'),
     el('h3',{},'Changer les valeurs'),tableau(ligneCoche('grille.chiffres'),...N('grille.taille')),
     siVisible(tableau(...N('grille.pmin','grille.pmax','grille.np','grille.vmin','grille.vmax','grille.nv','grille.passes')),()=>phaseG()!=='gravure'),
@@ -9938,7 +9969,7 @@ function construire(){
   const plaque=()=>!res.reprises;
   const fichiers=section('Fichiers',false,aide('Tout ce que tu peux envoyer à la machine, à un autre logiciel ou garder en sauvegarde.'),choixFace(),
     siVisible(outil('G-code découpe',()=>exporterPosition(0,'coupe'),'Le fichier .nc à envoyer à la machine pour découper.',true),plaque),
-    siVisible(outil('Contour à vide',()=>exporterPosition(0,'vide'),'Laser éteint : la tête fait le tour du panneau pour vérifier la position.'),plaque),
+    siVisible(outil('Contour à vide',()=>exporterPosition(0,'vide'),'La tête fait le tour du panneau pour vérifier la position. Laser éteint ou très faible : voir « Contour de vérification » dans Machine.'),plaque),
     siVisible(note('Panneau en plusieurs positions : les fichiers G-code sont dans la section Reprises.'),()=>res.reprises&&!enPlaques()),
     siVisible(outil('Tous les fichiers des plaques',()=>exporterTout(),'Un fichier G-code par plaque. Pour une seule plaque : section Reprises.',true),()=>enPlaques()&&!enBoite()),
     siVisible(note('Lightbox : les fichiers de découpe sont dans la section Lightbox. DXF et SVG : un fichier par feuille.'),enBoite),
@@ -10082,7 +10113,7 @@ function exporterPosition(n,genre){
   if(genre==='coupe'){
     l.push(['Matière',texteMatiere()],['Réglage',`${d.puissance} %, ${d.vitesse} mm/min, ${d.passes} passe(s)`],...(q.ordre.some(t=>t.traits)?[['Gravure',`${etat.barres.puissance} %, ${etat.barres.vitesse} mm/min (à tester)`]]:[]),['Contour extérieur',etat.machine.bords?'Non découpé':'Découpé en dernier'],['Durée estimée',duree(q.duree)]);
     c.push(el('p',{},res.reprises?((q.pos??n)?'Lance d’abord le « Contrôle » pour vérifier le calage.':'Lance d’abord le « Cadre » pour vérifier le calage.'):'Lance d’abord le « Contour à vide » pour vérifier la position.'));
-  }else if(genre==='vide'||etat.machine.viseur==='croix')l.push(['Laser','Éteint']);
+  }else if(genre==='vide'){l.push(['Laser',texteTour()]);c.push(...alerteTour());}else if(etat.machine.viseur==='croix')l.push(['Laser','Éteint']);
   else{l.push(['Laser',`Allumé très faible (${fr(etat.reprises.pointage)} %)`]);c.push(el('p',{className:'alerte rouge'},'Mets tes lunettes de protection : le laser s’allume.'));}
   if(genre==='coupe')c.push(...avertir());
   fenetre({coupe:'G-code de découpe',vide:res.reprises?'Cadre':'Contour à vide',controle:'Contrôle des croix'}[genre],[recap(l),...c],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
@@ -10100,6 +10131,18 @@ function exporterTout(){
   fenetre('Tous les fichiers',[recap([['Nombre de fichiers',String(l.length)],...ligneFace(),['Matière',texteMatiere()],['Point zéro',lieuZero(etat,res)],['Bord gauche de la feuille',texteGauche()],['Durée de découpe',duree(res.mesures.duree)]]),
     el('p',{},res.plaques?'Le fichier « cadre » de la plaque 1 sert à vérifier la position, laser éteint. Ensuite, une découpe par plaque.':'Ordre : le cadre de la position 1, puis pour chaque position le contrôle et la découpe.'),...avertir()],
     ()=>{l.forEach((f,i)=>setTimeout(()=>telecharger(f.nom,f.texte,'application/octet-stream'),i*500));});
+}
+function exporterTour(){
+  const g=grilleTest(etat),f=fichierTour(etat,g.l,g.h,'la grille');
+  if(g.l>etat.machine.zx||g.h>etat.machine.zy)return refuser('Export refusé','La grille est plus grande que la zone utile : réduis le nombre ou la taille des carrés.');
+  if(f.defauts.length)return refusRelecture(f.nom,f.defauts);
+  fenetre('Tour de la grille',[recap([['Fichier',f.nom],['Taille du tour',`${fr(g.l)} x ${fr(g.h)} mm`],['Point zéro',repereGrille(etat,g.l,g.h).lieu+' de la grille'],['Je vise avec',texteVisee()],['Laser',texteTour()]]),...alerteTour(),
+    el('p',{},'La tête fait le tour de l’endroit, puis revient au départ. Si tout le tour reste sur ta chute, lance la grille sans bouger la tête ni la feuille.')],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
+}
+function exporterPlacement(){
+  const f=fichierPlacement(etat);if(f.defauts.length)return refusRelecture(f.nom,f.defauts);
+  fenetre('Test de placement',[recap([['Fichier',f.nom],['Point zéro',repereGrille(etat,100,60).lieu+' du rectangle'],['Je vise avec',texteVisee()],['Marque',`${fr(f.s)} %, ${fr(f.f)} mm/min`]]),
+    el('p',{},'Trace au crayon un rectangle de 100 mm de large et 60 mm vers le fond, sur un carton. Place le départ, puis lance. Le laser marque les 4 coins : mesure l’écart avec ton crayon.'),el('p',{className:'alerte orange'},'Le laser brûle légèrement : mets tes lunettes et reste à côté.')],()=>telecharger(f.nom,f.texte,'application/octet-stream'));
 }
 function exporterGrille(){
   const f=fichierGrille(etat);
@@ -10127,9 +10170,9 @@ function exporterFeuille(i,j,genre){
 }
 function montrerFeuille(f,t,total,genre,alertes){
   const x=fichierPosition(t.e,t.r,0,genre);if(x.defauts.length)return refusRelecture(x.nom,x.defauts);const d=etat.decoupe;
-  fenetre(genre==='vide'?'Contour à vide':'G-code de découpe',[recap([['Fichier',x.nom],['Feuille',`${f.no} sur ${total}, `+(f.chute?`une chute de ${fr(f.besoin[0])} mm de large et ${fr(f.besoin[1])} mm vers le fond suffit`:`${fr(f.L)} mm de large, ${fr(f.H)} mm vers le fond`)],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],...(genre==='vide'?[['Laser','Éteint']]:[['Matière',texteMatiere()],['Réglage',`${d.puissance} %, ${d.vitesse} mm/min, ${d.passes} passe(s)`],['Pièces',String(f.pieces.filter(q=>q.tour===t.tour).length)],['Durée estimée',duree(t.duree)]])]),
+  fenetre(genre==='vide'?'Contour à vide':'G-code de découpe',[recap([['Fichier',x.nom],['Feuille',`${f.no} sur ${total}, `+(f.chute?`une chute de ${fr(f.besoin[0])} mm de large et ${fr(f.besoin[1])} mm vers le fond suffit`:`${fr(f.L)} mm de large, ${fr(f.H)} mm vers le fond`)],['Point zéro',t.r.lieu],['Je vise avec',texteVisee()],...(genre==='vide'?[['Laser',texteTour()]]:[['Matière',texteMatiere()],['Réglage',`${d.puissance} %, ${d.vitesse} mm/min, ${d.passes} passe(s)`],['Pièces',String(f.pieces.filter(q=>q.tour===t.tour).length)],['Durée estimée',duree(t.duree)]])]),
     ...(t.deux?[el('p',{className:'alerte orange'},t.tour?'Côté B : quand le côté A est découpé, tourne la feuille d’un demi-tour à plat, puis remets la tête sur le nouveau coin avant gauche.':'Côté A : la feuille est plus longue que la machine. Elle dépasse au fond, le côté B se fera après un demi-tour.')]:[]),
-    ...(genre==='vide'?[]:[el('p',{},'Lance d’abord le « Contour à vide ». Les pièces se détachent : pose la feuille bien à plat et tenue par ses bords.'),...alertes])],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
+    ...(genre==='vide'?alerteTour():[el('p',{},'Lance d’abord le « Contour à vide ». Les pièces se détachent : pose la feuille bien à plat et tenue par ses bords.'),...alertes])],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
 }
 function exporterFeuilles(){
   if(exportPossible())montrerFeuilles(res.feuilles,avertir());
@@ -10601,7 +10644,7 @@ function ouvrirPhoto(){
   const garder=()=>{try{localStorage.setItem(CLE_PHOTO,JSON.stringify(o));}catch(_){}},reglage=q=>recap([['Fichier',q.nom],['Taille',`${fr(q.l)} x ${fr(q.h)} mm`],['Point zéro','Coin avant gauche du bois'],['Je vise avec',texteVisee()],['Bord',`${fr(o.x)} mm à gauche, ${fr(o.y)} mm devant`]]);
   const sortir=genre=>{
     if(minuteur){clearTimeout(minuteur);calcul();}garder();const q=genre==='bande'?bandeGravure(etat,o):fichier();if(q.refus)return refuser('Gravure impossible',q.refus);const x=genre==='vide'?q.vide:q;if(x.defauts.length)return refusRelecture(x.nom,x.defauts);
-    fenetre({vide:'Contour à vide',bande:'Bande d’essai',coupe:'Graver la photo'}[genre],[reglage({...q,nom:x.nom}),...(genre==='bande'?[el('p',{},'De gauche à droite, la puissance de chaque carré :'),recap(q.P.map((p,i)=>[`Carré ${i+1}`,`${p} %`])),el('p',{},'Le premier carré à peine visible donne « Puissance des gris clairs ». Le plus foncé qui ne creuse pas le bois donne « Puissance des noirs ».')]:genre==='vide'?[el('p',{},'Laser éteint : la tête fait le tour de la photo pour vérifier sa place.')]:[recap([['Puissance',o.mode==='points'?`${fr(o.pmax)} %`:`de ${fr(o.pmin)} à ${fr(o.pmax)} %`],['Vitesse',`${fr(o.vitesse,0)} mm/min`],['Durée',`environ ${duree(q.duree)}`],['Poids du fichier',`${fr(q.texte.length/1e6,1)} Mo`]]),el('p',{className:'alerte orange'},'Fais d’abord la bande d’essai sur une chute du même bois. Reste à côté de la machine : la gravure est longue et fait de la fumée.')])],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
+    fenetre({vide:'Contour à vide',bande:'Bande d’essai',coupe:'Graver la photo'}[genre],[reglage({...q,nom:x.nom}),...(genre==='vide'?alerteTour():[]),...(genre==='bande'?[el('p',{},'De gauche à droite, la puissance de chaque carré :'),recap(q.P.map((p,i)=>[`Carré ${i+1}`,`${p} %`])),el('p',{},'Le premier carré à peine visible donne « Puissance des gris clairs ». Le plus foncé qui ne creuse pas le bois donne « Puissance des noirs ».')]:genre==='vide'?[el('p',{},'La tête fait le tour de la photo pour vérifier sa place.')]:[recap([['Puissance',o.mode==='points'?`${fr(o.pmax)} %`:`de ${fr(o.pmin)} à ${fr(o.pmax)} %`],['Vitesse',`${fr(o.vitesse,0)} mm/min`],['Durée',`environ ${duree(q.duree)}`],['Poids du fichier',`${fr(q.texte.length/1e6,1)} Mo`]]),el('p',{className:'alerte orange'},'Fais d’abord la bande d’essai sur une chute du même bois. Reste à côté de la machine : la gravure est longue et fait de la fumée.')])],()=>telecharger(x.nom,x.texte,'application/octet-stream'));
   };
   fenetre('Graver une photo',[c,info,notes,el('div',{className:'boutons'},bouton('Graver',()=>sortir('coupe'),true),bouton('Contour à vide',()=>sortir('vide')),bouton('Bande d’essai',()=>sortir('bande')),bouton('Autre photo',ev=>{garder();const d=ev.target.closest('dialog');d.close();d.remove();$('fichierPhoto').click();})),
     el('table',{},el('tbody',{},...choix('Cadrage','forme',[['entiere','Photo entière'],['carre','Carré'],['portrait','Portrait'],['rond','Rond']],'Glisse la photo avec le doigt pour choisir la partie gardée.'),...nombre('Largeur (mm)','l',10,390,'La hauteur suit toute seule.'),...choix('Rendu','mode',[['points','Points : une seule puissance'],['nuances','Nuances : la puissance change']],'« Points » est le plus sûr : comme un journal, plus ou moins de points noirs. « Nuances » est plus doux, mais demande un bois bien régulier.'))),
