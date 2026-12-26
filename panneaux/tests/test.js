@@ -910,8 +910,8 @@ if(!PARTIE){
     }
     await choisir('Matière à tester','p80');test('grilles : papier sans gravure',!await p.getByLabel('Phase',{exact:true}).isVisible()&&!await p.getByLabel('Écrire les chiffres').isChecked());
     test('grilles : rien à garder avant de choisir',await p.getByRole('button',{name:'Garder ce réglage'}).isDisabled());
-    await p.getByRole('button',{name:'Découpe 20 % 4000 mm/min',exact:true}).click();if(CAP)await p.screenshot({path:CAP+'/grille_papier.png'});await p.getByRole('button',{name:'Garder ce réglage'}).click();await p.waitForTimeout(400);
-    test('grilles : réglage gardé',await p.evaluate(()=>{const m=etat.matieres.find(m=>m.nom==='Papier 80 g');return m.teste&&m.puissance===20&&m.vitesse===4000&&etat.decoupe.matiere==='Papier 80 g'&&etat.decoupe.puissance===20;}));
+    await p.getByRole('button',{name:'Découpe 45 % 2500 mm/min',exact:true}).click();if(CAP)await p.screenshot({path:CAP+'/grille_papier.png'});await p.getByRole('button',{name:'Garder ce réglage'}).click();await p.waitForTimeout(400);
+    test('grilles : réglage gardé',await p.evaluate(()=>{const m=etat.matieres.find(m=>m.nom==='Papier 80 g');return m.teste&&m.puissance===45&&m.vitesse===2500&&etat.decoupe.matiere==='Papier 80 g'&&etat.decoupe.puissance===45;}));
     await choisir('Matière à tester','c2');await choisir('Phase','deux');const[d]=await Promise.all([p.waitForEvent('download'),(async()=>{await p.getByRole('button',{name:'G-code de la grille'}).click();await p.getByRole('button',{name:'✓ Valider'}).click();})()]);
     const x=fs.readFileSync(await d.path(),'utf8');test('grilles : fichier des deux phases',d.suggestedFilename()==='Grille_Carton_ep_2_gravure_et_decoupe.nc'&&x.indexOf('Gravure, colonnes')<x.indexOf('Decoupe, colonnes'),d.suggestedFilename());
     await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.screenshot({path:CAP+'/grille_carton.png'});
@@ -928,6 +928,9 @@ if(!PARTIE){
     const[dt]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);test('grilles : fichier du tour',dt.suggestedFilename()==='Tour_86_x_145.nc',dt.suggestedFilename());
     const pan=await p.evaluate(()=>{const f=fichierPosition(etat,res,0,'vide');return [f.defauts.length,/M3 S0\nG1 [^\n]* S10 F3000/.test(f.texte)];});test('contour du panneau, point faible',pan[0]===0&&pan[1],JSON.stringify(pan));
     test('grilles : sauvegarde relue',await p.evaluate(()=>JSON.stringify(normaliser(JSON.parse(JSON.stringify(etat))).grille)===JSON.stringify(etat.grille)));
+    // Anciennes sauvegardes : valeurs jamais essayées remplacées, les tiennes gardées
+    const anc=await p.evaluate(()=>{const f=(v,t,s)=>{const e=JSON.parse(JSON.stringify(etatDepart()));e.version=v;const m=e.matieres.find(m=>m.nom==='Carton ép. 1');Object.assign(m,{puissance:s,vitesse:1400,teste:t});e.decoupe=Object.assign({matiere:m.nom},extraire(m));e.grille.modele='fin';[e.grille.pmin,e.grille.pmax,e.grille.np,e.grille.vmin,e.grille.vmax,e.grille.nv]=[4,20,5,2000,6000,5];const n=normaliser(e),q=n.matieres.find(m=>m.nom==='Carton ép. 1');return [q.puissance,q.teste,n.decoupe.puissance,n.grille.pmax].join();};return [f(2,false,70),f(2,true,70),f(2,false,65),f(3,false,70)];});
+    test('grilles : anciennes valeurs mises à jour',anc.join('|')==='90,true,90,40|70,true,70,40|65,false,65,40|70,false,70,20',anc);
     test('grilles : pas de débordement',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   // Tableau à cadres : une image de 3 cadres, une phase par cadre
@@ -951,6 +954,12 @@ if(!PARTIE){
     await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.panneau.h===2400);await p.waitForTimeout(900);
     const g=await p.evaluate(()=>{const X=n=>etat.images[n].c.flat().filter((_,i)=>i%2===0);return {n:res.positions.length,nh:etat.barres.nh,croix:res.positions.map(q=>q.croix.length),motifs:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),tb:res.tombent.length,mi:res.minces.length,pareil:JSON.stringify(etat.images[0].c)===JSON.stringify(etat.images[6].c),mir:Math.abs(Math.min(...X(0))+Math.max(...X(3))-etat.images[0].l)<0.2&&JSON.stringify(etat.images[0].c)!==JSON.stringify(etat.images[3].c),d:res.positions.flatMap((_,i)=>['coupe','vide',...(i?['controle']:[])].flatMap(k=>fichierPosition(etat,res,i,k).defauts))};});
     test('cadres : 7 phases, 6 barres, croix partout',g.n===7&&g.nh===6&&g.croix.join()==='2,2,2,2,2,2,0',JSON.stringify(g));test('cadres : dessins répétés dans l’ordre',g.motifs.join()==='4,6,8,4,6,8,4'&&g.pareil&&g.mir,JSON.stringify(g));test('cadres : 2400 solide et relu',!g.tb&&!g.mi&&!g.d.length,JSON.stringify(g));
+    // Dessins prêts : la tête en carton et le dragon en papier
+    for(const [v,l,h,n,pu,vi,mat] of [['tete',380,334,1,90,1400,'Carton ép. 1'],['entier',390,2400,7,35,2000,'Papier ultra fin']]){
+      await p.locator('#debut').getByRole('button',{name:'Dessins prêts'}).click();await p.getByLabel('Dessin',{exact:true}).selectOption(v);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(h=>etat.panneau.h===h,h);await p.waitForTimeout(1200);if(CAP)await p.screenshot({path:CAP+'/dragon_'+v+'.png'});
+      const g=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);return {l:etat.panneau.l,n:res.positions.length,d:etat.decoupe,tb:res.tombent.length,mi:res.minces.length,b:etat.machine.bords,trous:res.trous.length,t:res.positions.map(q=>q.t),r:res.alertes.filter(a=>a.niveau==='rouge').map(a=>a.texte),meme:calculer(e).cle===res.cle,def:res.positions.flatMap((_,i)=>fichierPosition(etat,res,i,'coupe').defauts)};});
+      test('dessins prêts : '+v,g.l===l&&g.n===n&&g.d.puissance===pu&&g.d.vitesse===vi&&g.d.matiere===mat&&g.b===(v==='entier')&&!g.tb&&!g.mi&&!g.r.length&&!g.def.length&&g.meme&&g.trous===(v==='tete'?49:227),JSON.stringify(g));
+    }
     // Panneau en échelle : 7 cadres qui se touchent, image très haute
     const ech=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=3730;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,600,3730);x.fillStyle='#000';x.fillRect(30,30,540,3670);
       for(let i=0;i<7;i++){const y=60+i*520;x.fillStyle='#fff';x.fillRect(70,y,460,490);x.fillStyle='#000';for(let k=0;k<=i;k++)x.fillRect(100+k*60,y,24,490);}return c.toDataURL().split(',')[1];});
