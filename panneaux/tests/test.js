@@ -904,9 +904,9 @@ if(!PARTIE){
     await p.locator('#debut').getByRole('button',{name:'Grilles de test'}).click();const choisir=async(n,v)=>{await p.getByLabel(n,{exact:true}).selectOption(v);await p.waitForTimeout(350);};
     for(const k of await p.evaluate(()=>Object.keys(GRILLES))){
       await choisir('Matière à tester',k);
-      const q=await p.evaluate(k=>['decoupe','gravure','deux'].map(ph=>{const e=JSON.parse(JSON.stringify(etat));e.grille.phase=ph;return [false,true].flatMap(ch=>['coin','centre'].map(o=>{e.grille.chiffres=ch;e.machine.origine=o;const f=fichierGrille(e),M=GRILLES[k];return {nom:f.nom,d:f.defauts,l:f.g.l,h:f.g.h,b:f.g.blocs.map(b=>b.quoi).join(),t:f.texte,n:f.g.carres.length,mat:etat.matieres.some(m=>m.nom===M.nom),dt:f.g.duree};}));}).flat(),k);
+      const q=await p.evaluate(k=>['decoupe','gravure','deux','fine'].map(ph=>{const e=JSON.parse(JSON.stringify(etat));e.grille.phase=ph;return [false,true].flatMap(ch=>['coin','centre'].map(o=>{e.grille.chiffres=ch;e.machine.origine=o;const f=fichierGrille(e),M=GRILLES[k];return {nom:f.nom,d:f.defauts,l:f.g.l,h:f.g.h,b:f.g.blocs.map(b=>b.quoi).join(),t:f.texte,n:f.g.carres.length,mat:etat.matieres.some(m=>m.nom===M.nom),dt:f.g.duree};}));}).flat(),k);
       test('grilles : fichiers sûrs '+k,q.every(x=>!x.d.length&&x.l<=200&&x.h<=200&&x.mat&&x.dt<1500&&/^Grille_[A-Za-z0-9_]+\.nc$/.test(x.nom)),JSON.stringify(q.map(x=>[x.nom,x.d,x.l,x.h,x.dt])));
-      test('grilles : phases '+k,/^p|fin/.test(k)?q.every(x=>x.b==='decoupe'):q[0].b==='decoupe'&&q[4].b==='gravure'&&q[8].b==='gravure,decoupe',q.map(x=>x.b));
+      test('grilles : phases '+k,/^p|fin/.test(k)?q.every(x=>x.b==='decoupe'):q[0].b==='decoupe'&&q[4].b==='gravure'&&q[8].b==='gravure,decoupe'&&q[12].b==='gravure,gravure'&&q[12].n===56&&/ecart entre les traits 0.1, 0.15, 0.2, 0.25 mm/.test(q[12].t)&&/gravure_approfondie/.test(q[12].nom),q.map(x=>x.b));
     }
     await choisir('Matière à tester','p80');test('grilles : papier sans gravure',!await p.getByLabel('Phase',{exact:true}).isVisible()&&!await p.getByLabel('Écrire les chiffres').isChecked());
     test('grilles : rien à garder avant de choisir',await p.getByRole('button',{name:'Garder ce réglage'}).isDisabled());
@@ -915,6 +915,11 @@ if(!PARTIE){
     await choisir('Matière à tester','c2');await choisir('Phase','deux');const[d]=await Promise.all([p.waitForEvent('download'),(async()=>{await p.getByRole('button',{name:'G-code de la grille'}).click();await p.getByRole('button',{name:'✓ Valider'}).click();})()]);
     const x=fs.readFileSync(await d.path(),'utf8');test('grilles : fichier des deux phases',d.suggestedFilename()==='Grille_Carton_ep_2_gravure_et_decoupe.nc'&&x.indexOf('Gravure, colonnes')<x.indexOf('Decoupe, colonnes'),d.suggestedFilename());
     await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.screenshot({path:CAP+'/grille_carton.png'});
+    // Gravure approfondie : les écarts gravés sont bien ceux annoncés, et le réglage passe à la gravure de photo
+    await choisir('Phase','fine');const fi=await p.evaluate(()=>{const f=fichierGrille(etat);return {t:f.texte,c:f.g.carres.map(c=>[c.s,c.f,c.ecart])};}),fb=lireNc(fi.t).boucles.filter(b=>b.length>50),ecr=b=>{const y=[...new Set(b.map(q=>q[1]))];return Math.round((y[1]-y[0])*100)/100;};
+    test('grilles : gravure approfondie',fb.length===56&&fi.c.every(([s,,k])=>fb.filter(b=>b.S===s*10&&Math.abs(ecr(b)-k)<0.02).length>=1),JSON.stringify(fb.map(b=>[b.S,ecr(b)])));
+    await p.getByRole('button',{name:'Gravure 12 % 3000 mm/min, traits tous les 0,15 mm',exact:true}).click();if(CAP){await p.waitForTimeout(600);await p.locator('details',{has:p.locator('.apercu.grilles')}).screenshot({path:CAP+'/grille_fine.png'});}await p.getByRole('button',{name:'Garder ce réglage'}).click();await p.waitForTimeout(300);
+    test('grilles : réglage de photo gardé',await p.evaluate(()=>{const o=lirePhoto();return o.pmax===12&&o.vitesse===3000&&o.pas===0.15&&o.pmin<o.pmax&&etat.barres.puissance===12;}));await choisir('Phase','deux');
     // Départ, tour de la grille et test de placement
     test('grilles : départ montré',await p.locator('.apercu.grilles .depart').count()===1&&/coin avant gauche.*14 mm à droite et 8 mm/.test(await p.locator('details',{has:p.locator('.apercu.grilles')}).innerText()));
     const q2=await p.evaluate(()=>['coin','centre'].flatMap(o=>[['laser','eteint'],['laser','faible'],['croix','faible']].map(([v,t])=>{const e=JSON.parse(JSON.stringify(etat));Object.assign(e.machine,{origine:o,viseur:v,tour:t,vx:v==='croix'?12:0,vy:v==='croix'?-7:0});
@@ -931,6 +936,8 @@ if(!PARTIE){
     // Anciennes sauvegardes : valeurs jamais essayées remplacées, les tiennes gardées
     const anc=await p.evaluate(()=>{const f=(v,t,s)=>{const e=JSON.parse(JSON.stringify(etatDepart()));e.version=v;const m=e.matieres.find(m=>m.nom==='Carton ép. 1');Object.assign(m,{puissance:s,vitesse:1400,teste:t});e.decoupe=Object.assign({matiere:m.nom},extraire(m));e.grille.modele='fin';[e.grille.pmin,e.grille.pmax,e.grille.np,e.grille.vmin,e.grille.vmax,e.grille.nv]=[4,20,5,2000,6000,5];const n=normaliser(e),q=n.matieres.find(m=>m.nom==='Carton ép. 1');return [q.puissance,q.teste,n.decoupe.puissance,n.grille.pmax].join();};return [f(2,false,70),f(2,true,70),f(2,false,65),f(3,false,70)];});
     test('grilles : anciennes valeurs mises à jour',anc.join('|')==='90,true,90,40|70,true,70,40|65,false,65,40|70,false,70,20',anc);
+    const an4=await p.evaluate(()=>{const f=(v,k,d,s)=>{const e=JSON.parse(JSON.stringify(etatDepart()));e.version=v;const m=e.matieres.find(m=>m.nom==='Carton ép. '+k);Object.assign(m,{puissance:s[0],vitesse:s[1]});e.grille.modele='c'+k;['pmin','pmax','np','vmin','vmax','nv'].forEach((c,i)=>{e.grille[c]=d[i];});const n=normaliser(e),q=n.matieres.find(m=>m.nom==='Carton ép. '+k);return [q.puissance,q.vitesse,n.grille.vmin,n.grille.nv].join();};return [f(3,2,[60,100,5,400,1200,5],[80,800]),f(3,3,[70,100,4,200,800,4],[90,400]),f(4,2,[60,100,5,400,1200,5],[80,800]),f(3,2,[60,100,5,500,1200,5],[80,700])].join('|');});
+    test('grilles : cartons 2 et 3 mis à jour',an4==='90,600,300,5|90,350,200,5|80,800,400,5|80,700,500,5',an4);
     test('grilles : pas de débordement',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
   }
   // Tableau à cadres : une image de 3 cadres, une phase par cadre
