@@ -1,5 +1,5 @@
-// ⌚ Mini-appli « Journal » 1.0.0 (27/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
-//  - Tennis : comptage coup droit / revers / service, ecran allume ou eteint ; paquets « coupL » comme l'appli Coups et l'extension.
+// ⌚ Mini-appli « Journal » 1.0.1 (27/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+//  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //  - Muscu : le telephone commande la serie (GET /etat → reps), la montre envoie ses mesures, GO / FIN / -1 OK +1.
 //  - Fantome : chiffres du telephone (GPS du Journal), donc telephone sur soi.
 //  - Boire : eau, erable, raisin ; la derniere prise peut etre annulee.
@@ -23,7 +23,7 @@ function lire(k, d) { try { const v = ls ? ls.getItem(k) : undefined; return v =
 function ecrire(k, v) { try { if (ls) ls.setItem(k, JSON.stringify(v)) } catch (e) {} }
 
 let page = null, ecran = 'accueil', retour = 'accueil', vue = [], w = {}, cle = ''
-let minuteur = null, battu = 0, veille = lire('veille', false), modele = lire('modele', null)
+let minuteur = null, battu = 0, modele = lire('modele', null)
 // lien avec le telephone
 let demEnCours = false, demMs = 0, demNo = 0, ko = 0, vuTel = false, etat = null, autoVu = 0
 let file = lire('file', []), coupsFile = lire('coupsFile', []), envoiEnCours = false, envoiMs = 0, envoiNo = 0, envoiApres = 0
@@ -86,7 +86,7 @@ Page(
       try {
         page = this; ecran = 'accueil'; cle = ''
         const g = lire('ten', null)
-        if (g && Date.now() - g.der < REPRISE) { ten = CO.reprendre(g, Date.now(), modele); ten.enPause = false; capteursOui(); lumiere(veille ? 'veille' : 'allume'); ecran = 'tennis' }
+        if (g && Date.now() - g.der < REPRISE) { ten = CO.reprendre(g, Date.now(), modele); ten.enPause = false; capteursOui(); lumiere('allume'); ecran = 'tennis' }
         else { if (g) this.verser(g); lumiere('') }
         this.dessiner(); this.modele()
         if (!minuteur) minuteur = setInterval(() => this.battre(), 1000)
@@ -169,7 +169,7 @@ Page(
     /* ---------- ecrans ---------- */
     aller(e) { if (e === 'boire' && ecran !== 'boire') { retour = ecran; boireMs = Date.now(); dernierePrise = null } ecran = e; this.dessiner(); this.maj() },
     dessiner() {
-      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph : 'non') : '', ecran === 'tennisReglage' ? veille : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : ''].join('|')
+      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : ''].join('|')
       if (c === cle) return
       cle = c; vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {}
       if (!ten && !rep) { const m = ecran === 'fantome' ? 'veille' : ''; if (m !== ecranMode) lumiere(m) }
@@ -191,16 +191,16 @@ Page(
 
     /* ---------- 🎾 tennis ---------- */
     versTennis() { if (rep) { this.aller('muscu'); return } if (!ten) this.tenDebut(etat && etat.seance && etat.act === 'tennis' ? etat.debut : 0); this.aller('tennis') },
-    tenDebut(seance) { ten = CO.nouveau(seance || 0, Date.now(), modele, batterie()); tenFinDem = 0; tenArretTel = 0; capteursOui(); lumiere(veille ? 'veille' : 'allume'); vibrer(300); this.tenPaquet(false) },
-    tenPaquet(fin) { CO.paquet(ten, Date.now(), { bat: [ten.bat0, batterie()], veille, cap: cap(), ext: 0, mini: 1 }, fin); this.garderTen() },
+    tenDebut(seance) { ten = CO.nouveau(seance || 0, Date.now(), modele, batterie()); tenFinDem = 0; tenArretTel = 0; capteursOui(); lumiere('allume'); vibrer(300); this.tenPaquet(false) },
+    tenPaquet(fin) { CO.paquet(ten, Date.now(), { bat: [ten.bat0, batterie()], veille: false, cap: cap(), ext: 0, mini: 1 }, fin); this.garderTen() },
     garderTen() { if (ten) { tenGarde = Date.now(); ecrire('ten', CO.aGarder(ten)) } },
     // une partie finie ou trop vieille : ses coups partent quand le telephone repond
-    verser(g) { if (g.cours && g.cours.length) CO.paquet(g, g.der, { bat: [g.bat0, null], veille, cap: 'ag', ext: 0, mini: 1 }, false); coupsFile = coupsFile.concat(CO.aGarder(g).att).slice(-200); ecrire('coupsFile', coupsFile); ecrire('ten', null) },
+    verser(g) { if (g.cours && g.cours.length) CO.paquet(g, g.der, { bat: [g.bat0, null], veille: false, cap: 'ag', ext: 0, mini: 1 }, false); coupsFile = coupsFile.concat(CO.aGarder(g).att).slice(-200); ecrire('coupsFile', coupsFile); ecrire('ten', null) },
     tenTic(now) {
       if (tenFinDem && now - tenFinDem > 4000) tenFinDem = 0
       if (ten.cours.length >= 10 || now - ten.dPaquet >= 60000) this.tenPaquet(false)
       else if (ten.cours.length && now - tenGarde > 15000) this.garderTen()
-      if (!veille && Math.floor((now - ten.debut) / 1000) % 240 === 0) lumiere('allume')
+      if (Math.floor((now - ten.debut) / 1000) % 240 === 0) lumiere('allume')
     },
     tenFin(main) {
       if (main) finPour = ten.seance || (etat && etat.seance && etat.act === 'tennis' ? etat.debut : 0)
@@ -212,8 +212,8 @@ Page(
       const c = (x, y, nom, col) => { T(x, y, 170, 28, 24, col, nom); return T(x, y + 26, 170, 76, 68, 0xffffff, '0') }
       w.D = c(64, 64, 'Coup droit', 0x81c784); w.R = c(246, 64, 'Revers', 0x64b5f6); w.S = c(64, 178, 'Service', 0xffd54f); w.A = c(246, 178, 'Autres', 0x9e9e9e)
       w.tot = T(80, 288, 320, 42, 34, 0xffffff, '')
-      B(78, 340, 100, 70, 26, BLEU, 'Boire', () => this.aller('boire')); B(190, 340, 100, 70, 26, GRIS, 'Ecran', () => this.aller('tennisReglage'))
-      B(302, 340, 100, 70, 28, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('tennisFin') })
+      B(78, 340, 156, 70, 30, BLEU, 'Boire', () => this.aller('boire'))
+      B(246, 340, 156, 70, 30, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('tennisFin') })
       w.info = T(115, 416, 250, 28, 20, 0x9e9e9e, '')
     },
     m_tennis(now) {
@@ -222,12 +222,6 @@ Page(
       dire(w.tot, tenFinDem ? 'Touche encore Fin' : 'Total ' + somme(ten.tot)); teinte(w.tot, tenFinDem ? 0xffb300 : 0xffffff)
       const mal = !gyro ? 'Capteurs refuses' : ten.n === 0 && now - ten.debut > 5000 ? 'Capteurs muets' : now - ten.der > 5000 ? 'Capteurs arretes' : ''
       dire(w.info, mal || (ko >= 2 ? 'Telephone absent, je garde' : ten.att.length > 2 ? ten.att.length + ' envois en attente' : ten.seance ? 'Lie au telephone' : 'Lance Tennis au tel.')); teinte(w.info, mal || !ten.seance ? 0xffb300 : 0x9e9e9e)
-    },
-    v_tennisReglage() {
-      T(90, 60, 300, 44, 34, 0xffffff, 'Ecran')
-      const choix = (v) => { veille = v; ecrire('veille', v); if (ten) { CO.pause(ten, Date.now(), v ? 2 : 3); lumiere(v ? 'veille' : 'allume') } this.aller('tennis') }
-      B(80, 130, 320, 90, 34, veille ? GRIS : VERT, 'Reste allume', () => choix(false)); B(80, 236, 320, 90, 34, veille ? VERT : GRIS, 'S\'eteint', () => choix(true))
-      B(150, 350, 180, 66, 28, GRIS, 'Retour', () => this.aller('tennis'))
     },
     v_tennisFin() {
       const t = tenBilan ? tenBilan.tot : { D: 0, R: 0, S: 0, A: 0 }

@@ -73,7 +73,7 @@ public class LienMontre {
         String rep;
         if (ligne1.startsWith("POST /montre") && (corps.contains("\"type\":\"coup\"") || corps.contains("\"type\":\"coupL\""))) {   // 🎾 enregistreur de coups : gros paquets, gardés à part
             rep = EnregCoups.recevoir(app, corps);
-            if (corps.contains("\"type\":\"coupL\"")) { ServiceSeance.montreContact(EnregCoups.plusRecente(corps)); if (EnregCoups.finie(corps)) ServiceSeance.montreFinie(); }   // ⌚ essai 135 : la montre compte dans cette séance
+            if (corps.contains("\"type\":\"coupL\"")) { ServiceSeance.montreContact(EnregCoups.plusRecente(corps)); ServiceSeance.montreDelaiCourt(corps.contains("\"mini\":1")); if (EnregCoups.finie(corps)) ServiceSeance.montreFinie(); }   // ⌚ essai 135 : la montre compte dans cette séance
         } else if (ligne1.startsWith("POST /montre")) {
             org.json.JSONArray recusTest = new org.json.JSONArray();   // 🧪 notes du Test montre : confirmées à la montre, jamais rangées
             String vrai = sansTest(corps, recusTest);

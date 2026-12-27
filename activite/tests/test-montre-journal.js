@@ -1,4 +1,4 @@
-/* ⌚ Mini-appli « Journal » 1.0.0 : la vraie page tourne avec une fausse montre et un faux téléphone (tennis, muscu, fantôme, boire). node activite/tests/test-montre-journal.js */
+/* ⌚ Mini-appli « Journal » 1.0.1 : la vraie page tourne avec une fausse montre et un faux téléphone (tennis, muscu, fantôme, boire). node activite/tests/test-montre-journal.js */
 "use strict";
 const path = require("path"), fs = require("fs"), os = require("os"), assert = require("assert"), { pathToFileURL } = require("url"), racine = path.join(__dirname, "..", ".."), N = require("../noyau.js");
 let n = 0; const ok = (t) => { n++; console.log("✅ " + t); }, lire = (f) => fs.readFileSync(path.join(racine, f), "utf8");
@@ -32,10 +32,10 @@ let n = 0; const ok = (t) => { n++; console.log("✅ " + t); }, lire = (f) => fs
 
   /* 🎾 le test du 27/12 : téléphone d'abord, écran éteint au milieu, séance du téléphone arrêtée avant la montre */
   const d1 = M.now; M.etat = { seance: true, act: "tennis", debut: d1, gourde: "eau" }; await passer(4000); doit(/Coup droit/, /Lie au telephone/); rond("tennis"); assert.strictEqual(M.setPageBrightTime.brightTime, 600000); await jouer("DDDRR"); doit(/^3$/, /^2$/, /Total 5/); ok("séance Tennis du téléphone : la page s'ouvre et compte toute seule");
-  bouton(/^Ecran$/); rond("réglage"); bouton(/eteint/); assert.strictEqual(M.setPageBrightTime.brightTime, 10000); assert.strictEqual(M.setWakeUpRelaunch.relaunch, true); M.dort = true; await jouer("DDDRRRSSSSSS"); assert.strictEqual(N.coupsPartie(coups()).l.length, 10); M.dort = false; await passer(2000); doit(/Total 17/); ok("écran éteint, minuteur arrêté : les coups sont comptés et envoyés");
+  assert.ok(!voir(/Ecran|eteint/)); assert.strictEqual(M.setWakeUpRelaunch.relaunch, true); M.dort = true; await jouer("DDDRRRSSSSSS"); assert.strictEqual(N.coupsPartie(coups()).l.length, 10); M.dort = false; await passer(2000); doit(/Total 17/); ok("minuteur arrêté, écran toujours réglé sur allumé : les coups sont comptés et envoyés");
   bouton(/^Boire$/); rond("boire"); bouton(/^Eau/); await passer(12000); doit(/Coup droit/); assert.ok(M.notes.some(x => x.type === "boisson" && x.k === "eau" && x.ml === 50)); ok("boire pendant le tennis, retour tout seul");
   M.etat = { seance: false }; await passer(9000); doit(/Termine/, /Total 17/, /Tout est sur le telephone/); rond("fin"); assert.strictEqual(M.g, null); const P = N.coupsPartie(coups()); assert.ok(P.finie && P.mini && !P.manque); assert.strictEqual(P.l.map(x => x[1]).join(""), "DDDRRDDDRRRSSSSSS"); ok("séance du téléphone arrêtée d'abord : la montre se termine et tout est arrivé");
-  const R = { debut: d1, fin: P.fin, l: [] }; assert.ok(N.coupsRanger(R, [P])); const t = N.lignesTennis(R).join("\n"); assert.ok(/mini-appli Journal/.test(t) && /réglage de l'écran : s'éteint/.test(t) && !/undefined|NaN/.test(t), t); ok("rapport : nom de la mini-appli et réglage de l'écran");
+  const R = { debut: d1, fin: P.fin, l: [] }; assert.ok(N.coupsRanger(R, [P])); const t = N.lignesTennis(R).join("\n"); assert.ok(/mini-appli Journal/.test(t) && /réglage de l'écran : reste allumé/.test(t) && !/undefined|NaN/.test(t), t); ok("rapport : nom de la mini-appli et réglage de l'écran");
   bouton(/^OK$/); doit(/^Tennis$/);
 
   /* Fin touché sur la montre : pas de reprise automatique, même si le téléphone continue */

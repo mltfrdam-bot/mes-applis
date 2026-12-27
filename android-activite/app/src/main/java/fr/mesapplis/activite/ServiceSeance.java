@@ -706,6 +706,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         s.suiviMontre.contact(e.debut, System.currentTimeMillis(), partie >= e.debut - 5000 && partie > 0);
     }
     /** « Fin » touché sur la montre pendant que la séance du téléphone continue : plus d'alerte « montre muette ». */
+    static void montreDelaiCourt(boolean oui) { ServiceSeance s = actif; if (s != null) s.suiviMontre.court(oui); }
     static void montreFinie() { ServiceSeance s = actif; if (s != null && s.enr != null) s.suiviMontre.finie(s.enr.debut); }
     private void montreSeconde(long maintenant) {
         Enregistreur e = enr; if (!tennis(e) || NoteVocale.actif != null) return;
