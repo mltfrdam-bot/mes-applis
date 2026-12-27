@@ -1,0 +1,57 @@
+{
+  "configVersion": "v3",
+  "app": {
+    "appId": 1094755,
+    "appName": "Journal",
+    "appType": "app",
+    "version": {
+      "code": 1,
+      "name": "1.0.0"
+    },
+    "icon": "icon.png",
+    "vender": "frederic",
+    "description": "Tennis, muscu, fantome et boisson du Journal ESSAI, sans sport Zepp"
+  },
+  "permissions": [
+    "device:os.accelerometer",
+    "device:os.gyroscope",
+    "device:os.local_storage"
+  ],
+  "runtime": {
+    "apiVersion": {
+      "compatible": "1.0",
+      "target": "1.0",
+      "minVersion": "3.0"
+    }
+  },
+  "debug": false,
+  "targets": {
+    "common": {
+      "module": {
+        "page": {
+          "pages": [
+            "page/home/index.page"
+          ]
+        },
+        "app-side": {
+          "path": "app-side/index"
+        }
+      },
+      "platforms": [
+        {
+          "st": "r"
+        }
+      ],
+      "designWidth": 480
+    }
+  },
+  "i18n": {
+    "fr-FR": {
+      "appName": "Journal"
+    },
+    "en-US": {
+      "appName": "Journal"
+    }
+  },
+  "defaultLanguage": "fr-FR"
+}

@@ -12,4 +12,5 @@ test("fermée 9 s puis rouverte : aucune alerte", () => assert.strictEqual(z(100
 test("muette : alerte à 30 s, rappels toutes les 2 min, 3 au plus", () => assert.strictEqual(z(900, "C5", "E8-101/3")[0], "131:1 251:1 371:1"));
 test("retour annoncé une fois, puis nouvelle alerte possible", () => assert.strictEqual(z(300, "C5", "E8-101/3", "E170-200/3")[0], "131:1 170:2 230:1"));
 test("rapport : silences avec heure et durée ; nouvelle séance = remise à zéro", () => { const r = z(200, "C5", "E8-101/3", "E170-200/3"); assert.ok(/entendue 44 fois . silences de 15 s ou plus : 1 \(\d\d:\d\d:\d\d pendant 69 s\)/.test(r[1]), r[1]); assert.strictEqual(r[2], "0"); });
+test("Fin touché sur la montre : plus d'alerte ; nouvelle partie = surveillance reprise", () => { const r = z(600, "C5", "E8-101/3", "F102", "E105"); assert.strictEqual(r[0], ""); assert.ok(/: aucun/.test(r[1]), r[1]); assert.strictEqual(z(300, "C5", "F10", "C200")[0], "230:1"); });
 console.log("Montre muette : " + n + " tests réussis");

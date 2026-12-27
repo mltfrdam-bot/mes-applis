@@ -73,7 +73,7 @@ public class LienMontre {
         String rep;
         if (ligne1.startsWith("POST /montre") && (corps.contains("\"type\":\"coup\"") || corps.contains("\"type\":\"coupL\""))) {   // 🎾 enregistreur de coups : gros paquets, gardés à part
             rep = EnregCoups.recevoir(app, corps);
-            if (corps.contains("\"type\":\"coupL\"")) ServiceSeance.montreContact(EnregCoups.plusRecente(corps));   // ⌚ essai 135 : la montre compte dans cette séance
+            if (corps.contains("\"type\":\"coupL\"")) { ServiceSeance.montreContact(EnregCoups.plusRecente(corps)); if (EnregCoups.finie(corps)) ServiceSeance.montreFinie(); }   // ⌚ essai 135 : la montre compte dans cette séance
         } else if (ligne1.startsWith("POST /montre")) {
             org.json.JSONArray recusTest = new org.json.JSONArray();   // 🧪 notes du Test montre : confirmées à la montre, jamais rangées
             String vrai = sansTest(corps, recusTest);
@@ -185,7 +185,7 @@ public class LienMontre {
                 if (type.equals("boisson")) {   // ⌚ écran sport (essai 99) : dans la séance en cours, sinon simple eau au carnet
                     int ml = n.optInt("ml", 0); if (ml <= 0) continue;
                     if (ServiceSeance.boireMontre(n.optString("k", "eau"), ml, ts)) { recus.put(id); deja.add(id); vus.put(id); continue; }
-                    x.put("type", "eau").put("ml", ml);
+                    x = ServiceSeance.boissonHorsSeance(app, n.optString("k", "eau"), ml, ts);
                 } else if (type.equals("eau")) { int ml = n.has("ml") ? n.optInt("ml") : (int) Math.round(n.optDouble("cl", 0) * 10); if (ml <= 0) continue; x.put("type", "eau").put("ml", ml); }
                 else if (type.equals("fav")) x.put("type", "fav").put("fid", n.optString("fid")).put("nom", n.optString("nom")).put("q", n.optDouble("q", 1));
                 else continue;

@@ -1,0 +1,12 @@
+{
+  "name": "journal",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Montre Amazfit : mini-appli Journal (tennis, muscu, fantome, boire) vers le Journal ESSAI",
+  "devDependencies": {
+    "@zeppos/device-types": "^3.0.0"
+  },
+  "dependencies": {
+    "@zeppos/zml": "0.0.27"
+  }
+}

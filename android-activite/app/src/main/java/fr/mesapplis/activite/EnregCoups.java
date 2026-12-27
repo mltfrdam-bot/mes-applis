@@ -112,6 +112,10 @@ final class EnregCoups {
         return r.toString();
     }
 
+    /** Le dernier de ces paquets termine-t-il la partie ? */
+    static boolean finie(String corps) {
+        try { JSONArray l = new JSONObject(corps).getJSONArray("notes"); JSONObject n = l.getJSONObject(l.length() - 1); return "coupL".equals(n.optString("type")) && n.optLong("fin") > 0; } catch (Exception e) { return false; }
+    }
     /** Début de la partie la plus récente dans ces paquets (0 si aucune). */
     static long plusRecente(String corps) {
         long m = 0; try { JSONArray l = new JSONObject(corps).getJSONArray("notes"); for (int i = 0; i < l.length(); i++) { JSONObject n = l.getJSONObject(i); if ("coupL".equals(n.optString("type"))) m = Math.max(m, n.optLong("t")); } } catch (Exception ignored) {}

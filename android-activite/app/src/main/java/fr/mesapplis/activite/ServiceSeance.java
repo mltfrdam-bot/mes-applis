@@ -705,6 +705,8 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         ServiceSeance s = actif; Enregistreur e = s == null ? null : s.enr; if (!tennis(e)) return;
         s.suiviMontre.contact(e.debut, System.currentTimeMillis(), partie >= e.debut - 5000 && partie > 0);
     }
+    /** « Fin » touché sur la montre pendant que la séance du téléphone continue : plus d'alerte « montre muette ». */
+    static void montreFinie() { ServiceSeance s = actif; if (s != null && s.enr != null) s.suiviMontre.finie(s.enr.debut); }
     private void montreSeconde(long maintenant) {
         Enregistreur e = enr; if (!tennis(e) || NoteVocale.actif != null) return;
         int r = suiviMontre.seconde(e.debut, maintenant); if (r == SuiviMontre.RIEN) return;
@@ -824,14 +826,24 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
 
     /* ⌚ Une gorgée notée sur la montre pendant la séance : même chemin que le bouton « boisson » de la manette
        (carnet + événement de séance rangé par la page). k = "eau" ou "gourde" (boisson d'effort choisie dans le Journal). Faux si pas de séance. */
+    /** La prise du carnet : eau, ou boisson sucrée (érable, gourde réglée) avec ses calories et son sucre. */
+    private static org.json.JSONObject boissonNote(org.json.JSONObject c, String k, int ml, long ts, String note) throws Exception {
+        String type = "erable".equals(k) ? "erable" : "gourde".equals(k) ? c.optString("gourde", "eau") : "eau";   // ⌚ 2.0.0 : bouton « Erable » direct
+        double su = "eau".equals(type) ? 0 : c.optDouble("s", 0);
+        org.json.JSONObject o = new org.json.JSONObject().put("ts", ts).put("ml", ml).put("type", type).put("note", note);
+        if (!"eau".equals(type)) o.put("kcal", Math.round(ml * su * 4)).put("glucides", Math.round(ml * su * 10) / 10.0);
+        return o;
+    }
+    /** Hors séance (mini-appli Journal, 27/12/2026) : l'érable reste de l'érable, avant il devenait de l'eau. */
+    static org.json.JSONObject boissonHorsSeance(android.content.Context app, String k, int ml, long ts) throws Exception {
+        return boissonNote(new org.json.JSONObject(app.getSharedPreferences("reglages", MODE_PRIVATE).getString("manettes", "{}")), k, ml, ts, "⌚ Montre");
+    }
+
     static boolean boireMontre(String k, int ml, long ts) {
         ServiceSeance s = actif; if (s == null || s.enr == null || ml <= 0) return false;
         try {
-            org.json.JSONObject c = s.cfgManettes();
-            String type = "erable".equals(k) ? "erable" : "gourde".equals(k) ? c.optString("gourde", "eau") : "eau";   // ⌚ 2.0.0 : bouton « Erable » direct
-            double su = "eau".equals(type) ? 0 : c.optDouble("s", 0), sl = "eau".equals(type) ? 0 : c.optDouble("sl", 0);
-            org.json.JSONObject o = new org.json.JSONObject().put("ts", ts).put("ml", ml).put("type", type).put("note", "Pendant la séance (⌚ montre)");
-            if (!"eau".equals(type)) o.put("kcal", Math.round(ml * su * 4)).put("glucides", Math.round(ml * su * 10) / 10.0);
+            org.json.JSONObject c = s.cfgManettes(), o = boissonNote(c, k, ml, ts, "Pendant la séance (⌚ montre)");
+            String type = o.getString("type"); double su = "eau".equals(type) ? 0 : c.optDouble("s", 0), sl = "eau".equals(type) ? 0 : c.optDouble("sl", 0);
             if (!RappelEau.noter(s, o.toString())) return false;
             android.content.SharedPreferences r = s.getSharedPreferences("reglages", MODE_PRIVATE);
             org.json.JSONArray l = new org.json.JSONArray(r.getString("manetteEvts", "[]"));
