@@ -20,7 +20,7 @@ namespace Doublons.Noyau
         {
             try
             {
-                if (_flux == null) Ouvrir();
+                if (_flux == null) OuvrirFlux();
                 int total = 0;
                 while (total < tampon.Length)
                 {
@@ -41,13 +41,20 @@ namespace Doublons.Noyau
         {
             try
             {
-                if (_flux == null) Ouvrir();
+                if (_flux == null) OuvrirFlux();
                 return Systeme.Identite(_flux.SafeFileHandle);
             }
             catch (Exception e) when (EstErreurDisque(e)) { throw new FichierEcarteException(_f, Raison(e)); }
         }
 
-        private void Ouvrir()
+        /// <summary>Ouvre et bloque le fichier : il ne peut plus être modifié ni effacé tant qu'il n'est pas refermé.</summary>
+        public void Ouvrir()
+        {
+            try { OuvrirFlux(); }
+            catch (Exception e) when (EstErreurDisque(e)) { throw new FichierEcarteException(_f, Raison(e)); }
+        }
+
+        private void OuvrirFlux()
         {
             // FileShare.Read : l'ouverture échoue si un autre programme est en train d'écrire dedans.
             _flux = new FileStream(Systeme.CheminLong(_f.Chemin), FileMode.Open, FileAccess.Read, FileShare.Read, 4096, FileOptions.SequentialScan);

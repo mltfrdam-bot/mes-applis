@@ -16,7 +16,7 @@ namespace Doublons
             Application.SetCompatibleTextRenderingDefault(false);
             Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
             Application.ThreadException += (s, e) =>
-                MessageBox.Show("Une erreur est survenue. Aucun fichier n'a été modifié.\n\n" + e.Exception, "Doublons", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                MessageBox.Show("Une erreur est survenue. Rien n'est supprimé définitivement. Copiez ce texte pour Claude.\n\n" + e.Exception, "Doublons", MessageBoxButtons.OK, MessageBoxIcon.Error);
             string donnees = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Doublons");
             Application.Run(new FenetrePrincipale(donnees));
         }

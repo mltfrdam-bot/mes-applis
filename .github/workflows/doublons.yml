@@ -48,6 +48,6 @@ jobs:
           name: "Doublons pour PC (dernière version)"
           body: |
             **Doublons.exe** : pour Windows 10 ou 11, rien à installer. Version 1.0.${{ github.run_number }}.
-            Étape 1 : analyse seule. Cette version ne supprime aucun fichier.
+            Étape 2 : mise à la corbeille de Windows (choix à la main) et restauration.
           files: Doublons.exe
           make_latest: false

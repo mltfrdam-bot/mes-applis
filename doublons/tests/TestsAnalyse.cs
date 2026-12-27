@@ -9,7 +9,7 @@ namespace Doublons.Tests
 {
     public class TestsAnalyse : Bac
     {
-        // ----- Règle 2 : l'étape 1 ne touche à aucun fichier -----
+        // ----- Règle 2 : l'analyse ne touche à aucun fichier -----
 
         [Fact]
         public void Regle2_LAnalyseNeModifieAucunFichier()

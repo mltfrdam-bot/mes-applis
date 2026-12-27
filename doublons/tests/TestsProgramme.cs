@@ -40,7 +40,8 @@ namespace Doublons.Tests
         {
             using (var m = Programme())
             {
-                string[] permis = { "FindFirstFileW", "FindClose", "GetFileInformationByHandle", "SHCreateItemFromParsingName", "DeleteObject" };
+                string[] permis = { "FindFirstFileW", "FindClose", "GetFileInformationByHandle", "SHCreateItemFromParsingName", "DeleteObject",
+                    "SHQueryRecycleBinW", "GetVolumePathNameW", "GetVolumeNameForVolumeMountPointW" };
                 var appels = m.GetTypes().SelectMany(t => t.Methods).Where(x => x.IsPInvokeImpl).Select(x => x.PInvokeInfo.EntryPoint).ToList();
                 Assert.Equal(permis.OrderBy(x => x), appels.Distinct().OrderBy(x => x));
             }
@@ -52,10 +53,25 @@ namespace Doublons.Tests
             using (var m = Programme())
             {
                 string[] types = { "System.IO.File", "System.IO.Directory", "System.IO.FileInfo", "System.IO.DirectoryInfo", "System.IO.FileSystemInfo" };
-                string[] permis = { "Exists", "ReadLines", "ReadAllLines", "GetLastWriteTimeUtc", "CreateDirectory", "GetFileSystemInfos", ".ctor", "get_Length", "get_LastWriteTimeUtc", "get_Attributes", "get_Name" };
+                string[] permis = { "Exists", "ReadLines", "ReadAllLines", "GetLastWriteTimeUtc", "CreateDirectory", "GetFileSystemInfos", ".ctor", "get_Length", "get_LastWriteTimeUtc", "get_Attributes", "get_Name", "get_Exists" };
                 var utilises = m.GetMemberReferences().Where(r => types.Contains(r.DeclaringType.FullName)).Select(r => r.Name).Distinct().ToList();
                 Assert.NotEmpty(utilises);
                 Assert.Empty(utilises.Except(permis));
+            }
+        }
+
+        [Fact]
+        public void Regle2_UnSeulEndroitMetALaCorbeille()
+        {
+            using (var m = Programme())
+            {
+                var code = m.GetTypes().SelectMany(t => t.Methods).Where(x => x.HasBody).ToList();
+                var appelants = code.Where(x => x.Body.Instructions.Any(i => i.Operand is MethodReference r && r.Name == "DeleteItem")).Select(x => x.FullName).ToList();
+                Assert.Contains("Doublons.Windows.Corbeille::Mettre", Assert.Single(appelants));
+                // Seule commande demandée à la corbeille : restaurer
+                var mots = code.SelectMany(x => x.Body.Instructions).Select(i => i.Operand as string).Where(x => x != null).ToList();
+                Assert.Contains("undelete", mots);
+                Assert.DoesNotContain(mots, x => x.Equals("delete", StringComparison.OrdinalIgnoreCase) || x.IndexOf("empty", StringComparison.OrdinalIgnoreCase) >= 0);
             }
         }
     }

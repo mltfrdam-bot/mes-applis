@@ -57,4 +57,11 @@ Trouver les photos et vidéos en double sur le PC, puis mettre les copies en tro
 - Essayer sous Linux : `dotnet build tests -c Release && dotnet test tests -c Release -f net8.0 --no-build`. Les tests de `tests/Windows` tournent chez GitHub.
 - Les fichiers OneDrive « en ligne seulement » sont laissés de côté, pour ne pas les télécharger.
 - Deux noms pour un même fichier physique (lien) ne sont jamais un doublon.
-- À l'étape 2, les tests de `TestsProgramme.cs` devront autoriser la corbeille, et rien d'autre.
+- `app/Windows/Corbeille.cs` est le seul endroit qui déplace un fichier. Un test le vérifie dans le `.exe`.
+- Chaque fichier est noté dans l'historique avant d'être déplacé.
+- Le fichier gardé est comparé octet par octet et verrouillé pendant l'action.
+
+## Avancement
+- Étape 1 : faite, essayée sur les vraies photos le 27/12/2026 (8 402 fichiers, 434 groupes, 331 Mo en trop).
+- Étape 2 : codée, à essayer par l'utilisateur.
+- Étape 3, à proposer : beaucoup de copies ont la même date, donc ajouter un ordre de préférence des dossiers. Ne rien cocher automatiquement quand les noms sont différents.

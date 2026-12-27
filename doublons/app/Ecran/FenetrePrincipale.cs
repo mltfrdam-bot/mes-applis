@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Windows.Forms;
 using Doublons.Noyau;
+using Doublons.Windows;
 
 namespace Doublons.Ecran
 {
@@ -20,7 +21,7 @@ namespace Doublons.Ecran
         private readonly string _donnees;
         private readonly float _k;
         private readonly ListBox _dossiers = new ListBox();
-        private readonly Button _ajouter, _retirer, _analyser, _pause, _arreter, _copier;
+        private readonly Button _ajouter, _retirer, _analyser, _pause, _arreter, _copier, _jeter, _voirHistorique;
         private readonly ProgressBar _barre = new ProgressBar();
         private readonly Label _etat = new Label(), _bilan = new Label();
         private readonly DataGridView _table = new Tableau();
@@ -28,6 +29,11 @@ namespace Doublons.Ecran
         private readonly Miniatures _miniatures;
         private readonly Dictionary<string, int> _rang = new Dictionary<string, int>();
         private List<Ligne> _lignes = new List<Ligne>();
+        private readonly HashSet<Fichier> _coches = new HashSet<Fichier>();
+        private readonly ICorbeille _corbeille;
+        private readonly Historique _historique;
+        private Bilan _dernier;
+        private bool _nettoyage;
         private Controle _controle;
         private volatile Progression _progression;
 
@@ -38,15 +44,17 @@ namespace Doublons.Ecran
         private sealed class Tableau : DataGridView { public Tableau() { DoubleBuffered = true; } }
 
         /// <param name="donnees">Dossier de l'appli sur le PC : empreintes et liste des dossiers choisis.</param>
-        public FenetrePrincipale(string donnees)
+        public FenetrePrincipale(string donnees, ICorbeille corbeille = null)
         {
             _donnees = donnees;
+            _corbeille = corbeille ?? new Corbeille();
+            _historique = new Historique(Path.Combine(donnees, "historique.txt"));
             using (var g = CreateGraphics()) _k = g.DpiX / 96f;
-            Text = "Doublons " + Programme.Version + " : étape 1, analyse seule";
+            Text = "Doublons " + Programme.Version + " : étape 2, corbeille";
             Font = new Font("Segoe UI", 11f);
             BackColor = Color.White;
             Size = new Size(E(1240), E(820));
-            MinimumSize = new Size(E(900), E(600));
+            MinimumSize = new Size(E(1160), E(600));
             StartPosition = FormStartPosition.CenterScreen;
             try { Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch (Exception) { }
             _miniatures = new Miniatures(E(96), MiniaturePrete);
@@ -59,6 +67,9 @@ namespace Doublons.Ecran
             _pause = Bouton("Pause", BasculerPause);
             _arreter = Bouton("Arrêter", () => { if (_controle != null) _controle.Arreter(); });
             _copier = Bouton("Copier le rapport", CopierRapport);
+
+            _jeter = Bouton("Mettre à la corbeille", MettreALaCorbeille);
+            _voirHistorique = Bouton("Historique", VoirHistorique);
 
             var page = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, Padding = new Padding(E(10)) };
             page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -83,7 +94,7 @@ namespace Doublons.Ecran
             page.Controls.Add(haut);
 
             var boutons = new FlowLayoutPanel { Dock = DockStyle.Fill, Margin = Padding.Empty, WrapContents = false };
-            boutons.Controls.AddRange(new Control[] { _analyser, _pause, _arreter, _copier });
+            boutons.Controls.AddRange(new Control[] { _analyser, _pause, _arreter, _jeter, _voirHistorique, _copier });
             page.Controls.Add(boutons);
             _barre.Dock = DockStyle.Fill;
             page.Controls.Add(_barre);
@@ -104,7 +115,7 @@ namespace Doublons.Ecran
 
             foreach (var d in LireDossiers()) _dossiers.Items.Add(d);
             _etat.Text = "Choisissez vos dossiers, puis appuyez sur « Analyser ».";
-            _bilan.Text = "Cette version cherche seulement. Elle ne supprime rien.";
+            _bilan.Text = "Rien n'est coché d'avance. Rien n'est supprimé définitivement : tout passe par la corbeille de Windows.";
             _horloge.Tick += (s, e) => AfficherProgression();
             Activer();
         }
@@ -113,7 +124,7 @@ namespace Doublons.Ecran
 
         private Button Bouton(string texte, Action action)
         {
-            var b = new Button { Text = texte, Size = new Size(E(190), E(50)), BackColor = Color.FromArgb(243, 244, 246), UseVisualStyleBackColor = false };
+            var b = new Button { Text = texte, Size = new Size(E(180), E(50)), BackColor = Color.FromArgb(243, 244, 246), UseVisualStyleBackColor = false };
             b.Click += (s, e) => action();
             return b;
         }
@@ -147,15 +158,21 @@ namespace Doublons.Ecran
             Colonne(new DataGridViewTextBoxColumn(), "Dossier", 200, 65);
             Colonne(new DataGridViewTextBoxColumn(), "Date", 150, 0);
             Colonne(new DataGridViewTextBoxColumn(), "Taille", 90, 0).DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleRight;
-            Colonne(new DataGridViewTextBoxColumn(), "Garder / corbeille", 170, 0).DefaultCellStyle.ForeColor = Color.Gray;
+            Colonne(new DataGridViewTextBoxColumn(), "Garder / corbeille", 170, 0).DefaultCellStyle.Alignment = DataGridViewContentAlignment.MiddleCenter;
 
             _table.CellValueNeeded += (s, e) => { if (e.RowIndex < _lignes.Count) e.Value = Valeur(_lignes[e.RowIndex], e.ColumnIndex); };
             _table.CellFormatting += (s, e) =>
             {
                 if (e.RowIndex < _lignes.Count && _lignes[e.RowIndex].Groupe.Numero % 2 == 1) e.CellStyle.BackColor = Bande;
+                if (e.RowIndex < _lignes.Count && e.ColumnIndex == 6)
+                {
+                    bool jeter = _coches.Contains(_lignes[e.RowIndex].Fichier);
+                    e.CellStyle.ForeColor = e.CellStyle.SelectionForeColor = jeter ? Color.White : Color.FromArgb(20, 120, 60);
+                    if (jeter) e.CellStyle.BackColor = e.CellStyle.SelectionBackColor = Color.FromArgb(190, 40, 40);
+                }
             };
-            _table.CellClick += (s, e) => { if (e.RowIndex >= 0 && e.ColumnIndex == 1) Comparer(e.RowIndex); };
-            _table.CellMouseEnter += (s, e) => _table.Cursor = e.RowIndex >= 0 && e.ColumnIndex == 1 ? Cursors.Hand : Cursors.Default;
+            _table.CellClick += (s, e) => { if (e.RowIndex < 0) return; if (e.ColumnIndex == 1) Comparer(e.RowIndex); if (e.ColumnIndex == 6) Basculer(e.RowIndex); };
+            _table.CellMouseEnter += (s, e) => _table.Cursor = e.RowIndex >= 0 && (e.ColumnIndex == 1 || e.ColumnIndex == 6) ? Cursors.Hand : Cursors.Default;
         }
 
         private DataGridViewColumn Colonne(DataGridViewColumn c, string titre, int largeur, int poids)
@@ -181,7 +198,7 @@ namespace Doublons.Ecran
                 case 3: return l.Fichier.Dossier;
                 case 4: return Texte.Date(l.Fichier.ModifieUtc);
                 case 5: return Texte.Taille(l.Fichier.Taille);
-                default: return "à l'étape 2";
+                default: return _coches.Contains(l.Fichier) ? "CORBEILLE" : "Garder";
             }
         }
 
@@ -198,6 +215,7 @@ namespace Doublons.Ecran
         private void Afficher(Resultat r)
         {
             Resultat = r;
+            _coches.Clear();
             _table.RowCount = 0;
             _rang.Clear();
             _lignes = new List<Ligne>();
@@ -338,16 +356,134 @@ namespace Doublons.Ecran
             bool enCours = _controle != null;
             _ajouter.Enabled = _retirer.Enabled = _dossiers.Enabled = !enCours;
             _analyser.Enabled = !enCours && _dossiers.Items.Count > 0;
-            _pause.Enabled = _arreter.Enabled = enCours;
+            _pause.Enabled = enCours && !_nettoyage;
+            _arreter.Enabled = enCours;
+            _jeter.Enabled = !enCours && _coches.Count > 0;
+            _voirHistorique.Enabled = !enCours;
             _pause.Text = enCours && _controle.EnPause ? "Reprendre" : "Pause";
             _copier.Enabled = !enCours && Resultat != null;
+        }
+
+        // ----- Corbeille -----
+
+        private void Basculer(int rang)
+        {
+            if (_controle != null) return;
+            var l = _lignes[rang];
+            if (!_coches.Remove(l.Fichier))
+            {
+                // Règle 4 : il reste toujours au moins un fichier à garder
+                if (l.Groupe.Fichiers.Count(f => !_coches.Contains(f)) <= 1)
+                {
+                    _etat.Text = "Impossible : c'est le dernier fichier gardé du groupe " + l.Groupe.Numero + ".";
+                    System.Media.SystemSounds.Beep.Play();
+                    return;
+                }
+                _coches.Add(l.Fichier);
+            }
+            _table.InvalidateRow(rang);
+            _etat.Text = _coches.Count == 0 ? "Rien n'est coché." : "Pour la corbeille : " + Texte.Compte(_coches.Count, "fichier") + ", " + Texte.Taille(_coches.Sum(f => f.Taille)) + ".";
+            Activer();
+        }
+
+        private static bool DansOneDrive(string chemin)
+        {
+            return new[] { "OneDrive", "OneDriveConsumer", "OneDriveCommercial" }.Select(Environment.GetEnvironmentVariable)
+                .Any(d => !string.IsNullOrEmpty(d) && chemin.StartsWith(d.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
+        }
+
+        private void MettreALaCorbeille()
+        {
+            if (_controle != null || _coches.Count == 0) return;
+            var choix = Resultat.Groupes.Select(g => new Choix(g, _coches)).Where(c => c.Coches.Count > 0).ToList();
+            var vides = Nettoyeur.GroupesSansGarde(choix);
+            if (vides.Count > 0)
+            {
+                MessageBox.Show(this, "Tout est coché dans le groupe " + vides[0].Numero + ". Gardez au moins un fichier.", "Doublons");
+                return;
+            }
+            var coches = choix.SelectMany(c => c.Coches).ToList();
+            var refus = _corbeille.Refus(coches);
+            var possibles = coches.Where(f => !refus.ContainsKey(f)).ToList();
+            var t = new StringBuilder();
+            t.Append("Groupes concernés : " + choix.Count + "\nIl reste au moins 1 fichier par groupe.\n\n");
+            t.Append("Chaque fichier gardé est revérifié juste avant. En cas de doute, le groupe est laissé tel quel.\n\n");
+            t.Append("La place sera libérée quand vous viderez la corbeille de Windows. Avant cela, « Historique » permet de restaurer.\n");
+            int nuage = possibles.Count(f => DansOneDrive(f.Chemin));
+            if (nuage > 0) t.Append("\nATTENTION, OneDrive : " + Texte.Compte(nuage, "fichier") + ". Ils disparaîtront aussi du cloud et de vos autres appareils synchronisés.\n");
+            foreach (var g in refus.GroupBy(x => x.Value)) t.Append("\nBLOQUÉ, laissé en place : " + Texte.Compte(g.Count(), "fichier") + ". " + g.Key + ".\n");
+            string titre = possibles.Count == 0 ? "Aucun de ces fichiers ne peut aller à la corbeille"
+                : "Mettre " + Texte.Compte(possibles.Count, "fichier") + " à la corbeille ?\nPlace à gagner : " + Texte.Taille(possibles.Sum(f => f.Taille));
+            using (var f = new FenetreConfirmer(titre, t.ToString(), possibles.Count > 0, _k))
+                if (f.ShowDialog(this) != DialogResult.OK) return;
+            Nettoyer(choix);
+        }
+
+        /// <summary>Après confirmation seulement.</summary>
+        private void Nettoyer(List<Choix> choix)
+        {
+            int total = choix.Sum(c => c.Coches.Count);
+            var controle = _controle = new Controle();
+            _nettoyage = true;
+            _barre.Value = 0;
+            _bilan.Text = "Mise à la corbeille en cours…";
+            Activer();
+            var fil = new Thread(() =>
+            {
+                Bilan b = null; Exception erreur = null;
+                try
+                {
+                    b = Nettoyeur.Executer(choix, _corbeille, _historique, controle, (n, chemin) => Fil.Poster(this, () =>
+                    {
+                        if (!_nettoyage) return;
+                        _barre.Value = Math.Min(100, n * 100 / total);
+                        _etat.Text = (n + 1) + " sur " + total + ". " + chemin;
+                    }));
+                }
+                catch (Exception e) { erreur = e; }
+                Fil.Poster(this, () => FinirNettoyage(b, erreur));
+            }) { IsBackground = false, Name = "Corbeille" };
+            fil.SetApartmentState(ApartmentState.STA);
+            fil.Start();
+        }
+
+        private void FinirNettoyage(Bilan b, Exception erreur)
+        {
+            _controle = null; _nettoyage = false;
+            _barre.Value = 0;
+            if (b == null)
+            {
+                _coches.Clear(); _table.Invalidate();
+                _etat.Text = "Erreur : " + erreur.Message;
+                _bilan.Text = "Action arrêtée. Regardez l'historique, puis relancez l'analyse.";
+                Activer();
+                return;
+            }
+            _dernier = b;
+            var partis = new HashSet<Fichier>(b.Faits);
+            foreach (var g in Resultat.Groupes) g.Fichiers.RemoveAll(partis.Contains);
+            Resultat.Groupes.RemoveAll(g => g.Fichiers.Count < 2);
+            Afficher(Resultat);
+            _bilan.Text = "Mis à la corbeille : " + Texte.Compte(b.Faits.Count, "fichier") + ", " + Texte.Taille(b.Octets) + "." + (b.Refuses.Count > 0 ? " Laissés en place : " + b.Refuses.Count + "." : "");
+            _etat.Text = (b.Arrete ? "Arrêté à votre demande. " : "") + "« Historique » permet de restaurer.";
+            Activer();
+            if (b.ArretUrgence != null) MessageBox.Show(this, b.ArretUrgence, "Doublons : arrêt", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            else if (b.Refuses.Count > 0)
+                MessageBox.Show(this, "Laissés en place par sécurité :\n\n" + string.Join("\n", b.Refuses.Take(12).Select(x => Path.GetFileName(x.Chemin) + " : " + x.Raison))
+                    + (b.Refuses.Count > 12 ? "\n… et " + (b.Refuses.Count - 12) + " autres (voir le rapport)" : ""), "Doublons");
+        }
+
+        private void VoirHistorique()
+        {
+            using (var f = new FenetreHistorique(_historique, _corbeille, _k)) f.ShowDialog(this);
+            if (Resultat != null) _etat.Text = "Après une restauration, relancez l'analyse pour mettre le tableau à jour.";
         }
 
         private void CopierRapport()
         {
             try
             {
-                Clipboard.SetText(Rapport.Ecrire(Resultat, Programme.Version, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)));
+                Clipboard.SetText(Rapport.Ecrire(Resultat, Programme.Version, Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), _historique, _dernier));
                 _etat.Text = "Rapport copié. Collez-le dans la conversation avec Claude (Ctrl + V).";
             }
             catch (ExternalException) { _etat.Text = "Le presse-papiers est occupé. Réessayez."; }
@@ -356,6 +492,7 @@ namespace Doublons.Ecran
         protected override void OnFormClosing(FormClosingEventArgs e)
         {
             if (_controle != null) _controle.Arreter();
+            if (_nettoyage) { e.Cancel = true; _etat.Text = "Arrêt après le fichier en cours. Refermez ensuite."; }
             base.OnFormClosing(e);
         }
 

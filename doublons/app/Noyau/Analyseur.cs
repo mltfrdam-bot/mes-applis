@@ -88,27 +88,32 @@ namespace Doublons.Noyau
             if (sha != null) { _r.EmpreintesReprises++; return sha; }
             try
             {
-                using (var h = CreerSha256())
-                using (var l = new Lecture(f))
-                {
-                    int n;
-                    while (true)
-                    {
-                        _c.Souffler(l);
-                        n = l.Lire(_a);
-                        if (n == 0) break;
-                        h.TransformBlock(_a, 0, n, null, 0);
-                        _fait += n;
-                        Dire(f.Chemin);
-                    }
-                    h.TransformFinalBlock(_a, 0, 0);
-                    sha = BitConverter.ToString(h.Hash).Replace("-", "").ToLowerInvariant();
-                }
+                sha = Sha256(f, _a, l => _c.Souffler(l), n => { _fait += n; Dire(f.Chemin); });
                 _cache.Garder(f, sha);
                 _r.EmpreintesCalculees++;
                 return sha;
             }
             catch (FichierEcarteException e) { Ecarter(e); return null; }
+        }
+
+        public static string Sha256(Fichier f) { return Sha256(f, new byte[Bloc], l => { }, n => { }); }
+
+        private static string Sha256(Fichier f, byte[] tampon, Action<Lecture> souffler, Action<int> lu)
+        {
+            using (var h = CreerSha256())
+            using (var l = new Lecture(f))
+            {
+                while (true)
+                {
+                    souffler(l);
+                    int n = l.Lire(tampon);
+                    if (n == 0) break;
+                    h.TransformBlock(tampon, 0, n, null, 0);
+                    lu(n);
+                }
+                h.TransformFinalBlock(tampon, 0, 0);
+                return BitConverter.ToString(h.Hash).Replace("-", "").ToLowerInvariant();
+            }
         }
 
         private static SHA256 CreerSha256()
