@@ -32,4 +32,8 @@ test("récupération : FC perdue en 1 min après chaque pic ≥ 80 % de la FC ma
   const E = N.recupEfforts({ l }, { max: 185 }); assert.strictEqual(E.length, 4); E.forEach(x => { assert.strictEqual(x.pic, 180); assert.strictEqual(x.chute, 30); });
   assert.ok(/moyenne −30/.test(N.recupTxt({ l }, { max: 185 }).join(""))); assert.deepStrictEqual(N.recupEfforts({ l: l.map(x => [x[0], 130]) }, { max: 185 }), []); });
 
+test("récupération : plus de limite à 20 efforts, 1re et 2e moitié comparées", () => {
+  const l = []; for (let s = 0; s < 9000; s++) { const c = s % 300, b = s < 4500 ? 2 : 3; l.push([s, c < 120 ? 120 + Math.round(c / 2) : c < 180 ? 180 - Math.round((c - 120) / b) : 140]); }
+  const E = N.recupEfforts({ l }, { max: 185 }); assert.strictEqual(E.length, 30); assert.ok(/moyenne −25 · 1re moitié −30 \(15 efforts\) · 2e moitié −20 \(15 efforts\) · 1\) /.test(N.recupTxt({ l }, { max: 185 }).join("")), N.recupTxt({ l }, { max: 185 }).join("")); });
+
 console.log("Respiration, couché-debout, récupération : " + n + " tests réussis");

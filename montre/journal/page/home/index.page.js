@@ -1,5 +1,6 @@
-// ⌚ Mini-appli « Journal » 1.0.1 (27/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.0.2 (27/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
+//    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //  - Muscu : le telephone commande la serie (GET /etat → reps), la montre envoie ses mesures, GO / FIN / -1 OK +1.
 //  - Fantome : chiffres du telephone (GPS du Journal), donc telephone sur soi.
 //  - Boire : eau, erable, raisin ; la derniere prise peut etre annulee.
@@ -65,6 +66,12 @@ function capteursOui() {
   const haut = capteurs.FREQ_MODE_HIGH
   try { acc = new capteurs.Accelerometer(); acc.onChange(surAcc); if (haut !== undefined) acc.setFreqMode(haut); acc.start() } catch (e) { acc = null }
   try { gyro = new capteurs.Gyroscope(); gyro.onChange(surMesure); if (haut !== undefined) gyro.setFreqMode(haut); gyro.start() } catch (e) { gyro = null }
+}
+/** 1 = accelerometre seul, 2 = les deux capteurs */
+function relancer(r) {
+  if (r === 2) { capteursOui(); return }
+  try { if (acc) { acc.offChange(surAcc); acc.stop() } } catch (e) {}
+  try { acc = new capteurs.Accelerometer(); acc.onChange(surAcc); if (capteurs.FREQ_MODE_HIGH !== undefined) acc.setFreqMode(capteurs.FREQ_MODE_HIGH); acc.start() } catch (e) { acc = null }
 }
 function capteursNon() {
   try { if (gyro) { gyro.offChange(surMesure); gyro.stop() } } catch (e) {}
@@ -198,6 +205,7 @@ Page(
     verser(g) { if (g.cours && g.cours.length) CO.paquet(g, g.der, { bat: [g.bat0, null], veille: false, cap: 'ag', ext: 0, mini: 1 }, false); coupsFile = coupsFile.concat(CO.aGarder(g).att).slice(-200); ecrire('coupsFile', coupsFile); ecrire('ten', null) },
     tenTic(now) {
       if (tenFinDem && now - tenFinDem > 4000) tenFinDem = 0
+      const rel = CO.aRelancer(ten, now); if (rel) relancer(rel)
       if (ten.cours.length >= 10 || now - ten.dPaquet >= 60000) this.tenPaquet(false)
       else if (ten.cours.length && now - tenGarde > 15000) this.garderTen()
       if (Math.floor((now - ten.debut) / 1000) % 240 === 0) lumiere('allume')
@@ -220,7 +228,7 @@ Page(
       if (!ten) return
       ;['D', 'R', 'S', 'A'].forEach((c) => dire(w[c], String(ten.tot[c]))); dire(w.temps, duree(now - ten.debut))
       dire(w.tot, tenFinDem ? 'Touche encore Fin' : 'Total ' + somme(ten.tot)); teinte(w.tot, tenFinDem ? 0xffb300 : 0xffffff)
-      const mal = !gyro ? 'Capteurs refuses' : ten.n === 0 && now - ten.debut > 5000 ? 'Capteurs muets' : now - ten.der > 5000 ? 'Capteurs arretes' : ''
+      const mal = !gyro ? 'Capteurs refuses' : ten.n === 0 && now - ten.debut > 5000 ? 'Capteurs muets' : now - ten.der > 5000 ? 'Capteurs arretes' : ten.fige ? 'Capteur relance' : ''
       dire(w.info, mal || (ko >= 2 ? 'Telephone absent, je garde' : ten.att.length > 2 ? ten.att.length + ' envois en attente' : ten.seance ? 'Lie au telephone' : 'Lance Tennis au tel.')); teinte(w.info, mal || !ten.seance ? 0xffb300 : 0x9e9e9e)
     },
     v_tennisFin() {
