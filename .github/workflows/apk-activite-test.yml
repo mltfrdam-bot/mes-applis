@@ -93,6 +93,8 @@ jobs:
         run: node activite/tests/test-terrain.js
       - name: Tester 🧘 le chrono des étirements
         run: node activite/tests/test-etirements.js
+      - name: Tester 🥇 le podium et 📖 mes exercices
+        run: node activite/tests/test-podium.js
       - name: Tester 🔗 les combos (enchaînés sans repos)
         run: node activite/tests/test-combo.js
       - name: Tester l'alerte « montre muette » au tennis (essai 135)

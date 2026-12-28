@@ -713,6 +713,83 @@ function muscuSeanceGarder(base, i, nom) { const l = muscuSeancesLire(base), ex 
   const exos = programmeLire(base).map(n => { const e = ex.find(x => x.nom === n); return { nom: e.nom, series: e.series, obj: e.obj, charge: e.charge, repos: e.repos, comptage: e.comptage, chargeType: e.chargeType, cote: e.cote, icone: e.icone, conseils: e.conseils }; }); { const cb = combosLire(base); exos.forEach((x, k) => { if (k < exos.length - 1 && cb.includes(x.nom)) x.combo = true; }); }
   if (!exos.length) return null; if (i >= 0 && l[i]) l[i].exos = exos; else { l.push({ nom: String(nom || "Ma séance " + (l.length + 1)).trim().slice(0, 40), exos }); i = l.length - 1; }
   muscuSeancesEcrire(base, l); base.reglages["muscu-seance-chargee"] = String(i); return l[i]; }
+/* ===== 📖 Mes exercices et 🥇 podium (28/12/2026) ===== */
+/* muscles de chaque exercice qui a un avatar : [texte, mots pour la recherche] (les mêmes que avatar/avatar.js, vérifié par test) */
+const EXO_MUSCLES = {"Squat barre":["Quadriceps et fessiers","quadriceps fessiers"],
+  "Développé couché":["Pectoraux, triceps et épaules","pectoraux triceps épaules"],
+  "Tirage vertical":["Grand dorsal et biceps","dorsaux biceps"],
+  "Fentes haltères":["Quadriceps et fessiers","quadriceps fessiers"],
+  "Élévations latérales":["Épaules","épaules"],
+  "Gainage":["Abdominaux et obliques","abdominaux obliques"],
+  "Biceps barre":["Biceps et brachial","biceps brachial"],
+  "Soulevé de terre roumain":["Ischio-jambiers, fessiers et bas du dos","ischios fessiers lombaires"],
+  "Tractions":["Grand dorsal et biceps","dorsaux biceps"],
+  "Hip thrust":["Fessiers et ischio-jambiers","fessiers ischios"],
+  "Rowing un bras":["Grand dorsal, trapèzes et biceps","dorsaux trapèzes biceps"],
+  "Face pull":["Arrière des épaules et trapèzes","épaules trapèzes rotateurs"],
+  "Relevés de jambes suspendu":["Abdominaux et psoas","abdominaux psoas"],
+  "Goblet squat":["Quadriceps et fessiers","quadriceps fessiers"],
+  "Kettlebell swing":["Fessiers, ischio-jambiers et bas du dos","fessiers ischios lombaires"],
+  "Développé incliné":["Haut des pectoraux, épaules et triceps","pectoraux épaules triceps"],
+  "Tirage horizontal":["Grand dorsal, trapèzes et biceps","dorsaux trapèzes biceps"],
+  "Squat bulgare":["Quadriceps et fessiers","quadriceps fessiers"],
+  "Pompes":["Pectoraux, triceps et épaules","pectoraux triceps épaules"],
+  "Rotations à la poulie":["Obliques et abdominaux","obliques abdominaux"],
+  "Pompes inclinées":["Pectoraux, triceps et épaules","pectoraux triceps épaules"],
+  "Squats":["Quadriceps et fessiers","quadriceps fessiers"],
+  "Squat sumo":["Adducteurs, fessiers et quadriceps","adducteurs fessiers quadriceps"],
+  "Relevés de buste":["Abdominaux","abdominaux obliques"],
+  "Rowing barre":["Grand dorsal, trapèzes et biceps","dorsaux trapèzes biceps"],
+  "Rotation externe d'épaule":["Coiffe des rotateurs (arrière de l’épaule)","rotateurs"],
+  "Mollets debout":["Mollets","mollets"],
+  "Fentes latérales":["Quadriceps, fessiers et adducteurs","quadriceps fessiers adducteurs"],
+  "Curl inversé barre":["Dessus de l’avant-bras et brachial","avant-bras brachial"],
+  "Gainage latéral":["Obliques et abdominaux","obliques abdominaux"],
+  "Extension triceps à la poulie":["Triceps","triceps"],
+  "Étirement ischios":["Arrière des cuisses et mollets","ischios mollets"],
+  "Étirement psoas":["Avant de la hanche et de la cuisse, jambe arrière","psoas quadriceps"],
+  "Étirement quadriceps":["Avant de la cuisse","quadriceps"],
+  "Étirement mollets":["Mollets, jambe arrière","mollets"],
+  "Étirement épaule":["Arrière de l’épaule","épaules rotateurs"],
+  "Étirement dos":["Grand dorsal et bas du dos","dorsaux lombaires"],
+  "Étirement avant-bras":["Avant-bras, côté paume","avant-bras"],
+  "Étirement pectoraux":["Pectoraux et avant de l’épaule","pectoraux"],
+  "Étirement fessiers":["Fessiers, jambe croisée","fessiers"],
+  "Étirement adducteurs":["Adducteurs, jambe tendue","adducteurs"]};
+const EXO_AUTRES = { "Squat goblet": "Goblet squat", "Fentes": "Fentes haltères", "Planche": "Gainage", "Rowing buste penché": "Rowing barre", "Rowing haltère": "Rowing un bras", "Relevés de jambes": "Relevés de jambes suspendu", "Mollets": "Mollets debout", "Extension triceps": "Extension triceps à la poulie", "Curl inversé": "Curl inversé barre", "Rotation externe": "Rotation externe d'épaule", "Planche latérale": "Gainage latéral" };
+/* le nom de l'avatar qui montre cet exercice, "" s'il n'y en a pas */
+function exoAvatar(nom) { const k = exoCle(nom); if (!k) return ""; const a = Object.keys(EXO_MUSCLES).find(x => exoCle(x) === k); if (a) return a; const b = Object.keys(EXO_AUTRES).find(x => exoCle(x) === k); return b ? EXO_AUTRES[b] : ""; }
+/* tout ce qu'on peut voir sans lancer de séance : ses exercices, puis ceux de l'appli pas encore dans sa liste, puis ceux seulement faits */
+function exosCatalogue(base) { const l = [], vus = new Set(), couverts = new Set(), M = Object.keys(EXO_MUSCLES), plus = (nom, icone, aLui) => { const k = exoCle(nom); if (!nom || vus.has(k) || (aLui === false && couverts.has(k))) return; vus.add(k); const a = exoAvatar(nom), m = a ? EXO_MUSCLES[a] : ["", ""]; if (a) couverts.add(exoCle(a)); l.push({ nom, icone: icone || "🏋️", aLui, etir: /^[ée]tirement/i.test(nom), muscles: m[0], tags: m[1] }); };
+  exosLire(base).forEach(e => plus(e.nom, e.icone, true)); M.forEach(n => plus(n, /^[ée]tirement/i.test(n) ? "🧘" : "🏋️", false)); paires(base.courses).forEach(({ n }) => { if (n.reps && n.reps.exo) plus(n.reps.exo, ""); }); return l; }
+function exosChercher(l, filtre, q) { const p = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), mots = p(q || "").split(/\s+/).filter(Boolean); return l.filter(x => (!filtre || x.etir === (filtre === "e")) && mots.every(m => p(x.nom + " " + x.muscles + " " + x.tags).includes(m))); }
+/* l'exercice est dans sa liste, sinon il est créé avec la fiche de l'appli (séries, repos, consignes). Rend la fiche. */
+function exoPreparer(base, nom) { const k = exoCle(nom), deja = exosLire(base).find(e => e.nom === nom) || exosLire(base).find(e => exoCle(e.nom) === k); if (deja) return deja; const m = [].concat(...MUSCU_SEANCES_DEPART.map(s => s.exos), MUSCU_EXOS_AJOUT).filter(e => exoCle(e.nom) === k).pop(), e = exoAjouter(base, nom); if (!e) return null;
+  const c = conseilsConnus(nom); if (m) exoRegler(base, e.nom, { icone: m.icone, comptage: m.comptage, cote: m.cote, series: m.series, obj: m.obj, repos: m.repos, conseils: m.conseils }); else if (c) exoRegler(base, e.nom, { conseils: c }); if (m) exoRegler(base, e.nom, { charge: m.charge || 0 }); return exosLire(base).find(x => x.nom === e.nom); }
+/* toutes les fois où un exercice a été fait : [{t, c (séance), e (données), reps: [n…], temps: [secondes…] | null, doute: [vrai si pas validé]}] */
+function exoFois(base, nom) { const k = exoCle(nom), l = [], une = (t, c, e, sansTemps) => { let reps = e.series && e.series.length ? e.series.slice() : seriesDe(e.tl), tps = null; if (!reps.length) return; const tl = (e.tl || []).slice().sort((a, b) => a - b); if (!sansTemps && tl.length === reps.reduce((a, x) => a + x, 0)) { let p = 0; tps = reps.map((n, i) => { const x = tl.slice(p, p + n); p += n; return e.declares && e.declares[i] ? null : x[n - 1] - x[0]; }); }
+    l.push({ t, c, e, reps, temps: tps, doute: reps.map((_, i) => !!(e.caps && e.caps[i] && e.caps[i].ok === false)) }); };
+  if (nom === "Pompes") lignesHistorique(base).forEach(x => { if (/^(j3008|carnet)/.test(String(x.id)) && x.ref && x.ref.tl) une(x.t, null, { tl: x.ref.tl }, true); });
+  paires(base.courses).forEach(({ c, n }) => { if (nom === "Pompes") { if (n.pompes) une(n.t, c, n.pompes); if (n.pjour && n.pjour.tl) une(n.t, c, { tl: n.pjour.tl }, true); } if (n.reps && exoCle(n.reps.exo) === k) une(n.t, c, n.reps); }); return l.sort((a, b) => a.t - b.t); }
+/* les 3 meilleurs jours : l = [{v, t, doute, v2}] → un seul résultat par jour ; à égalité, v2 puis le plus ancien */
+function podium3(l) { const J = {}; l.forEach(x => { const j = isoJour(x.t), y = J[j]; if (!y || x.v > y.v || (x.v === y.v && (x.v2 || 0) > (y.v2 || 0)) || (x.v === y.v && (x.v2 || 0) === (y.v2 || 0) && y.doute && !x.doute)) J[j] = x; }); return Object.values(J).sort((a, b) => b.v - a.v || (b.v2 || 0) - (a.v2 || 0) || a.t - b.t).slice(0, 3); }
+const tenuTxt = (s) => s < 60 ? Math.round(s) + " s" : Math.floor(s / 60) + " min" + (Math.round(s % 60) ? " " + String(Math.round(s % 60)).padStart(2, "0") : "");
+/* {n: nombre de fois, der, classements: [{cle, nom, aide, l: [{txt, t, doute}]}]} ; étirements : {jours, suite, mieux} et aucun classement */
+function podium(base, nom, maintenant) { const F = exoFois(base, nom), P = { n: F.length, der: F.length ? F[F.length - 1].t : 0, classements: [] }, now = maintenant || Date.now(), met = (cle, titre, l, f, aide) => { const x = podium3(l); if (x.length) P.classements.push({ cle, nom: titre, aide: aide || "", l: x.map(y => ({ txt: f(y), v: y.v, t: y.t, doute: !!y.doute })) }); };
+  if (/^[ée]tirement/i.test(nom)) { const J = [...new Set(F.map(x => isoJour(x.t)))].sort(), num = (j) => Math.round(Date.UTC(+j.slice(0, 4), +j.slice(5, 7) - 1, +j.slice(8)) / 864e5), auj = num(isoJour(now)); let s = 0, mieux = 0, av = null; J.forEach(j => { const d = num(j); s = av != null && d === av + 1 ? s + 1 : 1; av = d; mieux = Math.max(mieux, s); }); P.etir = { jours7: J.filter(j => auj - num(j) < 7).length, suite: av != null && auj - av <= 1 ? s : 0, mieux }; return P; }
+  if (!F.length) return P; const duree = F.filter(x => x.e.reglage && x.e.reglage.comptage === "duree"), reps = F.filter(x => !duree.includes(x)), ser = (L, f) => [].concat(...L.map(x => x.reps.map((n, i) => { const v = f(x, n, i); return v == null ? null : Object.assign({ t: x.t, doute: x.doute[i] }, typeof v === "object" ? v : { v }); }).filter(Boolean)));
+  if (duree.length) { met("tenu", "Une série", ser(duree, (x, n) => n), y => tenuTxt(y.v)); met("tenuTot", "Total séance", totaux(duree), y => tenuTxt(y.v)); }
+  function totaux(L) { const S = new Map(); L.forEach(x => { const c = x.c || x, y = S.get(c) || { v: 0, t: x.t, doute: false }; y.v += x.reps.reduce((a, n) => a + n, 0); y.doute = y.doute || x.doute.some(Boolean); S.set(c, y); }); return [...S.values()]; }
+  const kgDe = (x, i) => { const t = x.e.chargeType || "kg", c = x.e.charges && x.e.charges[i]; return t === "kg" && c > 0 ? c : 0; }, C = ser(reps, (x, n, i) => kgDe(x, i) ? { v: kgDe(x, i), v2: n } : null);
+  if (C.length) { const mx = Math.max(...C.map(y => y.v)); met("charge", "Charge", C, y => kg(y.v) + " × " + y.v2); met("repsCharge", "Rép. à " + kg(mx), C.filter(y => y.v === mx).map(y => ({ v: y.v2, t: y.t, doute: y.doute })), y => String(y.v)); met("force", "Force estimée", C.filter(y => y.v2 <= 15).map(y => ({ v: Math.round(y.v * (y.v2 === 1 ? 1 : 1 + y.v2 / 30)), t: y.t, doute: y.doute })), y => y.v + " kg", "La charge que tu pourrais lever une seule fois, calculée avec tes séries de 15 répétitions au plus. C'est une estimation : ne la teste pas seul."); }
+  met("serie", C.length ? "Rép. toutes charges" : "Une série", ser(reps, (x, n) => n), y => y.v + " rép."); if (!C.length) { met("total", "Total séance", totaux(reps), y => nb(y.v));
+    met("vitesse", "Vitesse", ser(reps, (x, n, i) => { const s = x.temps && x.temps[i]; if (!s || n < 10) return null; const v = Math.round((n - 1) / s * 60); return v > 0 && v <= 150 ? v : null; }), y => y.v + " /min", "Séries d'au moins 10 répétitions, comptées une par une."); }
+  return P; }
+/* « deuxième meilleure série » : place d'une série de n répétitions parmi les meilleurs jours d'avant (0 = pas dans les 3, ou rien à comparer) */
+function podiumPlace(base, nom, n) { const c = podium(base, nom).classements.find(x => x.cle === "serie"); if (!c) return 0; const p = 1 + c.l.filter(x => x.v >= n).length; return p <= 3 ? p : 0; }
+/* ⚖️ corriger la charge de chaque série après coup */
+function seriesCharges(exo, e, charges, maintenant) { if (!e || !Array.isArray(e.series) || !Array.isArray(charges) || charges.length !== e.series.length || (e.chargeType && e.chargeType !== "kg")) return false; const l = charges.map(x => Math.round(Number(String(x).replace(",", ".")) * 100) / 100); if (l.some(x => !(x >= 0) || x > 500)) return false; const av = e.series.map((_, i) => (e.charges && e.charges[i]) || 0); if (l.every((x, i) => x === av[i])) return false;
+  const T = e.corriges || []; l.forEach((x, i) => { if (x !== av[i]) T.push({ serie: i + 1, charge: true, de: av[i], a: x, le: maintenant }); }); e.corriges = T; if (l.some(x => x > 0)) e.charges = l; else delete e.charges; e.res = String(e.res || "").replace(/, charge .*$/, "") + (e.charges ? ", " + chargeTxt(e, "charge ", "") : ""); return true; }
 /* plus longue série déjà faite pour un exercice (pour l'annonce « record battu ») */
 function recordSerie(base, nom) { let r = 0; const vu = (n) => { if (n > r) r = n; };
   if (nom === "Pompes") { Integre.CARNET_POMPES.forEach(x => seriesDe(x.tl).forEach(vu)); seriesDe(Integre.JOUR_3008.tl).forEach(vu); }
@@ -914,7 +991,7 @@ function tableSeries(D, nom, e) { D.push("", nom + " — série | répétitions 
   seriesDetail(e).forEach((x, i) => D.push((i + 1) + (e.cotes && e.cotes[i] ? " (" + (e.cotes[i] === "G" ? "gauche" : "droite") + ")" : "") + (e.declares && e.declares[i] ? " ✋" : "") + " | " + x.n + " | " + Math.round(x.duree) + " s | " + (x.repos == null ? "–" : gm(x.repos)) + " | " + (e.charges && e.charges[i] ? chargeVal(e.charges[i], e.chargeType) : "–") + " | " + (e.diffs && e.diffs[i] != null && DIFF[e.diffs[i]] ? DIFF[e.diffs[i]] : "–") + " | " + (e.fcs && e.fcs[i] ? e.fcs[i].map(v => v || "–").join("/") : "–") + " | " + rirCellule(e, i)));
   if (e.combo) D.push("🔗 Combo sans repos : " + e.combo.join(" → ") + ". « Repos avant » compte aussi l'autre exercice.");
   D.push(...capTexte(e));
-  (e.corriges || []).forEach(x => D.push("✏️ Corrigé après coup (" + dateHeure(x.le) + ") : série " + x.serie + ", " + x.de + " → " + (x.a || "enlevée")));
+  (e.corriges || []).forEach(x => D.push("✏️ Corrigé après coup (" + dateHeure(x.le) + ") : série " + x.serie + ", " + (x.charge ? "charge " + (x.de ? kg(x.de) : "pas notée") + " → " + (x.a ? kg(x.a) : "pas notée") : x.de + " → " + (x.a || "enlevée"))));
   (e.idees || []).forEach(x => D.push("📝 " + (x.s ? "après la série " + x.s : "avant la 1re série") + " (" + hhmm(x.h) + ") : " + x.txt));
   if (e.manuels) D.push(pl(e.manuels, "répétition ajoutée", "répétitions ajoutées") + " avec +1"); if (e.declares && e.declares.some(Boolean)) D.push("✋ = total donné en fin de série (heure de chaque répétition estimée)");
   const f = fantRepsBilan(e); if (f) { D.push("", "👻 Fantôme : " + f.nom + " — " + f.texte, "Série | Moi | Fantôme | Écart | Écart total"); f.lignes.forEach(l => D.push([l.n, l.moi == null ? "–" : l.moi, l.lui == null ? "–" : l.lui, l.moi == null || l.lui == null ? "–" : signe(l.moi - l.lui), signe(l.cumul)].join(" | "))); } }
@@ -2280,7 +2357,7 @@ function lignesTennis(R) { const C = R && R.coups, D = R && R.depl, T = []; if (
     T.push(!D.ceinture ? "Sans ceinture : types de déplacement impossibles." : !D.appris ? "Types pas encore appris : pendant un tennis, touche « Tests » puis « Terrain » dans la mini-appli Journal de la montre." : "Tri latéral / avant-arrière : " + D.juste + " % juste sur la série d'apprentissage" + (D.juste < 80 ? " (peu fiable)" : "")); }
   if (D && D.essai) T.push("👟 Apprentissage des pas à " + hhmm(D.essai.t) + " : " + (D.essai.rate ? "RATÉ, " + D.essai.rate : "juste à " + D.essai.juste + " %")); if (D && D.terrain) T.push(...lignesTerrain(D.terrain));
   return T; }
-const N = { COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { EXO_MUSCLES, exosCatalogue, exosChercher, exoPreparer, exoFois, exoAvatar, conseilsConnus, combosEcrire, podium, podiumPlace, seriesCharges, COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
