@@ -1,6 +1,7 @@
-// ⌚ Mini-appli « Journal » 1.0.2 (27/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.0.3 (28/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
+//    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
 //  - Muscu : le telephone commande la serie (GET /etat → reps), la montre envoie ses mesures, GO / FIN / -1 OK +1.
 //  - Fantome : chiffres du telephone (GPS du Journal), donc telephone sur soi.
 //  - Boire : eau, erable, raisin ; la derniere prise peut etre annulee.
@@ -176,7 +177,7 @@ Page(
     /* ---------- ecrans ---------- */
     aller(e) { if (e === 'boire' && ecran !== 'boire') { retour = ecran; boireMs = Date.now(); dernierePrise = null } ecran = e; this.dessiner(); this.maj() },
     dessiner() {
-      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : ''].join('|')
+      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : ''].join('|')
       if (c === cle) return
       cle = c; vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {}
       if (!ten && !rep) { const m = ecran === 'fantome' ? 'veille' : ''; if (m !== ecranMode) lumiere(m) }
@@ -272,7 +273,7 @@ Page(
       if (!rep || !R) { T(90, 70, 300, 50, 40, 0xffffff, 'Muscu'); T(50, 140, 380, 130, 30, 0xffd54f, 'Demarre Pompes ou Muscu\nsur le telephone', true); w.info = T(70, 290, 340, 34, 24, 0x9e9e9e, ''); bas(); return }
       w.exo = T(100, 20, 280, 36, 26, 0xffd54f, ''); w.serie = T(70, 56, 340, 32, 24, 0x9e9e9e, ''); w.nb = T(100, 88, 280, 118, 108, 0xffffff, '0'); w.sous = T(50, 206, 380, 34, 26, 0x80deea, '')
       if (R.ph === 'valide') { B(58, 246, 104, 100, 44, GRIS, '-1', () => this.repPm(-1)); B(172, 246, 136, 100, 44, VERT, 'OK', () => this.repDire('val', this.repValeur())); B(318, 246, 104, 100, 44, GRIS, '+1', () => this.repPm(1)) }
-      else if (R.ph === 'serie') B(80, 246, 320, 100, 48, ROUGE, 'FIN', () => this.repDire('fin'))
+      else if (R.ph === 'serie') B(80, 246, 320, 100, 48, R.cb ? VERT : ROUGE, R.cb ? 'SUIVANT' : 'FIN', () => this.repDire('fin'))
       else if (R.ph === 'duree') T(60, 270, 360, 40, 26, 0x9e9e9e, 'Chrono sur le telephone')
       else B(80, 246, 320, 100, 48, VERT, 'GO', () => this.repDire('go'))
       w.info = T(70, 348, 340, 30, 22, 0x9e9e9e, ''); bas()
@@ -282,8 +283,8 @@ Page(
       const nb = (v) => (v === null || v === undefined || v < 0 ? '--' : String(v)), repos = (R.repos || 0) + (now - R.lu)
       dire(w.exo, String(R.exo || 'Muscu').slice(0, 20)); dire(w.serie, 'Serie ' + (R.no || 1) + (R.sp ? '/' + R.sp : '') + (R.tot ? ' . total ' + R.tot : ''))
       if (R.ph === 'valide') { dire(w.nb, String(this.repValeur())); teinte(w.nb, 0xffd54f); dire(w.sous, 'Montre ' + nb(R.m) + ' . Ceint. ' + nb(R.c) + ' . App. ' + nb(R.t)) }
-      else if (R.ph === 'serie') { dire(w.nb, String(R.m > 0 ? R.m : 0)); teinte(w.nb, 0xffffff); dire(w.sous, 'Ceinture ' + nb(R.c) + ' . Appuis ' + nb(R.t)) }
-      else if (R.ph === 'repos') { dire(w.nb, duree(repos)); teinte(w.nb, R.cible && repos >= R.cible ? 0x66bb6a : 0x9e9e9e); dire(w.sous, 'Repos' + (R.cible ? ' / ' + duree(R.cible) : '') + ' . fait ' + nb(R.v)) }
+      else if (R.ph === 'serie') { dire(w.nb, String(R.m > 0 ? R.m : 0)); teinte(w.nb, 0xffffff); dire(w.sous, R.cb ? 'Puis ' + String(R.cb).slice(0, 18) : 'Ceinture ' + nb(R.c) + ' . Appuis ' + nb(R.t)) }
+      else if (R.ph === 'repos') { dire(w.nb, duree(repos)); teinte(w.nb, R.cible && repos >= R.cible ? 0x66bb6a : 0x9e9e9e); dire(w.sous, 'Repos' + (R.cible ? ' / ' + duree(R.cible) : '') + (R.cb ? ' . puis ' + String(R.cb).slice(0, 12) : ' . fait ' + nb(R.v))) }
       else { dire(w.nb, '0'); teinte(w.nb, 0x9e9e9e); dire(w.sous, 'GO au debut de la serie') }
       dire(w.info, repMsg || (ko >= 3 ? 'Telephone absent' : !acc ? 'Capteurs refuses' : rep.nm === 0 ? 'Capteurs muets' : rep.paquets.length > 3 ? 'Envoi en retard ' + rep.paquets.length : 'Capteurs OK'))
     },
