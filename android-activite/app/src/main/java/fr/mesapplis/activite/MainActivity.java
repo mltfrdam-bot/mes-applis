@@ -790,6 +790,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String coupsLibreListe() { return EnregCoups.libreListe(MainActivity.this); }
         @JavascriptInterface public String coupsLibre(String debut) { return EnregCoups.libre(MainActivity.this, debut); }
         /** Agitation de la ceinture par seconde, sur 3 directions, d'une séance gardée (« debut » en ms). */
+        /** 📐 test Terrain : mesures brutes du Pod entre deux instants (ms depuis le début de la séance) */
+        @JavascriptInterface public String podLire(String debut, String de, String a) {
+            if (debut == null || !debut.matches("[0-9]{10,16}")) return "[]";
+            try { return Pod.mesures(Pod.fichierDe(new File(ServiceSeance.dossierDonnees(MainActivity.this), "enregistrements"), Long.parseLong(debut)), Long.parseLong(de), Long.parseLong(a)); } catch (Exception e) { return "[]"; }
+        }
         @JavascriptInterface public String mouvementLire(String debut) {
             if (debut == null || !debut.matches("[0-9]{10,16}")) return "[]";
             File f = new File(new File(ServiceSeance.dossierDonnees(MainActivity.this), "enregistrements"), "brut-" + debut + ".bin");

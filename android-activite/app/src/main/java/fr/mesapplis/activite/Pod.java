@@ -110,6 +110,26 @@ final class Pod {
         return p;
     }
 
+    /** Les mesures de course entre deux instants (ms depuis le début de la séance) : [[t, distance cm, vitesse cm/s, cadence]…]. */
+    static String mesures(File fichier, long de, long a) {
+        StringBuilder s = new StringBuilder("[");
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(new FileInputStream(fichier), StandardCharsets.UTF_8))) {
+            String ligne;
+            while ((ligne = r.readLine()) != null) {
+                if (!ligne.startsWith("D ")) continue;
+                String[] x = ligne.trim().split(" ");
+                try {
+                    if (x.length != 3) continue;
+                    long t = Long.parseLong(x[1]); if (t < de || t > a) continue;
+                    long[] v = lire(octets(x[2])); if (v == null) continue;
+                    if (s.length() > 1) s.append(',');
+                    s.append('[').append(t).append(',').append(v[0]).append(',').append(v[1]).append(',').append(v[2]).append(']');
+                } catch (RuntimeException abimee) { /* ligne coupée par la fermeture */ }
+            }
+        } catch (IOException e) { return "[]"; }
+        return s.append(']').toString();
+    }
+
     private void ecrire(String l) {
         if (journal == null || relit) return;
         try { journal.write(l); journal.write('\n'); journal.flush(); } catch (IOException ignored) {}

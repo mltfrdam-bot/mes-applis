@@ -5,8 +5,8 @@
     "appName": "Journal",
     "appType": "app",
     "version": {
-      "code": 5,
-      "name": "1.1.0"
+      "code": 6,
+      "name": "1.2.0"
     },
     "icon": "icon.png",
     "vender": "frederic",
