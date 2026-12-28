@@ -1,0 +1,17 @@
+/* 🧘 Chrono des étirements (28/12/2026) : arrêt seul, phrases, changement de côté. node activite/tests/test-etirements.js */
+"use strict";
+const path = require("path"), assert = require("assert"), N = require(path.join(__dirname, "..", "noyau.js"));
+let n = 0; const test = (t, f) => { f(); n++; console.log("✅ " + t); }, t0 = Date.UTC(2026, 11, 28, 16, 0);
+const prep = () => { const B = { reglages: {}, courses: [], imports: [] }, i = N.muscuSeancesLire(B).findIndex(x => x.nom === "10 étirements"); N.muscuSeanceCharger(B, i); return { B, st: N.repsNouveau(B, "muscu", N.programmeLire(B), t0) }; };
+/* joue le temps par pas de 0,2 s, comme l'appli ; note tout ce qui se passe */
+const jouer = (st, B, de, s, J) => { for (let k = 0; k <= s * 5; k++) { const t = de + k * 200, a = N.etirPas(st, t); if (!a) continue; const x = (t - t0) / 1000; if (a.dit) J.push(["dit" + a.dit, x]); else if (a.debut) { N.repsDebutSerie(st, t, 0); J.push(["debut", x]); } else { const r = N.etirFin(st, t, 0); J.push([r, x]); if (r === "suivant") N.repsSuivant(st, t, 0, B, null); } } return de + s * 1000; };
+test("un appui : 30 s à gauche, 10 s de repos, 30 s à droite, puis l'étirement suivant attend", () => { const { B, st } = prep(), J = []; assert.strictEqual(N.etirPas(st, t0), null); N.repsDebutSerie(st, t0, 0); jouer(st, B, t0, 120, J);
+  assert.deepStrictEqual(J.map(x => x[0]), ["dit1", "dit2", "cote", "debut", "dit1", "dit2", "suivant"]); [10, 20, 30, 40, 50, 60, 70].forEach((s, i) => assert.ok(Math.abs(J[i][1] - s) < .5, J[i] + " attendu " + s));
+  assert.deepStrictEqual(st.blocs[0].series.map(x => [x.tl.length, x.cote]), [[30, "G"], [30, "D"]]); assert.strictEqual(st.index, 1); assert.strictEqual(N.repsCourant(st).phase, "attente"); assert.strictEqual(st.blocs[0].attendDiff, false); });
+test("les 10 étirements jusqu'au bout : 10 appuis, 18 séries de 30 s", () => { const { B, st } = prep(), J = []; let t = t0; for (let i = 0; i < 10; i++) { assert.ok(N.repsDebutSerie(st, t, 0)); t = jouer(st, B, t, 80, J); }
+  assert.strictEqual(J.filter(x => ["cote", "suivant", "fini"].includes(x[0])).length, 18); assert.strictEqual(J[J.length - 1][0], "fini"); const S = N.repsSeance(st, t); assert.strictEqual(S.notes.reduce((a, x) => a + x.reps.total, 0), 540); assert.ok(!/undefined|NaN/.test(N.rapportReps(S, "t").tout)); });
+test("arrêté à la main avant la fin : rien ne repart tout seul", () => { const { B, st } = prep(), J = []; N.repsDebutSerie(st, t0, 0); jouer(st, B, t0, 12, J); N.repsDeclarer(st, t0 + 12000, 0, 12); jouer(st, B, t0 + 12200, 120, J); assert.deepStrictEqual(J.map(x => x[0]), ["dit1"]); });
+test("téléphone en retard : la série vaut 30 s, pas plus", () => { const { st } = prep(); N.repsDebutSerie(st, t0, 0); assert.deepStrictEqual(N.etirPas(st, t0 + 95000), { fin: 30 }); N.etirFin(st, t0 + 95000, 0); assert.strictEqual(st.blocs[0].series[0].tl.length, 30); });
+test("le gainage et les autres exercices ne changent pas ; objectif réglé à 45 s respecté", () => { const B = { reglages: {}, courses: [], imports: [] }; N.exoAjouter(B, "Gainage"); N.exoRegler(B, "Gainage", { comptage: "duree", series: 3, obj: 90 }); const st = N.repsNouveau(B, "muscu", ["Gainage"], t0); N.repsDebutSerie(st, t0, 0); assert.strictEqual(N.etirPas(st, t0 + 60000), null);
+  assert.strictEqual(N.etirVise({ exo: "Étirement dos", comptage: "duree", obj: 90, seriesPrevues: 2 }), 45); assert.strictEqual(N.etirVise({ exo: "Étirement dos", comptage: "duree", obj: 0, seriesPrevues: 0 }), 30); });
+console.log(n + " tests OK");

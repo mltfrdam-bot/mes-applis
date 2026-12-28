@@ -89,6 +89,8 @@ jobs:
         run: node activite/tests/test-tennis-ext.js
       - name: Tester ⌚ la mini-appli Journal de la montre (fausse montre)
         run: node activite/tests/test-montre-journal.js
+      - name: Tester 🧘 le chrono des étirements
+        run: node activite/tests/test-etirements.js
       - name: Tester 🔗 les combos (enchaînés sans repos)
         run: node activite/tests/test-combo.js
       - name: Tester l'alerte « montre muette » au tennis (essai 135)
