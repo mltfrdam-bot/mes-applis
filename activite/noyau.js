@@ -647,10 +647,22 @@ const MUSCU_SEANCES_DEPART = [
     mx("Étirement quadriceps", 2, 30, 0, 15, ["Une main au mur pour l'équilibre", "Genoux proches l'un de l'autre", "Tire doucement ; arrête si le genou fait mal"], ETIR_COTE),
     mx("Étirement mollets", 2, 30, 0, 15, ["Talon arrière au sol", "Jambe arrière tendue, orteils vers le mur", "Avance le bassin lentement, sans rebond"], ETIR_COTE),
     mx("Étirement épaule", 2, 30, 0, 15, ["Épaule basse, loin de l'oreille", "Tire doucement au-dessus du coude, pas sur le coude", "Arrête si ça pince"], ETIR_COTE),
-    mx("Étirement dos", 2, 30, 0, 15, ["Fesses vers les talons, bras loin devant", "Respire lentement, relâche la nuque", "Un coussin sous les fesses si les genoux tirent"], ETIR)] }];
+    mx("Étirement dos", 2, 30, 0, 15, ["Fesses vers les talons, bras loin devant", "Respire lentement, relâche la nuque", "Un coussin sous les fesses si les genoux tirent"], ETIR)] },
+  /* (28/12/2026) un seul passage : debout d'abord, au sol à la fin */
+  { nom: "10 étirements", exos: [
+    mx("Étirement avant-bras", 1, 30, 0, 10, ["Bras tendu devant toi, paume vers l'avant, doigts vers le haut", "L'autre main tire doucement les doigts vers toi", "Arrête si le coude ou le poignet fait mal"], ETIR_COTE),
+    mx("Étirement épaule", 1, 30, 0, 10, ["Épaule basse, loin de l'oreille", "Tire doucement au-dessus du coude, pas sur le coude", "Arrête si ça pince"], ETIR_COTE),
+    mx("Étirement pectoraux", 1, 30, 0, 10, ["Avant-bras contre le rack ou un cadre de porte", "Coude à hauteur d'épaule, pas plus haut ; plus bas si l'épaule gêne", "Avance d'un petit pas et tourne le buste de l'autre côté ; arrête si ça pince"], ETIR_COTE),
+    mx("Étirement mollets", 1, 30, 0, 10, ["Talon arrière au sol", "Jambe arrière tendue, orteils vers le mur", "Avance le bassin lentement, sans rebond"], ETIR_COTE),
+    mx("Étirement quadriceps", 1, 30, 0, 10, ["Une main au mur pour l'équilibre", "Genoux proches l'un de l'autre", "Tire doucement ; arrête si le genou fait mal"], ETIR_COTE),
+    mx("Étirement ischios", 1, 30, 0, 10, ["Descends lentement, sans à-coup", "Genoux souples si ça tire trop", "Remonte doucement, la tête en dernier"], ETIR),
+    mx("Étirement adducteurs", 1, 30, 0, 10, ["Pieds bien à plat, la jambe étirée reste tendue", "Genou plié dans l'axe du pied", "Descends moins bas si le genou gêne"], ETIR_COTE),
+    mx("Étirement fessiers", 1, 30, 0, 10, ["Assis, la cheville posée sur l'autre cuisse, juste au-dessus du genou", "Dos droit : penche-toi depuis les hanches", "N'appuie pas fort sur le genou"], ETIR_COTE),
+    mx("Étirement psoas", 1, 30, 0, 10, ["Genou arrière sur un tapis ou une serviette", "Buste droit : avance le bassin, ne creuse pas le bas du dos", "Tu dois sentir l'avant de la hanche"], ETIR_COTE),
+    mx("Étirement dos", 1, 30, 0, 10, ["Fesses vers les talons, bras loin devant", "Respire lentement, relâche la nuque", "Un coussin sous les fesses si les genoux tirent"], ETIR)] }];
 /* (24/12/2026) la séance Étirements arrive une seule fois dans les séances déjà enregistrées ; si elle est supprimée, elle ne revient pas */
-function muscuSeancesMaj(base) { if (base.reglages["muscu-etirements"]) return false; base.reglages["muscu-etirements"] = "1"; const r = base.reglages["muscu-seances"]; if (r == null || r === "") return true;
-  const l = muscuSeancesLire(base), e = MUSCU_SEANCES_DEPART[3]; if (!l.some(x => x.nom === e.nom)) { l.push(JSON.parse(JSON.stringify(e))); muscuSeancesEcrire(base, l); } return true; }
+function muscuSeancesMaj(base) { let change = false; [["muscu-etirements", 3], ["muscu-etirements-10", 4]].forEach(([cle, i]) => { if (base.reglages[cle]) return; base.reglages[cle] = "1"; change = true; const r = base.reglages["muscu-seances"]; if (r == null || r === "") return;
+    const l = muscuSeancesLire(base), e = MUSCU_SEANCES_DEPART[i]; if (!l.some(x => x.nom === e.nom)) { l.push(JSON.parse(JSON.stringify(e))); muscuSeancesEcrire(base, l); } }); return change; }
 /* (25/12/2026) six exercices ajoutés UNE fois à la liste, avec leur fiche ; supprimés, ils ne reviennent pas.
    Un exercice qui existe déjà garde ses réglages : il reçoit seulement les consignes ⚠️ s'il n'en a pas. */
 const MUSCU_EXOS_AJOUT = [
