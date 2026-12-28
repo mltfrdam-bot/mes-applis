@@ -1,7 +1,9 @@
-// ⌚ Mini-appli « Journal » 1.0.3 (28/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.1.0 (28/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
+//    1.1.0 : « Pas » pendant le tennis = apprentissage guide des deplacements (pas chasses, avant-arriere, sur place) ;
+//    la montre donne les tops (note « coup », serie « pieds »), le telephone apprend avec la ceinture et le Pod 2 (N.deplApprendre).
 //  - Muscu : le telephone commande la serie (GET /etat → reps), la montre envoie ses mesures, GO / FIN / -1 OK +1.
 //  - Fantome : chiffres du telephone (GPS du Journal), donc telephone sur soi.
 //  - Boire : eau, erable, raisin ; la derniere prise peut etre annulee.
@@ -52,12 +54,17 @@ function lumiere(m) {
   else { appel('setPageBrightTime', { brightTime: m === 'veille' ? 10000 : 20000 }); appel('resetDropWristScreenOff'); appel('resetPalmScreenOff') }
 }
 
+/* ---------- 👟 apprentissage des pas ---------- */
+const PAS = [['Pas chasses', 'De cote, gauche puis droite'], ['Avant - arriere', 'Cours devant, puis recule'], ['Sur place', 'Petits pas, sans avancer']]
+const PAS_MS = 20000, PAS_PAUSE = 5000
+let pas = null, podVu = null          // pas = { dep, i, tops } ; podVu : le telephone recoit le Pod (null = pas encore demande)
+
 /* ---------- capteurs (tennis ou muscu) ---------- */
 function surMesure() {
   const t = Date.now()
   let a = null, g = null
   try { a = acc ? acc.getCurrent() : null; g = gyro ? gyro.getCurrent() : null } catch (e) {}
-  if (ten) CO.mesure(ten, t, a, g)
+  if (ten) { const x = CO.mesure(ten, t, a, g); if (x && pas && pas.dep) { ten.tot[x.code]--; ten.cours.pop() } }   // pendant l'apprentissage des pas, un geste du bras n'est pas un coup
   else if (rep) MU.mesure(rep, t, a, g)
   if (page && t - battu > 1500) page.battre()      // ecran eteint : si la montre arrete le minuteur, les mesures prennent le relais
 }
@@ -105,7 +112,7 @@ Page(
     onPause() { if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } },
     onDestroy() {
       if (minuteur) { clearInterval(minuteur); minuteur = null }
-      if (ten) { this.garderTen(); ten = null }
+      if (ten) { this.garderTen(); ten = null } pas = null
       if (rep) this.repFin()
       capteursNon(); page = null
       if (ecranMode !== 'veille') lumiere('')          // en veille, l'appli doit revenir au lever du poignet
@@ -115,6 +122,7 @@ Page(
     battre() {
       const now = Date.now(); battu = now
       if (ten) this.tenTic(now)
+      if (pas) this.pasTic(now)
       if (rep) { if (rep.actif) MU.paquet(rep, now, false); this.repLive() } else this.repVider()
       this.envoyer(now)
       if (now - demMs >= (rep ? 900 : 2900)) this.demander(now)
@@ -139,6 +147,7 @@ Page(
       if (tennis) {
         tenArretTel = 0
         if (ten && ten.seance && ten.seance !== r.debut) this.tenFin(false)
+        if (ecran === 'pas' && !pas && podVu !== true) this.podDemander()
         if (ten && !ten.seance) ten.seance = r.debut
         else if (!ten && finPour !== r.debut) { this.tenDebut(r.debut); this.aller('tennis') }
       } else if (ten && (ten.seance || r.reps) && ++tenArretTel >= 2) { this.tenFin(false); if (!r.reps) this.aller('tennisFin') }   // 2 reponses de suite : la seance du telephone est vraiment finie
@@ -177,7 +186,7 @@ Page(
     /* ---------- ecrans ---------- */
     aller(e) { if (e === 'boire' && ecran !== 'boire') { retour = ecran; boireMs = Date.now(); dernierePrise = null } ecran = e; this.dessiner(); this.maj() },
     dessiner() {
-      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : ''].join('|')
+      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : '', ecran === 'pas' ? (pas ? pas.i : 'non') : ''].join('|')
       if (c === cle) return
       cle = c; vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {}
       if (!ten && !rep) { const m = ecran === 'fantome' ? 'veille' : ''; if (m !== ecranMode) lumiere(m) }
@@ -213,7 +222,7 @@ Page(
     },
     tenFin(main) {
       if (main) finPour = ten.seance || (etat && etat.seance && etat.act === 'tennis' ? etat.debut : 0)
-      this.tenPaquet(true); capteursNon(); tenBilan = { tot: Object.assign({}, ten.tot), ms: Date.now() - ten.debut }
+      pas = null; this.tenPaquet(true); capteursNon(); tenBilan = { tot: Object.assign({}, ten.tot), ms: Date.now() - ten.debut }
       const g = ten; ten = null; this.verser(g); lumiere(''); vibrer(600); this.envoyer(Date.now())
     },
     v_tennis() {
@@ -221,8 +230,8 @@ Page(
       const c = (x, y, nom, col) => { T(x, y, 170, 28, 24, col, nom); return T(x, y + 26, 170, 76, 68, 0xffffff, '0') }
       w.D = c(64, 64, 'Coup droit', 0x81c784); w.R = c(246, 64, 'Revers', 0x64b5f6); w.S = c(64, 178, 'Service', 0xffd54f); w.A = c(246, 178, 'Autres', 0x9e9e9e)
       w.tot = T(80, 288, 320, 42, 34, 0xffffff, '')
-      B(78, 340, 156, 70, 30, BLEU, 'Boire', () => this.aller('boire'))
-      B(246, 340, 156, 70, 30, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('tennisFin') })
+      B(78, 340, 100, 70, 26, BLEU, 'Boire', () => this.aller('boire')); B(190, 340, 100, 70, 26, GRIS, 'Pas', () => this.versPas())
+      B(302, 340, 100, 70, 28, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('tennisFin') })
       w.info = T(115, 416, 250, 28, 20, 0x9e9e9e, '')
     },
     m_tennis(now) {
@@ -232,6 +241,37 @@ Page(
       const mal = !gyro ? 'Capteurs refuses' : ten.n === 0 && now - ten.debut > 5000 ? 'Capteurs muets' : now - ten.der > 5000 ? 'Capteurs arretes' : ten.fige ? 'Capteur relance' : ''
       dire(w.info, mal || (ko >= 2 ? 'Telephone absent, je garde' : ten.att.length > 2 ? ten.att.length + ' envois en attente' : ten.seance ? 'Lie au telephone' : 'Lance Tennis au tel.')); teinte(w.info, mal || !ten.seance ? 0xffb300 : 0x9e9e9e)
     },
+    /* ---------- 👟 apprendre mes pas : 5 s pour se placer, puis 20 s de chaque ; il suffit de le faire une fois ---------- */
+    versPas() { podVu = null; if (!pas) this.podDemander(); this.aller('pas') },
+    podDemander() { try { this.request({ method: 'coups' }).then((r) => { podVu = !!(r && r.ok && r.seance && r.pod); this.maj() }).catch(() => { podVu = false; this.maj() }) } catch (e) { podVu = false } },
+    pasPartir() { if (!ten || !ten.seance) return; pas = { dep: Date.now(), i: -1, tops: [], actif: false }; vibrer(100); this.dessiner(); this.maj() },
+    pasTic(now) {
+      const t = now - pas.dep, i = Math.floor(t / (PAS_MS + PAS_PAUSE)), actif = t - i * (PAS_MS + PAS_PAUSE) >= PAS_PAUSE
+      if (i >= PAS.length) { this.pasFin(); return }
+      if (actif && !pas.actif) { pas.tops[i] = t; vibrer(500) } else if (!actif && pas.actif) vibrer(150)
+      pas.actif = actif; if (i !== pas.i) { pas.i = i; this.dessiner() }
+    },
+    pasFin() {
+      const p = pas; pas = null; vibrer(900)
+      const tops = PAS.map((x, i) => (p.tops[i] === undefined ? PAS_PAUSE + i * (PAS_MS + PAS_PAUSE) : p.tops[i]))
+      coupsFile.push({ id: 'pieds-' + p.dep, t: p.dep, type: 'coup', serie: 'pieds', k: 0, nk: 1, d: [], ms: PAS_MS, duree: PAS.length * (PAS_MS + PAS_PAUSE), n: 0, tops, codes: '123', etapes: ['Pas chasses', 'Avant-arriere', 'Sur place'], mini: 1 }); ecrire('coupsFile', coupsFile)
+      if (ecran === 'pas') this.aller('pasFini'); this.envoyer(Date.now())
+    },
+    v_pas() {
+      if (!pas) {
+        T(100, 44, 280, 40, 28, 0xffffff, 'Apprendre mes pas'); T(50, 92, 380, 130, 26, 0xcfd8dc, '3 x 20 secondes\nPod au pied, ceinture mise\nFais de la place', true)
+        w.info = T(60, 226, 360, 34, 26, 0x9e9e9e, ''); B(90, 270, 300, 84, 38, VERT, 'Partir', () => this.pasPartir()); B(150, 366, 180, 60, 26, GRIS, 'Retour', () => this.aller('tennis')); return
+      }
+      const x = PAS[Math.max(0, pas.i)]
+      T(140, 34, 200, 34, 26, 0x9e9e9e, Math.max(0, pas.i) + 1 + ' / ' + PAS.length); T(40, 74, 400, 56, 44, 0xffd54f, x[0]); T(40, 130, 400, 36, 25, 0xcfd8dc, x[1])
+      w.nb = T(90, 168, 300, 130, 116, 0xffffff, ''); w.info = T(70, 300, 340, 40, 30, 0x9e9e9e, ''); B(150, 356, 180, 66, 28, 0x8e2424, 'Arreter', () => { pas = null; this.aller('tennis') })
+    },
+    m_pas(now) {
+      if (!pas) { const lie = ten && ten.seance; dire(w.info, !lie ? 'Lance Tennis au telephone' : podVu === null ? 'Je cherche le Pod...' : podVu ? 'Pod OK' : 'Pod absent'); teinte(w.info, lie && podVu ? 0x81c784 : 0xffb300); return }
+      const t = (now - pas.dep) % (PAS_MS + PAS_PAUSE); dire(w.nb, String(Math.ceil(((t < PAS_PAUSE ? PAS_PAUSE : PAS_PAUSE + PAS_MS) - t) / 1000))); teinte(w.nb, t < PAS_PAUSE ? 0xffd54f : 0x81c784); dire(w.info, t < PAS_PAUSE ? 'Place-toi' : 'Continue')
+    },
+    v_pasFini() { T(90, 70, 300, 56, 40, 0x81c784, 'C\'est fini'); T(50, 140, 380, 130, 28, 0xffffff, 'Continue ton tennis.\nLe resultat est dans le bilan,\nsur le telephone', true); B(130, 300, 220, 84, 36, VERT, 'OK', () => this.aller('tennis')) },
+
     v_tennisFin() {
       const t = tenBilan ? tenBilan.tot : { D: 0, R: 0, S: 0, A: 0 }
       T(90, 44, 300, 50, 38, 0x81c784, 'Termine')
