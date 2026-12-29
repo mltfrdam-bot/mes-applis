@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['boite-auto','grilles','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
+const PARTIES=['boite-auto','grilles','cadres','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -623,7 +623,7 @@ if(!PARTIE){
   test('panneau couché refusé',lim.large.h&&lim.large.a.some(t=>/Hauteur/.test(t)));test('motif trop fin refusé',lim.fin.b);test('fixation au bord refusée',lim.bord.b);test('marges trop grandes',!lim.marges.b&&lim.marges.n===4);
   test('390 au centre accepté',!lim.centre.h);test('mini panneau sans plantage',lim.mini.b);test('trous plus fins que le trait signalés',lim.kerf.a.some(t=>/plus fin/.test(t)));test('panneau rond',lim.rond.n>20&&!lim.rond.b);
   const norm=await p.evaluate(()=>{const e=normaliser({panneau:{l:'x',h:1e9},motif:{type:'pirate'},matieres:[{nom:'<b>',puissance:1}]});return [e.panneau.l,e.panneau.h,e.motif.type,e.matieres.length];});
-  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,6',norm);
+  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,8',norm);
 
   // Réglages de départ : bords déjà coupés, coins droits
   const dep=await p.evaluate(()=>{const e=etatDepart(),r=calculer(e);return {nc:gcode(e,r),v:gcodeVide(e,r),d:dxf(e,r),n:r.trous.length,c:r.contour.length,relu:[...fichierPosition(e,r,0,'coupe').defauts,...fichierPosition(e,r,0,'vide').defauts]};});
@@ -961,6 +961,48 @@ if(!PARTIE){
     f=await sortir('Pièce de finesse');const k=await p.evaluate(()=>etat.decoupe.kerf),R=f.nc.boucles.filter(b=>b.length===5).map(b=>({x0:Math.min(...b.map(q=>q[0]))-k/2,x1:Math.max(...b.map(q=>q[0]))+k/2,y:Math.min(...b.map(q=>q[1]))})),bas=R.filter(r=>r.y<20).sort((a,b)=>a.x0-b.x0),haut=R.filter(r=>r.y>20).sort((a,b)=>a.x0-b.x0),al=v=>Math.round(v*100)/100;
     test('finesse : barrettes et fentes exactes',bas.slice(1).map((r,i)=>al(r.x0-bas[i].x1)).join()==='0.5,0.8,1,1.5,2,3'&&haut.map(r=>al(r.x1-r.x0)).join()==='0.5,0.8,1,1.5,2,3'&&f.nc.pire===0,[bas,haut].map(l=>l.length));
     await p.setViewportSize({width:360,height:740});await att();test('grille : téléphone',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&[...document.querySelectorAll('details[open] .boutons button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)));await vue('tel');await c.close();
+  }
+
+  // Une passe par cadre sans changer la taille, proportions gardées, morceau pris dans une autre image
+  if(PARTIE==='cadres'){
+    const c=await nav.newContext({viewport:{width:820,height:1180},acceptDownloads:true}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);const bt=n=>p.getByRole('button',{name:n,exact:true}).last(),att=t=>p.waitForTimeout(t||350);
+    const L=await p.evaluate(()=>{const O=[];for(const sens of ['pousser','tirer'])for(const origine of ['coin','centre'])for(const [n,h] of [[6,200],[6,250],[8,400],[7,264],[2,300]])for(const pas of ['cachee','ecartee','tableaux']){
+      const e=normaliser({});e.panneau.l=300;e.panneau.h=n*h;Object.assign(e.barres,{nh:n-1,passage:pas,unepasse:true});e.reprises.sens=sens;e.machine.origine=origine;const r=calculer(e),y=milieux(e).h,C=new Map();for(const q of r.trous)if(q.type==='motif'){const k=y.filter(v=>v<q.b.y0).length;C.set(k,(C.get(k)||new Set()).add(q.pos));}
+      const V=[...C.entries()].sort((a,b)=>a[0]-b[0]).map(q=>[...q[1]].join('/')),bon=Array.from({length:n},(_,i)=>sens==='pousser'?n-1-i:i);
+      O.push([[sens,origine,n,h,pas].join(' '),r.positions.length===n&&V.join()===bon.join()&&!r.horsZone&&!r.positions.some((q,i)=>fichierPosition(e,r,i,'coupe').defauts.length)&&e.panneau.h===n*h,V.join()]);}return O;});
+    test('une passe par cadre : '+L.length+' cas',L.every(q=>q[1]),L.filter(q=>!q[1]));
+    test('une passe par cadre : cadres trop hauts signalés',await p.evaluate(()=>{const e=normaliser({});e.panneau.l=300;e.panneau.h=1500;Object.assign(e.barres,{nh:2,passage:'ecartee',unepasse:true});e.motif.type='image';Object.assign(e.image,{l:300,h:1500,c:[20,320,520,820,1020,1320].map((y,i)=>[50,y,250,y,250,y+160,50,y+160])});const r=calculer(e);return r.alertes.some(a=>/plus hautes que ta machine/.test(a.texte));}));
+    // Le bouton ne change plus la taille
+    const mm=async(id,v)=>{await p.locator('#c-'+id).fill(String(v));await p.keyboard.press('Enter');await att();},taille=()=>p.evaluate(()=>[etat.panneau.l,etat.panneau.h,res.positions.length]);
+    await mm('panneau-l',300);await mm('panneau-h',1500);await mm('barres-nh',5);await bt('Une case = une passe').click();await att();const u=await taille();test('bouton : 6 cadres, 6 passes, taille gardée',u.join()==='300,1500,6'&&await p.getByLabel('Une passe par cadre').isChecked(),u);
+    await mm('barres-nh',2);await bt('Une case = une passe').click();await att();const haut=await p.getByRole('heading',{name:'Cadres trop hauts'}).isVisible();await bt('Annuler et fermer').click();test('bouton : demande avant de changer la taille',haut&&(await taille())[1]===1500);
+    await p.getByLabel('Une passe par cadre').uncheck();await att();test('option : se retire',await p.evaluate(()=>!etat.barres.unepasse));
+    // Proportions
+    await mm('barres-nh',6);await mm('panneau-l',390);await mm('panneau-h',2400);await p.getByLabel('Devant une barre').selectOption('tableaux');await att();const forme=()=>p.evaluate(()=>{const F=boisFixe(etat),q=etat.panneau;return (q.h-F.h)/(q.l-F.l);}),f0=await forme();
+    await mm('panneau-l',300);test('sans l’option : la hauteur ne bouge pas',(await taille())[1]===2400);await mm('panneau-l',390);await p.getByLabel('Garder les proportions').check();await mm('panneau-l',300);const t1=await taille(),f1=await forme();
+    test('proportions : la hauteur suit',Math.abs(f1/f0-1)<0.001&&t1[1]<1950&&t1[1]>1850,[t1,f0,f1]);await mm('panneau-h',2400);test('proportions : la largeur suit',Math.abs((await taille())[0]-390)<0.2,await taille());
+    await mm('panneau-l',2000);test('proportions : hors limites refusé',Math.abs((await taille())[0]-390)<0.2);if(CAP)await p.screenshot({path:CAP+'/cad1.png'});
+    // Adapter le panneau quand chaque case a son image
+    const ad=await p.evaluate(()=>{etat.panneau.l=300;etat.panneau.h=2298;etat.motif.type='image';etat.image={...etat.image,nom:'t',l:100,h:80,c:[[20,20,80,20,80,60,20,60]]};valider(true);calculMaintenant();return 1;});await att();await bt('Adapter le panneau à l’image').click();await att();
+    const ro=await p.evaluate(()=>{const F=boisFixe(etat),q=etat.panneau;return (q.h-F.h)/7/(q.l-F.l);});test('adapter : un dessin par case, pas étiré',ad&&Math.abs(ro-0.8)<0.003,ro);
+    // Prendre une boule dans une autre image
+    const img=(nom,corps)=>({name:nom,mimeType:'image/svg+xml',buffer:Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="800" height="800"><rect width="400" height="400" fill="#fff"/>${corps}</svg>`)});
+    const cadre='<path fill-rule="evenodd" d="M0 0H400V400H0ZM30 30V370H370V30Z"/>',prendre=async(clic,f)=>{const [fc]=await Promise.all([p.waitForEvent('filechooser'),clic()]);await fc.setFiles(f);await att(700);};
+    await p.evaluate(()=>{localStorage.clear();});await p.reload();await att();await prendre(()=>bt('Importer une image').click(),img('six.svg',cadre+'<path d="M190 0h20v400h-20z"/>'));await bt('✓ Valider').click();await att();
+    for(const inverse of [false,true]){
+      if(inverse){await bt('Régler l’image').click();await att();await p.getByLabel(/Inverser/).last().check();await att();await bt('✓ Valider').click();await att();}
+      const bois=()=>p.evaluate(()=>{const s=sourcePrincipale(),c=document.createElement('canvas');c.width=c.height=400;const x=c.getContext('2d');x.drawImage(s.dessin,0,0,400,400);const v=(a,b)=>{const n=x.getImageData(a,b,1,1).data[0]<128;return s.reglages.inverse?!n:n;};return {milieu:v(100,300),anneau:v(100,263),creux:v(100,280),dehors:v(100,250),coin:v(66,266),rond:v(300,100)};});
+      const avant=await bois();await bt('Retoucher l’image').click();await att();await prendre(async()=>{await bt('Prendre dans une autre image').click();await att();if(CAP&&!inverse)await p.screenshot({path:CAP+'/cad2.png'});await bt('Une image de mon appareil ou de ma banque').click();},img('sept.svg','<circle cx="200" cy="200" r="40"/><circle cx="200" cy="200" r="30" fill="#fff"/><path d="M190 190h20v20h-20z"/>'));
+      const cv=async()=>{const b=await p.locator('canvas.retouche').last().boundingBox(),k=Math.min(b.width,b.height)*0.97/800;return (x,y)=>[b.x+b.width/2+(x*2-400)*k,b.y+b.height/2+(y*2-400)*k];};let q=await cv();
+      await p.mouse.move(...q(158,158));await p.mouse.down();await p.mouse.move(...q(200,200),{steps:4});await p.mouse.move(...q(242,242),{steps:4});await p.mouse.up();await att();if(CAP&&!inverse)await p.screenshot({path:CAP+'/cad3.png'});await bt('Copier en rond').click();await att();
+      q=await cv();const un=await bt('✓ Poser ici').isVisible();await p.mouse.move(...q(200,200));await p.mouse.down();await p.mouse.move(...q(150,250),{steps:4});await p.mouse.move(...q(100,300),{steps:4});await p.mouse.up();await att();if(CAP&&!inverse)await p.screenshot({path:CAP+'/cad4.png'});
+      await bt('✓ Poser ici').click();await att();const re=await bt('Coller le morceau copié').isVisible();if(CAP&&!inverse)await p.screenshot({path:CAP+'/cad5.png'});await bt('✓ Valider').click();await att();await bt('✓ Valider').click();await att();const apres=await bois();
+      test('morceau : boule posée au bon endroit'+(inverse?', image inversée':''),un&&re&&apres.milieu&&apres.anneau&&!apres.creux&&apres.dehors===inverse&&apres.coin===avant.coin&&apres.rond===avant.rond,JSON.stringify([avant,apres,un,re]));
+      if(!inverse)await bt('Annuler').click().catch(()=>{});await p.reload();await att();await p.evaluate(()=>localStorage.clear());await p.reload();await att();if(!inverse){await prendre(()=>bt('Importer une image').click(),img('six.svg',cadre+'<path d="M190 0h20v400h-20z"/>'));await bt('✓ Valider').click();await att();}
+    }
+    await prendre(()=>bt('Importer une image').click(),img('six.svg',cadre));await bt('✓ Valider').click();await att();await p.setViewportSize({width:360,height:740});await bt('Retoucher l’image').click();await att();await bt('Zone').click();const b=await p.locator('canvas.retouche').boundingBox();await p.mouse.move(b.x+40,b.y+40);await p.mouse.down();await p.mouse.move(b.x+140,b.y+140,{steps:4});await p.mouse.up();await att();await bt('Copier en rond').click();await att();
+    await p.getByRole('slider',{name:'Taille du morceau'}).fill('200');await p.getByRole('slider',{name:'Tourner le morceau'}).fill('45');await att();if(CAP)await p.screenshot({path:CAP+'/cad6.png'});
+    test('morceau : téléphone',await p.evaluate(()=>{const d=[...document.querySelectorAll('dialog')].pop();return d.scrollWidth<=d.clientWidth+1&&[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42);}));await bt('Ne pas poser').click();await c.close();
   }
 
   // Gravure de photo : le fichier rejoué redonne exactement la trame, laser éteint partout ailleurs
