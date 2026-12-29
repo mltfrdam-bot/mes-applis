@@ -672,10 +672,35 @@ const MUSCU_EXOS_AJOUT = [
   mx("Curl inversé barre", 2, 8, 20, 60, ["Paumes vers les cuisses au départ", "Poignets droits, coudes près du corps", "Barre seule (20 kg) ; trop lourd ? Prends 2 haltères de 5 kg"]),
   mx("Gainage latéral", 2, 20, 0, 60, ["Coude juste sous l'épaule", "Corps droit : ne laisse pas tomber les hanches", "Arrête si l'épaule d'appui fait mal, ou pose les genoux"], { comptage: "duree", cote: "alterne", icone: "🧘" }),
   mx("Extension triceps à la poulie", 3, 12, 10, 60, ["Coudes collés au corps, ils ne bougent pas", "Tends les bras jusqu'en bas, puis remonte lentement", "Dos droit, ne pousse pas avec le poids du corps"])];
+/* (29/12/2026) fiches des nouveaux exercices : visibles dans 📖 Exercices, créées dans sa liste seulement quand il s'en sert.
+   Matériel de Frédéric : barre 20 kg, haltères 5 kg, kettlebell 1 à 10 kg, poulie, banc. */
+const MUSCU_FICHES = [
+  mx("Développé militaire", 2, 10, 5, 90, ["Un haltère de 5 kg dans chaque main : reste léger tant que l'épaule droite gêne", "Ventre et fesses serrés, ne te penche pas en arrière", "Monte devant la tête, jamais derrière ; arrête si ça pince"]),
+  mx("Tractions supination", 3, 0, 0, 120, ["Paumes vers toi, mains à largeur d'épaules", "Descends lentement, sans te lâcher d'un coup", "Pas de balancier ; arrête 1 répétition avant l'échec"], { icone: "🤸" }),
+  mx("Curl marteau", 3, 10, 5, 60, ["Pouces vers le haut, comme si tu tenais un marteau", "Coudes collés au corps, pas d'élan", "Redescends lentement jusqu'en bas"]),
+  mx("Flexion des poignets", 2, 15, 5, 60, ["Avant-bras posés sur les cuisses, paumes vers le haut", "Seuls les poignets bougent, lentement", "Arrête si le coude ou le poignet fait mal"]),
+  mx("Tirage bras tendus", 3, 12, 10, 60, ["Bras presque tendus du début à la fin", "Tire la barre jusqu'aux cuisses avec le dos, pas avec les bras", "Dos droit ; remonte lentement, moins haut si l'épaule gêne"]),
+  mx("Pont fessier", 3, 15, 0, 60, ["Pieds à plat, talons près des fesses", "Serre les fesses en haut 2 secondes", "Ne creuse pas le bas du dos"], { icone: "🦵" }),
+  mx("Montées sur banc", 2, 10, 0, 60, ["Banc stable, tout le pied posé dessus", "Pousse sur la jambe du haut, sans élan de l'autre", "Genou dans l'axe du pied ; prends plus bas si le genou gêne"], { cote: "alterne", icone: "🦵" }),
+  mx("Superman", 3, 10, 0, 60, ["À plat ventre, regarde le sol", "Monte bras et jambes un peu, tiens 2 secondes", "Pas d'à-coup ; arrête si le bas du dos fait mal"], { icone: "🧘" }),
+  mx("Grimpeur", 3, 20, 0, 60, ["Mains sous les épaules, dos plat", "Amène un genou vers la poitrine, puis l'autre : 1 genou = 1 répétition", "Commence lentement, sans faire rebondir les fesses"], { icone: "🔥" }),
+  mx("Corde à sauter", 3, 30, 0, 60, ["Petits sauts, sur l'avant du pied, genoux souples", "Les poignets tournent, pas les bras", "Commence par 30 secondes ; arrête si le mollet tire"], { comptage: "duree", icone: "🔥" }),
+  mx("Échauffement au bâton", 2, 10, 0, 30, ["Manche à balai ou bâton léger, mains très écartées", "Bras tendus, des cuisses jusqu'au-dessus de la tête, lentement", "Écarte plus les mains ou monte moins haut si l'épaule pince"], { icone: "🤸" }),
+  mx("Mollets assis", 3, 15, 20, 60, ["Barre seule (20 kg) sur une serviette, juste derrière les genoux", "Monte haut sur l'avant du pied, tiens 1 seconde", "Redescends en 3 secondes ; arrête si le mollet tire"], { icone: "🦵" }),
+  mx("Pompes déclinées", 3, 0, 0, 60, ["Pieds sur le banc, mains au sol sous les épaules", "Corps droit : ne laisse pas tomber les hanches", "Plus dur pour l'épaule que les pompes au sol ; arrête si ça pince"], { icone: "💪" }),
+  mx("Étirement rotation du dos", 1, 30, 0, 10, ["Assis, dos grand, fesses collées au banc", "Tourne lentement en soufflant, la main sur l'autre cuisse aide un peu", "Pas d'à-coup ; tourne moins si le dos fait mal"], ETIR_COTE),
+  mx("Étirement triceps", 1, 30, 0, 10, ["Coude vers le plafond, main derrière la nuque", "L'autre main pousse doucement le coude", "Descends moins le bras si l'épaule pince"], ETIR_COTE),
+  mx("Étirement nuque", 1, 30, 0, 10, ["Penche l'oreille vers l'épaule, regard devant", "La main pose juste son poids : ne tire jamais", "L'autre épaule reste basse ; arrête si ça fourmille ou si la tête tourne"], ETIR_COTE)];
+/* consignes ⚠️ des exercices qui n'en avaient pas : posées une seule fois, jamais à la place des siennes */
+function muscuConsignes(base) { if (base.reglages["muscu-consignes-2912"]) return false; base.reglages["muscu-consignes-2912"] = "1"; exosLire(base).forEach(e => { if (e.conseils) return; const c = conseilsConnus(e.nom); if (c) exoRegler(base, e.nom, { conseils: c }); }); return true; }
 /* même exercice écrit autrement : accents, pluriels et petits mots ignorés (« Curl inversé a la barre » = « Curl inversé barre ») */
 function exoCle(nom) { return String(nom || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+\d+$/, "").replace(/[^a-z0-9]+/g, " ").split(" ").filter(m => m && !["a", "la", "le", "les", "l", "de", "du", "des", "d", "au", "aux", "en", "avec", "sur"].includes(m)).map(m => m.length > 3 ? m.replace(/(es|s|e)$/, "").replace(/e$/, "") : m).join(" "); }
-const CONSEILS_CONNUS = { "Rowing barre": ["Dos plat, buste penché, ventre serré", "Tire la barre vers le nombril, coudes en arrière", "Redescends lentement, sans élan avec le dos"].join("\n") };
-function conseilsConnus(nom) { const k = exoCle(nom), c = Object.keys(CONSEILS_CONNUS).find(n => exoCle(n) === k); if (c) return CONSEILS_CONNUS[c]; const x = [].concat(...MUSCU_SEANCES_DEPART.map(z => z.exos), MUSCU_EXOS_AJOUT).find(e => exoCle(e.nom) === k); return x ? x.conseils : ""; }
+const CONSEILS_CONNUS = { "Rowing barre": ["Dos plat, buste penché, ventre serré", "Tire la barre vers le nombril, coudes en arrière", "Redescends lentement, sans élan avec le dos"].join("\n"),
+  "Pompes inclinées": ["Support stable qui ne glisse pas", "Corps droit de la tête aux talons", "Coudes pas trop écartés ; arrête si l'épaule pince"].join("\n"),
+  "Squats": ["Pieds à largeur d'épaules, talons au sol", "Recule les fesses, dos droit", "Genoux dans l'axe des pieds ; descends moins bas si le genou gêne"].join("\n"),
+  "Squat sumo": ["Pieds très écartés, pointes vers l'extérieur", "Genoux dans l'axe des pieds, ils ne rentrent pas", "Buste droit, descends lentement"].join("\n"),
+  "Relevés de buste": ["Mains légères derrière la tête : ne tire pas sur la nuque", "Monte en soufflant, enroule le dos", "Redescends lentement, sans te laisser tomber"].join("\n") };
+function conseilsConnus(nom) { const k = exoCle(nom), c = Object.keys(CONSEILS_CONNUS).find(n => exoCle(n) === k); if (c) return CONSEILS_CONNUS[c]; const x = [].concat(...MUSCU_SEANCES_DEPART.map(z => z.exos), MUSCU_EXOS_AJOUT, MUSCU_FICHES).find(e => exoCle(e.nom) === k); return x ? x.conseils : ""; }
 /* (25/12/2026) une seule fois : un exercice ajouté par l'appli qui existe déjà sous un autre nom est retiré (seulement s'il n'a aucune séance) ;
    le nom, les réglages et l'historique de Frédéric ne changent pas. Les consignes connues vont dans les fiches qui n'en ont pas. */
 function muscuDoublons(base) { if (base.reglages["muscu-doublons-2512"]) return false; base.reglages["muscu-doublons-2512"] = "1"; const faits = new Set(); paires(base.courses).forEach(({ n }) => { if (n.reps && n.reps.exo) faits.add(n.reps.exo); });
@@ -715,47 +740,64 @@ function muscuSeanceGarder(base, i, nom) { const l = muscuSeancesLire(base), ex 
   muscuSeancesEcrire(base, l); base.reglages["muscu-seance-chargee"] = String(i); return l[i]; }
 /* ===== 📖 Mes exercices et 🥇 podium (28/12/2026) ===== */
 /* muscles de chaque exercice qui a un avatar : [texte, mots pour la recherche] (les mêmes que avatar/avatar.js, vérifié par test) */
-const EXO_MUSCLES = {"Squat barre":["Quadriceps et fessiers","quadriceps fessiers"],
-  "Développé couché":["Pectoraux, triceps et épaules","pectoraux triceps épaules"],
-  "Tirage vertical":["Grand dorsal et biceps","dorsaux biceps"],
-  "Fentes haltères":["Quadriceps et fessiers","quadriceps fessiers"],
-  "Élévations latérales":["Épaules","épaules"],
-  "Gainage":["Abdominaux et obliques","abdominaux obliques"],
-  "Biceps barre":["Biceps et brachial","biceps brachial"],
-  "Soulevé de terre roumain":["Ischio-jambiers, fessiers et bas du dos","ischios fessiers lombaires"],
-  "Tractions":["Grand dorsal et biceps","dorsaux biceps"],
-  "Hip thrust":["Fessiers et ischio-jambiers","fessiers ischios"],
-  "Rowing un bras":["Grand dorsal, trapèzes et biceps","dorsaux trapèzes biceps"],
-  "Face pull":["Arrière des épaules et trapèzes","épaules trapèzes rotateurs"],
-  "Relevés de jambes suspendu":["Abdominaux et psoas","abdominaux psoas"],
-  "Goblet squat":["Quadriceps et fessiers","quadriceps fessiers"],
-  "Kettlebell swing":["Fessiers, ischio-jambiers et bas du dos","fessiers ischios lombaires"],
-  "Développé incliné":["Haut des pectoraux, épaules et triceps","pectoraux épaules triceps"],
-  "Tirage horizontal":["Grand dorsal, trapèzes et biceps","dorsaux trapèzes biceps"],
-  "Squat bulgare":["Quadriceps et fessiers","quadriceps fessiers"],
-  "Pompes":["Pectoraux, triceps et épaules","pectoraux triceps épaules"],
-  "Rotations à la poulie":["Obliques et abdominaux","obliques abdominaux"],
-  "Pompes inclinées":["Pectoraux, triceps et épaules","pectoraux triceps épaules"],
-  "Squats":["Quadriceps et fessiers","quadriceps fessiers"],
-  "Squat sumo":["Adducteurs, fessiers et quadriceps","adducteurs fessiers quadriceps"],
-  "Relevés de buste":["Abdominaux","abdominaux obliques"],
-  "Rowing barre":["Grand dorsal, trapèzes et biceps","dorsaux trapèzes biceps"],
-  "Rotation externe d'épaule":["Coiffe des rotateurs (arrière de l’épaule)","rotateurs"],
-  "Mollets debout":["Mollets","mollets"],
-  "Fentes latérales":["Quadriceps, fessiers et adducteurs","quadriceps fessiers adducteurs"],
-  "Curl inversé barre":["Dessus de l’avant-bras et brachial","avant-bras brachial"],
-  "Gainage latéral":["Obliques et abdominaux","obliques abdominaux"],
-  "Extension triceps à la poulie":["Triceps","triceps"],
-  "Étirement ischios":["Arrière des cuisses et mollets","ischios mollets"],
-  "Étirement psoas":["Avant de la hanche et de la cuisse, jambe arrière","psoas quadriceps"],
-  "Étirement quadriceps":["Avant de la cuisse","quadriceps"],
-  "Étirement mollets":["Mollets, jambe arrière","mollets"],
-  "Étirement épaule":["Arrière de l’épaule","épaules rotateurs"],
-  "Étirement dos":["Grand dorsal et bas du dos","dorsaux lombaires"],
-  "Étirement avant-bras":["Avant-bras, côté paume","avant-bras"],
-  "Étirement pectoraux":["Pectoraux et avant de l’épaule","pectoraux"],
-  "Étirement fessiers":["Fessiers, jambe croisée","fessiers"],
-  "Étirement adducteurs":["Adducteurs, jambe tendue","adducteurs"]};
+const EXO_MUSCLES = {
+  "Squat barre": ["Quadriceps et fessiers", "quadriceps fessiers"],
+  "Développé couché": ["Pectoraux, triceps et épaules", "pectoraux triceps épaules"],
+  "Tirage vertical": ["Grand dorsal et biceps", "dorsaux biceps"],
+  "Fentes haltères": ["Quadriceps et fessiers", "quadriceps fessiers"],
+  "Élévations latérales": ["Épaules", "épaules"],
+  "Gainage": ["Abdominaux et obliques", "abdominaux obliques"],
+  "Biceps barre": ["Biceps et brachial", "biceps brachial"],
+  "Soulevé de terre roumain": ["Ischio-jambiers, fessiers et bas du dos", "ischios fessiers lombaires"],
+  "Tractions": ["Grand dorsal et biceps", "dorsaux biceps"],
+  "Hip thrust": ["Fessiers et ischio-jambiers", "fessiers ischios"],
+  "Rowing un bras": ["Grand dorsal, trapèzes et biceps", "dorsaux trapèzes biceps"],
+  "Face pull": ["Arrière des épaules et trapèzes", "épaules trapèzes rotateurs"],
+  "Relevés de jambes suspendu": ["Abdominaux et psoas", "abdominaux psoas"],
+  "Goblet squat": ["Quadriceps et fessiers", "quadriceps fessiers"],
+  "Kettlebell swing": ["Fessiers, ischio-jambiers et bas du dos", "fessiers ischios lombaires"],
+  "Développé incliné": ["Haut des pectoraux, épaules et triceps", "pectoraux épaules triceps"],
+  "Tirage horizontal": ["Grand dorsal, trapèzes et biceps", "dorsaux trapèzes biceps"],
+  "Squat bulgare": ["Quadriceps et fessiers", "quadriceps fessiers"],
+  "Pompes": ["Pectoraux, triceps et épaules", "pectoraux triceps épaules"],
+  "Rotations à la poulie": ["Obliques et abdominaux", "obliques abdominaux"],
+  "Pompes inclinées": ["Pectoraux, triceps et épaules", "pectoraux triceps épaules"],
+  "Squats": ["Quadriceps et fessiers", "quadriceps fessiers"],
+  "Squat sumo": ["Adducteurs, fessiers et quadriceps", "adducteurs fessiers quadriceps"],
+  "Relevés de buste": ["Abdominaux", "abdominaux obliques"],
+  "Rowing barre": ["Grand dorsal, trapèzes et biceps", "dorsaux trapèzes biceps"],
+  "Rotation externe d'épaule": ["Coiffe des rotateurs (arrière de l’épaule)", "rotateurs"],
+  "Mollets debout": ["Mollets", "mollets"],
+  "Fentes latérales": ["Quadriceps, fessiers et adducteurs", "quadriceps fessiers adducteurs"],
+  "Curl inversé barre": ["Dessus de l’avant-bras et brachial", "avant-bras brachial"],
+  "Gainage latéral": ["Obliques et abdominaux", "obliques abdominaux"],
+  "Extension triceps à la poulie": ["Triceps", "triceps"],
+  "Étirement ischios": ["Arrière des cuisses et mollets", "ischios mollets"],
+  "Étirement psoas": ["Avant de la hanche et de la cuisse, jambe arrière", "psoas quadriceps"],
+  "Étirement quadriceps": ["Avant de la cuisse", "quadriceps"],
+  "Étirement mollets": ["Mollets, jambe arrière", "mollets"],
+  "Étirement épaule": ["Arrière de l’épaule", "épaules rotateurs"],
+  "Étirement dos": ["Grand dorsal et bas du dos", "dorsaux lombaires"],
+  "Étirement avant-bras": ["Avant-bras, côté paume", "avant-bras"],
+  "Étirement pectoraux": ["Pectoraux et avant de l’épaule", "pectoraux"],
+  "Étirement fessiers": ["Fessiers, jambe croisée", "fessiers"],
+  "Étirement adducteurs": ["Adducteurs, jambe tendue", "adducteurs"],
+  "Pompes déclinées": ["Haut des pectoraux, épaules et triceps", "pectoraux épaules triceps"],
+  "Développé militaire": ["Épaules et triceps", "épaules triceps trapèzes"],
+  "Tractions supination": ["Grand dorsal et biceps", "dorsaux biceps"],
+  "Curl marteau": ["Brachial, biceps et avant-bras", "brachial biceps avant-bras"],
+  "Flexion des poignets": ["Avant-bras, côté paume", "avant-bras"],
+  "Tirage bras tendus": ["Grand dorsal et longue portion du triceps", "dorsaux triceps"],
+  "Pont fessier": ["Fessiers et ischio-jambiers", "fessiers ischios"],
+  "Montées sur banc": ["Quadriceps et fessiers", "quadriceps fessiers"],
+  "Superman": ["Bas du dos, fessiers et trapèzes", "lombaires fessiers trapèzes"],
+  "Grimpeur": ["Abdominaux, psoas et épaules", "abdominaux psoas épaules"],
+  "Corde à sauter": ["Mollets et avant-bras", "mollets avant-bras"],
+  "Échauffement au bâton": ["Épaules, coiffe et pectoraux (mobilité)", "épaules rotateurs pectoraux"],
+  "Mollets assis": ["Mollets, surtout le soléaire", "mollets"],
+  "Étirement rotation du dos": ["Obliques et bas du dos", "obliques lombaires"],
+  "Étirement triceps": ["Triceps, bras levé", "triceps"],
+  "Étirement nuque": ["Trapèze supérieur et côté du cou", "trapèzes cou"] };
 const EXO_AUTRES = { "Squat goblet": "Goblet squat", "Fentes": "Fentes haltères", "Planche": "Gainage", "Rowing buste penché": "Rowing barre", "Rowing haltère": "Rowing un bras", "Relevés de jambes": "Relevés de jambes suspendu", "Mollets": "Mollets debout", "Extension triceps": "Extension triceps à la poulie", "Curl inversé": "Curl inversé barre", "Rotation externe": "Rotation externe d'épaule", "Planche latérale": "Gainage latéral" };
 /* le nom de l'avatar qui montre cet exercice, "" s'il n'y en a pas */
 function exoAvatar(nom) { const k = exoCle(nom); if (!k) return ""; const a = Object.keys(EXO_MUSCLES).find(x => exoCle(x) === k); if (a) return a; const b = Object.keys(EXO_AUTRES).find(x => exoCle(x) === k); return b ? EXO_AUTRES[b] : ""; }
@@ -764,8 +806,91 @@ function exosCatalogue(base) { const l = [], vus = new Set(), couverts = new Set
   exosLire(base).forEach(e => plus(e.nom, e.icone, true)); M.forEach(n => plus(n, /^[ée]tirement/i.test(n) ? "🧘" : "🏋️", false)); paires(base.courses).forEach(({ n }) => { if (n.reps && n.reps.exo) plus(n.reps.exo, ""); }); return l; }
 function exosChercher(l, filtre, q) { const p = (s) => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase(), mots = p(q || "").split(/\s+/).filter(Boolean); return l.filter(x => (!filtre || x.etir === (filtre === "e")) && mots.every(m => p(x.nom + " " + x.muscles + " " + x.tags).includes(m))); }
 /* l'exercice est dans sa liste, sinon il est créé avec la fiche de l'appli (séries, repos, consignes). Rend la fiche. */
-function exoPreparer(base, nom) { const k = exoCle(nom), deja = exosLire(base).find(e => e.nom === nom) || exosLire(base).find(e => exoCle(e.nom) === k); if (deja) return deja; const m = [].concat(...MUSCU_SEANCES_DEPART.map(s => s.exos), MUSCU_EXOS_AJOUT).filter(e => exoCle(e.nom) === k).pop(), e = exoAjouter(base, nom); if (!e) return null;
+function exoPreparer(base, nom) { const k = exoCle(nom), deja = exosLire(base).find(e => e.nom === nom) || exosLire(base).find(e => exoCle(e.nom) === k); if (deja) return deja; const m = [].concat(...MUSCU_SEANCES_DEPART.map(s => s.exos), MUSCU_EXOS_AJOUT, MUSCU_FICHES).filter(e => exoCle(e.nom) === k).pop(), e = exoAjouter(base, nom); if (!e) return null;
   const c = conseilsConnus(nom); if (m) exoRegler(base, e.nom, { icone: m.icone, comptage: m.comptage, cote: m.cote, series: m.series, obj: m.obj, repos: m.repos, conseils: m.conseils }); else if (c) exoRegler(base, e.nom, { conseils: c }); if (m) exoRegler(base, e.nom, { charge: m.charge || 0 }); return exosLire(base).find(x => x.nom === e.nom); }
+/* ===== 🧍 Les muscles, partie par partie (29/12/2026). cle = groupe de l'avatar (mots de EXO_MUSCLES) ; parts = noms dans avatar/corps.bin ;
+   y = hauteur gardée (en m) quand la partie n'est qu'un morceau du muscle ; exos = exercices qui visent plus cette partie ; ecart : la différence entre les parties est-elle nette ? ===== */
+const MUSCLES = [
+  { nom: "Pectoraux", cles: ["pectoraux"], role: "Poussent les bras devant toi.", ecart: "Différence moyenne : l'angle du banc change un peu la zone qui travaille le plus.", parties: [
+    { nom: "Haut", parts: ["Grand pectoral"], y: [1.345, 2], role: "sous la clavicule ; monte le bras devant", exos: ["Développé incliné", "Pompes déclinées"] },
+    { nom: "Milieu et bas", parts: ["Grand pectoral"], y: [0, 1.345], role: "ferme les bras devant la poitrine", exos: ["Développé couché", "Pompes", "Pompes inclinées"] },
+    { nom: "Petit pectoral", parts: ["Petit pectoral"], cache: "sous le grand pectoral", role: "tire l'épaule vers l'avant et le bas", exos: ["Étirement pectoraux"] }] },
+  { nom: "Épaules (deltoïde)", cles: ["épaules"], role: "Lèvent le bras dans tous les sens.", ecart: "Différence nette : chaque partie a ses exercices.", parties: [
+    { nom: "Avant", parts: ["Deltoïde antérieur"], role: "lève le bras devant ; travaille déjà dans les pompes et les développés", exos: ["Développé militaire", "Développé incliné", "Pompes déclinées"] },
+    { nom: "Côté", parts: ["Deltoïde externe"], role: "lève le bras sur le côté", exos: ["Élévations latérales", "Développé militaire"] },
+    { nom: "Arrière", parts: ["Deltoïde postérieur"], role: "tire le bras vers l'arrière ; souvent oublié", exos: ["Face pull", "Rowing barre", "Tirage horizontal"] }] },
+  { nom: "Coiffe de l'épaule", cles: ["rotateurs"], role: "Petits muscles qui tiennent l'épaule en place. Toujours léger.", ecart: "Différence nette entre tourner vers l'extérieur et vers l'intérieur.", parties: [
+    { nom: "Infra-épineux et petit rond", parts: ["Infra-épineux", "Petit rond"], role: "tournent le bras vers l'extérieur ; freinent le bras après un service", exos: ["Rotation externe d'épaule", "Face pull"] },
+    { nom: "Supra-épineux", parts: ["Supra-épineux"], cache: "sous le trapèze", role: "aide à lever le bras sur le côté", exos: ["Élévations latérales"] },
+    { nom: "Sous-scapulaire", parts: ["Sous-scapulaire"], cache: "entre l'omoplate et les côtes", role: "tourne le bras vers l'intérieur", exos: [] }] },
+  { nom: "Biceps et brachial", cles: ["biceps", "brachial"], role: "Plient le coude.", ecart: "Entre les deux portions du biceps : petite différence. Entre le biceps et le brachial : plus nette, selon la position de la main.", parties: [
+    { nom: "Longue portion", parts: ["Biceps (longue portion)"], role: "côté extérieur du bras", exos: ["Biceps barre", "Curl marteau"] },
+    { nom: "Courte portion", parts: ["Biceps (courte portion)"], role: "côté intérieur du bras", exos: ["Biceps barre", "Tractions supination"] },
+    { nom: "Brachial", parts: ["Brachial antérieur"], role: "sous le biceps ; il travaille plus quand la paume n'est pas vers le haut", exos: ["Curl marteau", "Curl inversé barre"] },
+    { nom: "Coraco-brachial", parts: ["Coraco-brachial"], role: "ramène le bras vers le corps", exos: [] }] },
+  { nom: "Triceps", cles: ["triceps"], role: "Tend le coude. C'est le plus gros muscle du bras.", ecart: "Différence moyenne : la longue portion passe aussi derrière l'épaule, donc la position du bras compte.", parties: [
+    { nom: "Longue portion", parts: ["Triceps (longue portion)"], role: "à l'arrière, côté intérieur ; tire aussi le bras vers l'arrière", exos: ["Tirage bras tendus", "Extension triceps à la poulie", "Étirement triceps"] },
+    { nom: "Vaste externe", parts: ["Triceps (vaste externe)"], role: "à l'arrière, côté extérieur", exos: ["Extension triceps à la poulie", "Développé couché", "Pompes"] },
+    { nom: "Vaste interne", parts: ["Triceps (vaste interne)", "Anconé"], role: "en profondeur, près du coude", exos: ["Extension triceps à la poulie"] }] },
+  { nom: "Avant-bras", cles: ["avant-bras"], role: "Serrent la main et bougent le poignet : raquette, outils, barre.", ecart: "Différence nette entre le dessous et le dessus.", parties: [
+    { nom: "Fléchisseurs (dessous)", parts: ["Fléchisseurs de l’avant-bras", "Rond pronateur"], role: "ferment la main, plient le poignet", exos: ["Flexion des poignets", "Étirement avant-bras"] },
+    { nom: "Extenseurs (dessus)", parts: ["Extenseurs de l’avant-bras", "Court supinateur"], role: "relèvent le poignet ; très sollicités au revers", exos: ["Curl inversé barre"] },
+    { nom: "Long supinateur", parts: ["Long supinateur"], role: "côté du pouce ; plie le coude", exos: ["Curl marteau", "Curl inversé barre"] }] },
+  { nom: "Abdominaux", cles: ["abdominaux"], role: "Enroulent le buste et tiennent le bassin.", ecart: "Petite différence : le muscle travaille toujours en entier.", parties: [
+    { nom: "Partie haute", parts: ["Grand droit (abdominaux)", "Ligne blanche"], y: [1.05, 2], role: "rapproche les côtes du bassin", exos: ["Relevés de buste"] },
+    { nom: "Partie basse", parts: ["Grand droit (abdominaux)", "Ligne blanche"], y: [0, 1.05], role: "rapproche le bassin des côtes", exos: ["Relevés de jambes suspendu", "Grimpeur"] }] },
+  { nom: "Obliques", cles: ["obliques"], role: "Tournent et penchent le buste : coup droit, revers, service.", ecart: "", parties: [
+    { nom: "Grand oblique", parts: ["Grand oblique"], role: "sur les côtés du ventre", exos: ["Rotations à la poulie", "Gainage latéral"] }] },
+  { nom: "Grand dorsal", cles: ["dorsaux"], role: "Tire les bras vers le bas et vers l'arrière.", ecart: "Petite différence entre tirer vers le bas et tirer vers soi.", parties: [
+    { nom: "Grand dorsal", parts: ["Grand dorsal"], role: "la largeur du dos", exos: ["Tractions", "Tirage vertical", "Tirage bras tendus"] },
+    { nom: "Grand rond", parts: ["Grand rond"], role: "aide le grand dorsal, près de l'aisselle", exos: ["Tirage bras tendus", "Rowing un bras"] }] },
+  { nom: "Trapèzes et rhomboïdes", cles: ["trapèzes"], role: "Bougent et tiennent les omoplates.", ecart: "Différence nette entre le haut et le reste.", parties: [
+    { nom: "Trapèze supérieur", parts: ["Trapèze supérieur", "Élévateur de la scapula"], role: "monte l'épaule ; se tend vite quand on porte lourd", exos: ["Développé militaire", "Étirement nuque"] },
+    { nom: "Trapèze moyen et rhomboïdes", parts: ["Trapèze moyen", "Rhomboïdes"], role: "serrent les omoplates", exos: ["Tirage horizontal", "Rowing barre", "Face pull"] },
+    { nom: "Trapèze inférieur", parts: ["Trapèze inférieur"], role: "baisse l'omoplate ; protège l'épaule", exos: ["Face pull", "Superman"] }] },
+  { nom: "Grand dentelé et côtes", cles: ["dentelé"], role: "Colle l'omoplate contre les côtes.", ecart: "", parties: [
+    { nom: "Grand dentelé", parts: ["Grand dentelé"], role: "avance l'épaule en fin de poussée", exos: ["Pompes", "Développé militaire"] },
+    { nom: "Intercostaux", parts: ["Intercostaux"], role: "servent à respirer", exos: [] }] },
+  { nom: "Bas du dos", cles: ["lombaires"], role: "Tient le dos droit, surtout quand tu portes.", ecart: "", parties: [
+    { nom: "Érecteurs du dos", parts: ["Érecteurs du dos"], role: "redressent le dos", exos: ["Soulevé de terre roumain", "Superman"] }] },
+  { nom: "Cou", cles: ["cou"], role: "Tient et tourne la tête.", ecart: "", parties: [
+    { nom: "Avant et côtés", parts: ["Sterno-cléido-mastoïdien", "Scalènes", "Sterno-hyoïdien"], role: "tournent et penchent la tête", exos: ["Étirement nuque"] },
+    { nom: "Arrière", parts: ["Splénius"], role: "redresse la tête", exos: ["Étirement nuque"] }] },
+  { nom: "Quadriceps", cles: ["quadriceps"], role: "Tend le genou.", ecart: "Petite différence entre les trois vastes : ils travaillent ensemble. Le droit antérieur est à part, car il plie aussi la hanche.", parties: [
+    { nom: "Droit antérieur", parts: ["Quadriceps (droit antérieur)"], role: "au milieu ; tend le genou et lève la cuisse", exos: ["Relevés de jambes suspendu", "Étirement quadriceps"] },
+    { nom: "Vaste externe", parts: ["Quadriceps (vaste externe)"], role: "côté extérieur", exos: ["Squat barre", "Fentes haltères"] },
+    { nom: "Vaste interne", parts: ["Quadriceps (vaste interne)"], role: "côté intérieur, au-dessus du genou", exos: ["Squat barre", "Montées sur banc"] },
+    { nom: "Crural", parts: ["Quadriceps (crural)"], cache: "sous le droit antérieur", role: "en profondeur", exos: ["Squat barre"] }] },
+  { nom: "Psoas", cles: ["psoas"], role: "Lève la cuisse : course, montée d'escalier.", ecart: "", parties: [
+    { nom: "Psoas-iliaque", parts: ["Psoas-iliaque"], role: "du bas du dos au haut de la cuisse", exos: ["Relevés de jambes suspendu", "Grimpeur", "Étirement psoas"] }] },
+  { nom: "Adducteurs", cles: ["adducteurs"], role: "Ramènent la jambe vers l'autre. Importants dans les déplacements de côté.", ecart: "Petite différence.", parties: [
+    { nom: "Adducteurs", parts: ["Petit adducteur", "Moyen adducteur", "Grand adducteur", "Pectiné"], role: "l'intérieur de la cuisse", exos: ["Squat sumo", "Fentes latérales", "Étirement adducteurs"] },
+    { nom: "Droit interne", parts: ["Droit interne"], role: "le long bord intérieur, jusqu'au genou", exos: ["Fentes latérales", "Étirement adducteurs"] }] },
+  { nom: "Couturier et côté de la cuisse", cles: ["couturier"], role: "Guident la hanche et le genou.", ecart: "", parties: [
+    { nom: "Couturier", parts: ["Couturier"], role: "traverse la cuisse ; plie la hanche et le genou", exos: ["Montées sur banc"] },
+    { nom: "Tenseur et bande du côté", parts: ["Tenseur du fascia lata", "Bandelette ilio-tibiale"], role: "tiennent le bassin quand tu es sur une jambe", exos: ["Gainage latéral", "Fentes latérales"] }] },
+  { nom: "Fessiers", cles: ["fessiers"], role: "Poussent la hanche vers l'avant et tiennent le bassin.", ecart: "Différence nette entre le grand et le moyen fessier.", parties: [
+    { nom: "Grand fessier", parts: ["Grand fessier"], role: "la puissance : sauter, courir, se relever", exos: ["Hip thrust", "Pont fessier", "Montées sur banc"] },
+    { nom: "Moyen et petit fessiers", parts: ["Moyen fessier", "Petit fessier"], role: "tiennent le bassin sur une jambe", exos: ["Squat bulgare", "Montées sur banc", "Gainage latéral"] },
+    { nom: "Rotateurs de hanche", parts: ["Rotateurs de hanche"], cache: "sous le grand fessier", role: "tournent la cuisse vers l'extérieur", exos: ["Étirement fessiers"] }] },
+  { nom: "Ischio-jambiers", cles: ["ischios"], role: "Plient le genou et tirent la cuisse vers l'arrière. Ils freinent la jambe quand tu cours.", ecart: "Petite différence entre les trois.", parties: [
+    { nom: "Biceps fémoral", parts: ["Ischio-jambiers (biceps fémoral)"], role: "côté extérieur", exos: ["Soulevé de terre roumain", "Hip thrust"] },
+    { nom: "Demi-tendineux", parts: ["Ischio-jambiers (demi-tendineux)"], role: "côté intérieur, dessus", exos: ["Soulevé de terre roumain"] },
+    { nom: "Demi-membraneux", parts: ["Ischio-jambiers (demi-membraneux)"], role: "côté intérieur, dessous", exos: ["Soulevé de terre roumain", "Étirement ischios"] }] },
+  { nom: "Mollets", cles: ["mollets"], role: "Poussent le pied : marcher, courir, sauter.", ecart: "Différence nette : jambe tendue pour les jumeaux, genou plié pour le soléaire.", parties: [
+    { nom: "Jumeaux", parts: ["Jumeau interne", "Jumeau externe", "Plantaire grêle"], role: "le haut du mollet ; travaillent jambe tendue", exos: ["Mollets debout", "Corde à sauter", "Étirement mollets"] },
+    { nom: "Soléaire", parts: ["Soléaire"], role: "sous les jumeaux ; travaille même genou plié, important en footing", exos: ["Mollets assis"] },
+    { nom: "Tendon d'Achille", parts: ["Tendon d’Achille"], role: "relie le mollet au talon ; charge-le petit à petit", exos: ["Mollets debout", "Étirement mollets"] }] },
+  { nom: "Devant et côtés de la jambe", cles: ["jambier"], role: "Relèvent le pied et tiennent la cheville.", ecart: "Différence nette, mais peu d'exercices de l'appli les visent.", parties: [
+    { nom: "Jambier antérieur", parts: ["Jambier antérieur", "Extenseurs des orteils"], role: "relève le pied", exos: [] },
+    { nom: "Péroniers", parts: ["Péroniers"], role: "côté extérieur ; protègent des entorses", exos: [] },
+    { nom: "Profonds", parts: ["Jambier postérieur", "Fléchisseurs des orteils"], cache: "sous le mollet", role: "tiennent la voûte du pied", exos: ["Corde à sauter"] }] }];
+/* le muscle touché sur l'avatar → {i: numéro dans MUSCLES, j: numéro de la partie} ou null */
+function muscleDe(part) { for (let i = 0; i < MUSCLES.length; i++) { const j = MUSCLES[i].parties.findIndex(p => p.parts.includes(part)); if (j >= 0) return { i, j }; } return null; }
+/* les exercices d'un muscle : surtout (muscle principal), aussi (il aide), etir ; partie = ceux qui visent plus la partie j */
+function muscleExos(base, i, j) { const m = MUSCLES[i], C = exosCatalogue(base), mots = (x) => x.tags.split(" "), R = { partie: [], surtout: [], aussi: [], etir: [] }; if (!m) return R; const p = j != null && m.parties[j], v = new Set(p ? p.exos.map(exoCle) : []);
+  C.forEach(x => { const k = exoCle(x.nom), t = mots(x), n = t.findIndex(q => m.cles.includes(q)); if (v.has(k)) R.partie.push(x); else if (n < 0) return; else if (x.etir) R.etir.push(x); else (n === 0 ? R.surtout : R.aussi).push(x); });
+  if (p) R.partie.sort((a, b) => p.exos.findIndex(q => exoCle(q) === exoCle(a.nom)) - p.exos.findIndex(q => exoCle(q) === exoCle(b.nom))); return R; }
 /* toutes les fois où un exercice a été fait : [{t, c (séance), e (données), reps: [n…], temps: [secondes…] | null, doute: [vrai si pas validé]}] */
 function exoFois(base, nom) { const k = exoCle(nom), l = [], une = (t, c, e, sansTemps) => { let reps = e.series && e.series.length ? e.series.slice() : seriesDe(e.tl), tps = null; if (!reps.length) return; const tl = (e.tl || []).slice().sort((a, b) => a - b); if (!sansTemps && tl.length === reps.reduce((a, x) => a + x, 0)) { let p = 0; tps = reps.map((n, i) => { const x = tl.slice(p, p + n); p += n; return e.declares && e.declares[i] ? null : x[n - 1] - x[0]; }); }
     l.push({ t, c, e, reps, temps: tps, doute: reps.map((_, i) => !!(e.caps && e.caps[i] && e.caps[i].ok === false)) }); };
@@ -2357,7 +2482,7 @@ function lignesTennis(R) { const C = R && R.coups, D = R && R.depl, T = []; if (
     T.push(!D.ceinture ? "Sans ceinture : types de déplacement impossibles." : !D.appris ? "Types pas encore appris : pendant un tennis, touche « Tests » puis « Terrain » dans la mini-appli Journal de la montre." : "Tri latéral / avant-arrière : " + D.juste + " % juste sur la série d'apprentissage" + (D.juste < 80 ? " (peu fiable)" : "")); }
   if (D && D.essai) T.push("👟 Apprentissage des pas à " + hhmm(D.essai.t) + " : " + (D.essai.rate ? "RATÉ, " + D.essai.rate : "juste à " + D.essai.juste + " %")); if (D && D.terrain) T.push(...lignesTerrain(D.terrain));
   return T; }
-const N = { EXO_MUSCLES, exosCatalogue, exosChercher, exoPreparer, exoFois, exoAvatar, conseilsConnus, combosEcrire, podium, podiumPlace, seriesCharges, COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { muscuConsignes, EXO_MUSCLES, MUSCLES, muscleDe, muscleExos, exosCatalogue, exosChercher, exoPreparer, exoFois, exoAvatar, conseilsConnus, combosEcrire, podium, podiumPlace, seriesCharges, COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
