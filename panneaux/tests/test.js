@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['boite-auto','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
+const PARTIES=['boite-auto','grilles','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -933,6 +933,36 @@ if(!PARTIE){
     await charger({name:'rond.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/><circle cx="50" cy="50" r="30"/></svg>')});await att(900);test('boîte : non trouvée, on passe à la main',await titre()==='Découper une planche d’images'&&await p.getByLabel('Monter en lightbox (couches superposées)').isChecked());await bt('Annuler et fermer').click();
     await p.setViewportSize({width:360,height:740});await png('tel',{});test('boîte : téléphone',await p.evaluate(()=>{const d=[...document.querySelectorAll('dialog')].pop();return d.scrollWidth<=d.clientWidth+1&&[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42);}));if(CAP)await p.screenshot({path:CAP+'/ba3.png'});await c.close();
   }
+  // Grilles de test : carton, passes, gravure, finesse ; chaque fichier est rejoué
+  if(PARTIE==='grilles'){
+    const c=await nav.newContext({viewport:{width:820,height:1180},acceptDownloads:true}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);const bt=n=>p.getByRole('button',{name:n,exact:true}).last(),att=t=>p.waitForTimeout(t||300);
+    const sortir=async n=>{await bt(n).click();const [f]=await Promise.all([p.waitForEvent('download'),bt('✓ Valider').click()]);return {nom:f.suggestedFilename(),nc:lireNc(fs.readFileSync(await f.path(),'utf8'))};},choisir=v=>p.getByLabel('Ce que je teste').selectOption(v),vue=async n=>{await p.locator('summary',{hasText:'Grille de test'}).scrollIntoViewIfNeeded();if(CAP)await p.locator('details',{has:p.locator('summary',{hasText:'Grille de test'})}).last().screenshot({path:CAP+'/gr_'+n+'.png'});};
+    const vieux=await p.evaluate(()=>{const n=normaliser({grille:{pmin:40,pmax:90,np:3,vmin:300,vmax:900,nv:2,taille:12},matieres:[{nom:'Mon bois',epaisseur:4,densite:500,puissance:80,vitesse:300,passes:2,kerf:0.2,teste:true}]});return [n.grille.test,n.grille.pmin,n.grille.taille,fichierGrille(n).nom,n.matieres.filter(m=>/^Carton/.test(m.nom)).length,n.matieres.some(m=>m.nom==='Mon bois'&&m.teste)];});
+    test('grille : ancien projet inchangé, cartons ajoutés',vieux.join()==='force,40,12,Grille_de_test.nc,2,true',vieux);
+    await p.getByText('Grille de test',{exact:true}).click();
+    for(const [nom,ep,v0,v1] of [['Carton 2 mm',2,400,2000],['Carton 3 mm',3,200,1400]]){
+      await bt(nom).click();await att();const e=await p.evaluate(()=>[etat.decoupe.matiere,etat.decoupe.epaisseur,etat.grille.vmin,etat.grille.vmax,etat.grille.pmin]),f=await sortir('G-code de la grille'),q=f.nc.boucles.filter(b=>b.length===5),F=f.nc.lignes.join(' ').match(/F\d+/g);
+      test('grille : '+nom,e.join()===[nom,ep,v0,v1,60].join()&&q.length===25&&[600,700,800,900,1000].every(S=>q.filter(b=>b.S===S).length===5)&&F.includes('F'+v0)&&F.includes('F'+v1),e);
+    }
+    await vue('carton');
+    await choisir('passes');await att();test('grille : seuls les réglages utiles',await p.locator('#c-grille-passes').isVisible()&&!await p.locator('#c-grille-pmin').isVisible()&&!await p.locator('#c-grille-gpmin').isVisible());
+    let f=await sortir('G-code de la grille');const P=f.nc.boucles.filter(b=>(b.length-1)%4===0&&b[0][0]===b[4][0]&&b[0][1]===b[4][1]),compte=[1,2,3,4].map(k=>P.filter(b=>b.length===1+4*k).length);
+    test('grille : de 1 à 4 passes',f.nom==='Grille_decoupe_passes.nc'&&compte.join()==='5,5,5,5'&&P.every(b=>b.S===900),compte);await vue('passes');
+    // Gravure : traits à la bonne force, serrés comme demandé, laser éteint dans l'élan, rien hors des carrés
+    const graves=nc=>{let x=0,y=0,S=0,F=0,g=0;const T=[];for(const s of nc.lignes){if(s.startsWith('G92'))continue;const a=[x,y];for(const [,k,v] of s.matchAll(/([A-Z])(-?[\d.]+)/g)){if(k==='X')x=+v;if(k==='Y')y=+v;if(k==='S')S=+v;if(k==='F')F=+v;if(k==='G'&&+v<2)g=+v;}if(g===1&&S>0&&a[1]===y&&Math.abs(Math.abs(x-a[0])-10)<1e-6)T.push({x:Math.min(x,a[0]),y,S,F});}return T;};
+    for(const [t,nom] of [['gravure','Grille_gravure_vitesse.nc'],['ecart','Grille_gravure_ecart.nc']]){
+      await choisir(t);await att();f=await sortir('G-code de la grille');const T=graves(f.nc),C=new Map();for(const q of T){const k=q.x+'/'+Math.floor((q.y-8)/15);if(!C.has(k))C.set(k,[]);C.get(k).push(q);}
+      const L=[...C.values()],pas=q=>Math.round((q[1].y-q[0].y)*1000)/1000,S=[...new Set(T.map(q=>q.S))].sort((a,b)=>a-b),A=[...new Set(L.map(pas))].sort((a,b)=>a-b),V=[...new Set(T.map(q=>q.F))].sort((a,b)=>a-b);
+      test('grille : '+t,f.nom===nom&&L.length===25&&f.nc.pire===0&&f.nc.fin==='M5'&&S.join()==='50,150,250,350,450'&&(t==='gravure'?A.join()==='0.15'&&V.join()==='2000,4000,6000,8000,10000':A.join()==='0.05,0.1,0.15,0.2,0.25'&&V.join()==='6000')&&L.every(q=>q.every(z=>(z.y-8)%15<=10&&q[0].S===z.S)),[f.nom,L.length,S,A,V]);await vue(t);
+    }
+    for(const o of ['centre','coin'])for(const v of ['point','croix'])test(`grille : relue ${o} ${v}`,await p.evaluate(([o,v])=>['force','passes','gravure','ecart'].every(t=>{const e=normaliser(etat);e.machine.origine=o;e.machine.viseur=v;e.grille.test=t;const f=fichierGrille(e);return !f.defauts.length&&/G92\.1/.test(f.texte);}),[o,v]));
+    test('grille : grand carré refusé si la machine est trop petite',await p.evaluate(()=>{const e=normaliser(etat);e.grille.test='gravure';e.grille.taille=40;e.grille.gnp=10;const f=fichierGrille(e);return f.g.l>e.machine.zx;}));
+    // Finesse : barrettes et fentes à la bonne largeur, trait du laser compté
+    f=await sortir('Pièce de finesse');const k=await p.evaluate(()=>etat.decoupe.kerf),R=f.nc.boucles.filter(b=>b.length===5).map(b=>({x0:Math.min(...b.map(q=>q[0]))-k/2,x1:Math.max(...b.map(q=>q[0]))+k/2,y:Math.min(...b.map(q=>q[1]))})),bas=R.filter(r=>r.y<20).sort((a,b)=>a.x0-b.x0),haut=R.filter(r=>r.y>20).sort((a,b)=>a.x0-b.x0),al=v=>Math.round(v*100)/100;
+    test('finesse : barrettes et fentes exactes',bas.slice(1).map((r,i)=>al(r.x0-bas[i].x1)).join()==='0.5,0.8,1,1.5,2,3'&&haut.map(r=>al(r.x1-r.x0)).join()==='0.5,0.8,1,1.5,2,3'&&f.nc.pire===0,[bas,haut].map(l=>l.length));
+    await p.setViewportSize({width:360,height:740});await att();test('grille : téléphone',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&[...document.querySelectorAll('details[open] .boutons button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)));await vue('tel');await c.close();
+  }
+
   // Gravure de photo : le fichier rejoué redonne exactement la trame, laser éteint partout ailleurs
   if(PARTIE==='photo'){
     const c=await nav.newContext({viewport:{width:820,height:1180},acceptDownloads:true}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);const bt=n=>p.getByRole('button',{name:n,exact:true}).last(),att=t=>p.waitForTimeout(t||300),dial=()=>p.locator('dialog').last();
