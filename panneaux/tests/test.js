@@ -2,7 +2,7 @@
    Les parties sont indépendantes et tournent en même temps. */
 const {chromium}=require('playwright'),path=require('path'),fs=require('fs');
 const URL='file://'+path.resolve(__dirname,'../index.html'),CAP=process.argv[2]||'',PARTIE=process.argv[3];
-const PARTIES=['boite-auto','grilles','cadres','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
+const PARTIES=['passes','boite-auto','cadres','grilles','planche','structure','images','barres-plaque','barres-long','reprises-pousser','reprises-tirer','lames','hexagones','vagues','interface','ecrans','plaques','banque','lightbox','montages','retouche','table','projets','lot','pions','photophore','dxf','photo','paire','garder','hauteur','formes','banque-formes'];
 let ok=0,ko=0;
 const test=(n,c,d='')=>{c?ok++:(ko++,console.log('ÉCHEC',n,d));};
 /* Relecteur de G-code indépendant de l'appli */
@@ -623,7 +623,7 @@ if(!PARTIE){
   test('panneau couché refusé',lim.large.h&&lim.large.a.some(t=>/Hauteur/.test(t)));test('motif trop fin refusé',lim.fin.b);test('fixation au bord refusée',lim.bord.b);test('marges trop grandes',!lim.marges.b&&lim.marges.n===4);
   test('390 au centre accepté',!lim.centre.h);test('mini panneau sans plantage',lim.mini.b);test('trous plus fins que le trait signalés',lim.kerf.a.some(t=>/plus fin/.test(t)));test('panneau rond',lim.rond.n>20&&!lim.rond.b);
   const norm=await p.evaluate(()=>{const e=normaliser({panneau:{l:'x',h:1e9},motif:{type:'pirate'},matieres:[{nom:'<b>',puissance:1}]});return [e.panneau.l,e.panneau.h,e.motif.type,e.matieres.length];});
-  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,8',norm);
+  test('sauvegarde abîmée réparée',norm.join()==='390,3000,hexagones,14',norm);
 
   // Réglages de départ : bords déjà coupés, coins droits
   const dep=await p.evaluate(()=>{const e=etatDepart(),r=calculer(e);return {nc:gcode(e,r),v:gcodeVide(e,r),d:dxf(e,r),n:r.trous.length,c:r.contour.length,relu:[...fichierPosition(e,r,0,'coupe').defauts,...fichierPosition(e,r,0,'vide').defauts]};});
@@ -678,7 +678,7 @@ if(!PARTIE){
   const muets=await p.evaluate(()=>[...Object.entries(CHAMPS).filter(([,c])=>!c[6]),...Object.entries(CHOIX).filter(([,c])=>!c[2]),...Object.entries(COCHES).filter(([,c])=>!c[1])].map(x=>x[0]));test('une explication par réglage',!muets.length,muets);
   await p.click('#aide');test('explications masquées',await p.locator('.aide:visible').count()===0);await p.click('#aide');test('explications affichées',await p.locator('.aide:visible').count()>10);
   // Grille, SVG, rapport
-  await p.getByText('Grille de test',{exact:true}).click();await p.getByRole('button',{name:'G-code de la grille'}).click();const [fg]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);
+  await p.locator('summary',{hasText:'Grilles de test'}).click();await p.getByRole('button',{name:'G-code de la grille'}).click();const [fg]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);
   const gg=lireNc(fs.readFileSync(await fg.path(),'utf8')),car=gg.boucles.filter(b=>b.length===5);
   test('grille : 25 carrés, bonnes puissances',car.length===25&&gg.pire===0&&gg.fin==='M5'&&[500,630,750,880,1000].every(s=>car.filter(b=>b.S===s).length===5),car.map(b=>b.S).join());
   await p.getByRole('button',{name:'SVG',exact:true}).click();const [fs2]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);if(CAP)await fs2.saveAs(CAP+'/essai.svg');
@@ -898,6 +898,76 @@ if(!PARTIE){
     test('sauvegarde : formes relues',await relire(J)==='Bloc:1,Feuille à moi:2,Rond:0');for(const f of J.images)if(f.forme)f.forme=[{t:'forme',p:[[0,'x'],[1e9,2]]}];test('sauvegarde abîmée : sans danger',await relire(J)==='Bloc:0,Feuille à moi:0,Rond:0');
     test('téléphone : rien ne dépasse',await p.evaluate(()=>{const d=[...document.querySelectorAll('dialog')].pop();return d.scrollWidth<=d.clientWidth+1;}));await c.close();
   }
+  // Grilles de test : une par matière, gravure et découpe
+  if(PARTIE==='grilles'){
+    const c=await nav.newContext({viewport:{width:412,height:900}}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);
+    await p.locator('#debut').getByRole('button',{name:'Grilles de test'}).click();const choisir=async(n,v)=>{await p.getByLabel(n,{exact:true}).selectOption(v);await p.waitForTimeout(350);};
+    for(const k of await p.evaluate(()=>Object.keys(GRILLES))){
+      await choisir('Matière à tester',k);
+      const q=await p.evaluate(k=>['decoupe','gravure','deux'].map(ph=>{const e=JSON.parse(JSON.stringify(etat));e.grille.phase=ph;return [false,true].flatMap(ch=>['coin','centre'].map(o=>{e.grille.chiffres=ch;e.machine.origine=o;const f=fichierGrille(e),M=GRILLES[k];return {nom:f.nom,d:f.defauts,l:f.g.l,h:f.g.h,b:f.g.blocs.map(b=>b.quoi).join(),t:f.texte,n:f.g.carres.length,mat:etat.matieres.some(m=>m.nom===M.nom),dt:f.g.duree};}));}).flat(),k);
+      test('grilles : fichiers sûrs '+k,q.every(x=>!x.d.length&&x.l<=200&&x.h<=200&&x.mat&&x.dt<1500&&/^Grille_[A-Za-z0-9_]+\.nc$/.test(x.nom)),JSON.stringify(q.map(x=>[x.nom,x.d,x.l,x.h,x.dt])));
+      test('grilles : phases '+k,/^p|fin/.test(k)?q.every(x=>x.b==='decoupe'):q[0].b==='decoupe'&&q[4].b==='gravure'&&q[8].b==='gravure,decoupe',q.map(x=>x.b));
+    }
+    await choisir('Matière à tester','p80');test('grilles : papier sans gravure',!await p.getByLabel('Phase',{exact:true}).isVisible()&&!await p.getByLabel('Écrire les chiffres').isChecked());
+    test('grilles : rien à garder avant de choisir',await p.getByRole('button',{name:'Garder ce réglage'}).isDisabled());
+    await p.getByRole('button',{name:'Découpe 45 % 2500 mm/min',exact:true}).click();if(CAP)await p.screenshot({path:CAP+'/grille_papier.png'});await p.getByRole('button',{name:'Garder ce réglage'}).click();await p.waitForTimeout(400);
+    test('grilles : réglage gardé',await p.evaluate(()=>{const m=etat.matieres.find(m=>m.nom==='Papier 80 g');return m.teste&&m.puissance===45&&m.vitesse===2500&&etat.decoupe.matiere==='Papier 80 g'&&etat.decoupe.puissance===45;}));
+    await choisir('Matière à tester','c2');await choisir('Phase','deux');const[d]=await Promise.all([p.waitForEvent('download'),(async()=>{await p.getByRole('button',{name:'G-code de la grille'}).click();await p.getByRole('button',{name:'✓ Valider'}).click();})()]);
+    const x=fs.readFileSync(await d.path(),'utf8');test('grilles : fichier des deux phases',d.suggestedFilename()==='Grille_Carton_ep_2_gravure_et_decoupe.nc'&&x.indexOf('Gravure, colonnes')<x.indexOf('Decoupe, colonnes'),d.suggestedFilename());
+    await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.screenshot({path:CAP+'/grille_carton.png'});
+    // Départ, tour de la grille et test de placement
+    test('grilles : départ montré',await p.locator('.apercu.grilles .depart').count()===1&&/coin avant gauche.*14 mm à droite et 8 mm/.test(await p.locator('details',{has:p.locator('.apercu.grilles')}).innerText()));
+    const q2=await p.evaluate(()=>['coin','centre'].flatMap(o=>[['laser','eteint'],['laser','faible'],['croix','faible']].map(([v,t])=>{const e=JSON.parse(JSON.stringify(etat));Object.assign(e.machine,{origine:o,viseur:v,tour:t,vx:v==='croix'?12:0,vy:v==='croix'?-7:0});
+      const g=grilleTest(e),a=fichierTour(e,g.l,g.h,'la grille'),b=fichierPlacement(e);return {o,v,t,d:[...a.defauts,...b.defauts],a:a.texte,b:b.texte,l:g.l,h:g.h};})));
+    const bornes=x=>{let S=0,m=0,on=false;const X=[],Y=[];for(const l of x.split('\n')){if(/^M[345]/.test(l))on=!/^M5/.test(l);const s=l.match(/S(\d+)/);if(s)S=+s[1];if(on)m=Math.max(m,S);const c=l.match(/^G1 X(-?[\d.]+) Y(-?[\d.]+)/);if(c){X.push(+c[1]);Y.push(+c[2]);}}return {m,l:Math.max(...X)-Math.min(...X),h:Math.max(...Y)-Math.min(...Y),x:Math.min(...X),y:Math.min(...Y)};};
+    test('grilles : tours sûrs',q2.every(z=>{const w=bornes(z.a);return !z.d.length&&w.l===z.l&&w.h===z.h&&w.m===(z.v==='laser'&&z.t==='faible'?10:0);}),JSON.stringify(q2.map(z=>[z.o,z.v,z.t,z.d,bornes(z.a)])));
+    test('grilles : tour au même endroit que la grille',bornes(q2[0].a).x===0&&bornes(q2[3].a).x===-q2[3].l/2&&bornes(q2[2].a).x===-12&&bornes(q2[2].a).y===7);
+    test('grilles : placement 100 x 60',q2.every(z=>{const w=bornes(z.b);return w.l===100&&w.h===60&&w.m===120;}));
+    await p.locator('details',{has:p.locator('.apercu.grilles')}).getByLabel('Contour de vérification').selectOption('faible');await p.waitForTimeout(300);await p.locator('.apercu.grilles').scrollIntoViewIfNeeded();if(CAP)await p.locator('details',{has:p.locator('.apercu.grilles')}).screenshot({path:CAP+'/grille_tour.png'});
+    await p.getByRole('button',{name:'Faire le tour de la grille'}).click();test('grilles : lunettes demandées',/lunettes/.test(await p.locator('dialog').innerText()));if(CAP)await p.screenshot({path:CAP+'/tour_fenetre.png'});
+    const[dt]=await Promise.all([p.waitForEvent('download'),p.getByRole('button',{name:'✓ Valider'}).click()]);test('grilles : fichier du tour',dt.suggestedFilename()==='Tour_86_x_145.nc',dt.suggestedFilename());
+    const pan=await p.evaluate(()=>{const f=fichierPosition(etat,res,0,'vide');return [f.defauts.length,/M3 S0\nG1 [^\n]* S10 F3000/.test(f.texte)];});test('contour du panneau, point faible',pan[0]===0&&pan[1],JSON.stringify(pan));
+    test('grilles : sauvegarde relue',await p.evaluate(()=>JSON.stringify(normaliser(JSON.parse(JSON.stringify(etat))).grille)===JSON.stringify(etat.grille)));
+    // Anciennes sauvegardes : valeurs jamais essayées remplacées, les tiennes gardées
+    const anc=await p.evaluate(()=>{const f=(v,t,s)=>{const e=JSON.parse(JSON.stringify(etatDepart()));e.version=v;const m=e.matieres.find(m=>m.nom==='Carton ép. 1');Object.assign(m,{puissance:s,vitesse:1400,teste:t});e.decoupe=Object.assign({matiere:m.nom},extraire(m));e.grille.modele='fin';[e.grille.pmin,e.grille.pmax,e.grille.np,e.grille.vmin,e.grille.vmax,e.grille.nv]=[4,20,5,2000,6000,5];const n=normaliser(e),q=n.matieres.find(m=>m.nom==='Carton ép. 1');return [q.puissance,q.teste,n.decoupe.puissance,n.grille.pmax].join();};return [f(2,false,70),f(2,true,70),f(2,false,65),f(3,false,70)];});
+    test('grilles : anciennes valeurs mises à jour',anc.join('|')==='90,true,90,40|70,true,70,40|65,false,65,40|70,false,70,20',anc);
+    test('grilles : pas de débordement',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+  }
+  // Tableau à cadres : une image de 3 cadres, une phase par cadre
+  if(PARTIE==='cadres'){
+    const c=await nav.newContext({viewport:{width:412,height:900}}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(15000);await p.goto(URL);
+    const image=n=>p.evaluate(n=>{const c=document.createElement('canvas');c.width=500;c.height=40+n*380;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+      for(let i=0;i<n;i++){const y=30+i*380;x.fillStyle='#000';x.fillRect(70,y,360,360);x.fillStyle='#fff';x.fillRect(86,y+16,328,328);x.fillStyle='#000';for(let k=0;k<=i;k++)x.fillRect(130+k*90,y,30,360);x.fillRect(70,y+150+i*20,360,3);}return c.toDataURL().split(',')[1];},n);
+    const charger=async(d,nom)=>{const [q]=await Promise.all([p.waitForEvent('filechooser'),p.locator('#debut').getByRole('button',{name:'Tableau à cadres'}).click()]);await q.setFiles({name:nom,mimeType:'image/png',buffer:Buffer.from(d,'base64')});await p.waitForFunction(()=>document.querySelector('dialog'));await p.waitForTimeout(500);};
+    const tab=()=>p.locator('#reglagesCadres').innerText(),taille=async(n,v)=>{await p.locator('dialog').getByLabel(n).fill(String(v));await p.locator('dialog').getByLabel(n).press('Tab');await p.waitForTimeout(1200);};
+    await charger(await image(3),'bambou.png');let t=await tab();
+    test('cadres : tableau des réglages',/390 et 780/.test(t)&&(t.match(/Phase \d/g)||[]).length===3,t);
+    await taille('Hauteur de la feuille',1500);test('cadres : le nombre suit la hauteur',await p.locator('dialog').getByLabel('Nombre de cadres').inputValue()==='4');await p.locator('dialog').getByLabel('Nombre de cadres').selectOption('3');await p.waitForTimeout(900);t=await p.locator('dialog .dcorps').innerText();test('cadres : feuille trop haute signalée',/dépasse la zone/.test(t),t.slice(0,300));
+    await taille('Hauteur de la feuille',1170);if(CAP)await p.screenshot({path:CAP+'/cadres.png'});
+    await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.panneau.h===1170);await p.waitForTimeout(700);
+    const r=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);const u=calculer(e);return {n:res.positions.length,b:[etat.barres.nv,etat.barres.nh],t:res.positions.map(q=>q.t),croix:res.positions.map(q=>q.croix.length),tb:res.tombent.length,mi:res.minces.length,meme:u.cle===res.cle,
+      cases:res.cases.map(([a,b])=>new Set(res.trous.filter(t=>t.type==='motif'&&t.b.y0>=a&&t.b.y1<=b).map(t=>t.pos)).size),motifs:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),d:res.positions.flatMap((_,i)=>['coupe','vide',...(i?['controle']:[])].flatMap(g=>fichierPosition(etat,res,i,g).defauts))};});
+    test('cadres : trois phases, deux barres',r.n===3&&r.b.join()==='0,2',JSON.stringify(r));test('cadres : croix à chaque reprise',r.croix.join()==='2,2,0',r.croix);test('cadres : une case par phase',r.cases.join()==='1,1,1',r.cases);
+    test('cadres : ordre de haut en bas',r.motifs.join()==='4,6,8',r.motifs);test('cadres : rien ne tombe, rien de trop fin',!r.tb&&!r.mi,[r.tb,r.mi]);test('cadres : G-code relu',!r.d.length,r.d);test('cadres : sauvegarde identique',r.meme);
+    // 390 x 2400 : 7 cadres avec 3 dessins
+    await charger(await image(3),'long.png');await taille('Hauteur de la feuille',2400);t=await tab();test('cadres : 2400 en 7 phases',(t.match(/Phase \d/g)||[]).length===7,t);if(CAP)await p.screenshot({path:CAP+'/cadres7.png'});
+    await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.panneau.h===2400);await p.waitForTimeout(900);
+    const g=await p.evaluate(()=>{const X=n=>etat.images[n].c.flat().filter((_,i)=>i%2===0);return {n:res.positions.length,nh:etat.barres.nh,croix:res.positions.map(q=>q.croix.length),motifs:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),tb:res.tombent.length,mi:res.minces.length,pareil:JSON.stringify(etat.images[0].c)===JSON.stringify(etat.images[6].c),mir:Math.abs(Math.min(...X(0))+Math.max(...X(3))-etat.images[0].l)<0.2&&JSON.stringify(etat.images[0].c)!==JSON.stringify(etat.images[3].c),d:res.positions.flatMap((_,i)=>['coupe','vide',...(i?['controle']:[])].flatMap(k=>fichierPosition(etat,res,i,k).defauts))};});
+    test('cadres : 7 phases, 6 barres, croix partout',g.n===7&&g.nh===6&&g.croix.join()==='2,2,2,2,2,2,0',JSON.stringify(g));test('cadres : dessins répétés dans l’ordre',g.motifs.join()==='4,6,8,4,6,8,4'&&g.pareil&&g.mir,JSON.stringify(g));test('cadres : 2400 solide et relu',!g.tb&&!g.mi&&!g.d.length,JSON.stringify(g));
+    // Dessins prêts : la tête en carton et le dragon en papier
+    for(const [v,l,h,n,pu,vi,mat] of [['tete',380,334,1,90,1400,'Carton ép. 1'],['entier',390,2400,7,35,2000,'Papier ultra fin']]){
+      await p.locator('#debut').getByRole('button',{name:'Dessins prêts'}).click();await p.getByLabel('Dessin',{exact:true}).selectOption(v);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(h=>etat.panneau.h===h,h);await p.waitForTimeout(1200);if(CAP)await p.screenshot({path:CAP+'/dragon_'+v+'.png'});
+      const g=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);return {l:etat.panneau.l,n:res.positions.length,d:etat.decoupe,tb:res.tombent.length,mi:res.minces.length,b:etat.machine.bords,trous:res.trous.length,t:res.positions.map(q=>q.t),r:res.alertes.filter(a=>a.niveau==='rouge').map(a=>a.texte),meme:calculer(e).cle===res.cle,def:res.positions.flatMap((_,i)=>fichierPosition(etat,res,i,'coupe').defauts)};});
+      test('dessins prêts : '+v,g.l===l&&g.n===n&&g.d.puissance===pu&&g.d.vitesse===vi&&g.d.matiere===mat&&g.b===(v==='entier')&&!g.tb&&!g.mi&&!g.r.length&&!g.def.length&&g.meme&&g.trous===(v==='tete'?49:227),JSON.stringify(g));
+    }
+    // Panneau en échelle : 7 cadres qui se touchent, image très haute
+    const ech=await p.evaluate(()=>{const c=document.createElement('canvas');c.width=600;c.height=3730;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,600,3730);x.fillStyle='#000';x.fillRect(30,30,540,3670);
+      for(let i=0;i<7;i++){const y=60+i*520;x.fillStyle='#fff';x.fillRect(70,y,460,490);x.fillStyle='#000';for(let k=0;k<=i;k++)x.fillRect(100+k*60,y,24,490);}return c.toDataURL().split(',')[1];});
+    await charger(ech,'echelle.png');await taille('Hauteur de la feuille',2400);await p.getByRole('button',{name:'✓ Valider'}).click();await p.waitForFunction(()=>etat.nom==='echelle');await p.waitForTimeout(900);
+    const h=await p.evaluate(()=>{const e=normaliser(JSON.parse(JSON.stringify(etat)));accorder(e);return {haut:res.positions.length,m:res.positions.map((_,i)=>res.trous.filter(t=>t.type==='motif'&&t.pos===i).length),croix:res.positions.map(q=>q.croix.length),meme:calculer(e).cle===res.cle&&e.images.length===7};});
+    test('cadres : panneau en échelle',h.haut===7&&h.m.join()==='2,3,4,5,6,7,8'&&h.croix.join()==='2,2,2,2,2,2,0'&&h.meme,JSON.stringify(h));
+    await charger(await image(2),'deux.png');t=await tab();test('cadres : deux cadres',(t.match(/Phase \d/g)||[]).length===2&&/390 . 780/.test(t),t);
+  }
   // Lightbox automatique : une planche de couches, tout se monte seul
   if(PARTIE==='boite-auto'){
     const c=await nav.newContext({viewport:{width:820,height:1180}}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(15000);await p.goto(URL);await p.waitForTimeout(400);
@@ -933,38 +1003,8 @@ if(!PARTIE){
     await charger({name:'rond.svg',mimeType:'image/svg+xml',buffer:Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="#fff"/><circle cx="50" cy="50" r="30"/></svg>')});await att(900);test('boîte : non trouvée, on passe à la main',await titre()==='Découper une planche d’images'&&await p.getByLabel('Monter en lightbox (couches superposées)').isChecked());await bt('Annuler et fermer').click();
     await p.setViewportSize({width:360,height:740});await png('tel',{});test('boîte : téléphone',await p.evaluate(()=>{const d=[...document.querySelectorAll('dialog')].pop();return d.scrollWidth<=d.clientWidth+1&&[...d.querySelectorAll('button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42);}));if(CAP)await p.screenshot({path:CAP+'/ba3.png'});await c.close();
   }
-  // Grilles de test : carton, passes, gravure, finesse ; chaque fichier est rejoué
-  if(PARTIE==='grilles'){
-    const c=await nav.newContext({viewport:{width:820,height:1180},acceptDownloads:true}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);const bt=n=>p.getByRole('button',{name:n,exact:true}).last(),att=t=>p.waitForTimeout(t||300);
-    const sortir=async n=>{await bt(n).click();const [f]=await Promise.all([p.waitForEvent('download'),bt('✓ Valider').click()]);return {nom:f.suggestedFilename(),nc:lireNc(fs.readFileSync(await f.path(),'utf8'))};},choisir=v=>p.getByLabel('Ce que je teste').selectOption(v),vue=async n=>{await p.locator('summary',{hasText:'Grille de test'}).scrollIntoViewIfNeeded();if(CAP)await p.locator('details',{has:p.locator('summary',{hasText:'Grille de test'})}).last().screenshot({path:CAP+'/gr_'+n+'.png'});};
-    const vieux=await p.evaluate(()=>{const n=normaliser({grille:{pmin:40,pmax:90,np:3,vmin:300,vmax:900,nv:2,taille:12},matieres:[{nom:'Mon bois',epaisseur:4,densite:500,puissance:80,vitesse:300,passes:2,kerf:0.2,teste:true}]});return [n.grille.test,n.grille.pmin,n.grille.taille,fichierGrille(n).nom,n.matieres.filter(m=>/^Carton/.test(m.nom)).length,n.matieres.some(m=>m.nom==='Mon bois'&&m.teste)];});
-    test('grille : ancien projet inchangé, cartons ajoutés',vieux.join()==='force,40,12,Grille_de_test.nc,2,true',vieux);
-    await p.getByText('Grille de test',{exact:true}).click();
-    for(const [nom,ep,v0,v1] of [['Carton 2 mm',2,400,2000],['Carton 3 mm',3,200,1400]]){
-      await bt(nom).click();await att();const e=await p.evaluate(()=>[etat.decoupe.matiere,etat.decoupe.epaisseur,etat.grille.vmin,etat.grille.vmax,etat.grille.pmin]),f=await sortir('G-code de la grille'),q=f.nc.boucles.filter(b=>b.length===5),F=f.nc.lignes.join(' ').match(/F\d+/g);
-      test('grille : '+nom,e.join()===[nom,ep,v0,v1,60].join()&&q.length===25&&[600,700,800,900,1000].every(S=>q.filter(b=>b.S===S).length===5)&&F.includes('F'+v0)&&F.includes('F'+v1),e);
-    }
-    await vue('carton');
-    await choisir('passes');await att();test('grille : seuls les réglages utiles',await p.locator('#c-grille-passes').isVisible()&&!await p.locator('#c-grille-pmin').isVisible()&&!await p.locator('#c-grille-gpmin').isVisible());
-    let f=await sortir('G-code de la grille');const P=f.nc.boucles.filter(b=>(b.length-1)%4===0&&b[0][0]===b[4][0]&&b[0][1]===b[4][1]),compte=[1,2,3,4].map(k=>P.filter(b=>b.length===1+4*k).length);
-    test('grille : de 1 à 4 passes',f.nom==='Grille_decoupe_passes.nc'&&compte.join()==='5,5,5,5'&&P.every(b=>b.S===900),compte);await vue('passes');
-    // Gravure : traits à la bonne force, serrés comme demandé, laser éteint dans l'élan, rien hors des carrés
-    const graves=nc=>{let x=0,y=0,S=0,F=0,g=0;const T=[];for(const s of nc.lignes){if(s.startsWith('G92'))continue;const a=[x,y];for(const [,k,v] of s.matchAll(/([A-Z])(-?[\d.]+)/g)){if(k==='X')x=+v;if(k==='Y')y=+v;if(k==='S')S=+v;if(k==='F')F=+v;if(k==='G'&&+v<2)g=+v;}if(g===1&&S>0&&a[1]===y&&Math.abs(Math.abs(x-a[0])-10)<1e-6)T.push({x:Math.min(x,a[0]),y,S,F});}return T;};
-    for(const [t,nom] of [['gravure','Grille_gravure_vitesse.nc'],['ecart','Grille_gravure_ecart.nc']]){
-      await choisir(t);await att();f=await sortir('G-code de la grille');const T=graves(f.nc),C=new Map();for(const q of T){const k=q.x+'/'+Math.floor((q.y-8)/15);if(!C.has(k))C.set(k,[]);C.get(k).push(q);}
-      const L=[...C.values()],pas=q=>Math.round((q[1].y-q[0].y)*1000)/1000,S=[...new Set(T.map(q=>q.S))].sort((a,b)=>a-b),A=[...new Set(L.map(pas))].sort((a,b)=>a-b),V=[...new Set(T.map(q=>q.F))].sort((a,b)=>a-b);
-      test('grille : '+t,f.nom===nom&&L.length===25&&f.nc.pire===0&&f.nc.fin==='M5'&&S.join()==='50,150,250,350,450'&&(t==='gravure'?A.join()==='0.15'&&V.join()==='2000,4000,6000,8000,10000':A.join()==='0.05,0.1,0.15,0.2,0.25'&&V.join()==='6000')&&L.every(q=>q.every(z=>(z.y-8)%15<=10&&q[0].S===z.S)),[f.nom,L.length,S,A,V]);await vue(t);
-    }
-    for(const o of ['centre','coin'])for(const v of ['point','croix'])test(`grille : relue ${o} ${v}`,await p.evaluate(([o,v])=>['force','passes','gravure','ecart'].every(t=>{const e=normaliser(etat);e.machine.origine=o;e.machine.viseur=v;e.grille.test=t;const f=fichierGrille(e);return !f.defauts.length&&/G92\.1/.test(f.texte);}),[o,v]));
-    test('grille : grand carré refusé si la machine est trop petite',await p.evaluate(()=>{const e=normaliser(etat);e.grille.test='gravure';e.grille.taille=40;e.grille.gnp=10;const f=fichierGrille(e);return f.g.l>e.machine.zx;}));
-    // Finesse : barrettes et fentes à la bonne largeur, trait du laser compté
-    f=await sortir('Pièce de finesse');const k=await p.evaluate(()=>etat.decoupe.kerf),R=f.nc.boucles.filter(b=>b.length===5).map(b=>({x0:Math.min(...b.map(q=>q[0]))-k/2,x1:Math.max(...b.map(q=>q[0]))+k/2,y:Math.min(...b.map(q=>q[1]))})),bas=R.filter(r=>r.y<20).sort((a,b)=>a.x0-b.x0),haut=R.filter(r=>r.y>20).sort((a,b)=>a.x0-b.x0),al=v=>Math.round(v*100)/100;
-    test('finesse : barrettes et fentes exactes',bas.slice(1).map((r,i)=>al(r.x0-bas[i].x1)).join()==='0.5,0.8,1,1.5,2,3'&&haut.map(r=>al(r.x1-r.x0)).join()==='0.5,0.8,1,1.5,2,3'&&f.nc.pire===0,[bas,haut].map(l=>l.length));
-    await p.setViewportSize({width:360,height:740});await att();test('grille : téléphone',await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1&&[...document.querySelectorAll('details[open] .boutons button')].filter(b=>b.offsetParent).every(b=>b.getBoundingClientRect().height>=42)));await vue('tel');await c.close();
-  }
-
   // Une passe par cadre sans changer la taille, proportions gardées, morceau pris dans une autre image
-  if(PARTIE==='cadres'){
+  if(PARTIE==='passes'){
     const c=await nav.newContext({viewport:{width:820,height:1180},acceptDownloads:true}),p=await c.newPage();p.on('pageerror',e=>erreurs.push(e.message));p.setDefaultTimeout(9000);await p.goto(URL);const bt=n=>p.getByRole('button',{name:n,exact:true}).last(),att=t=>p.waitForTimeout(t||350);
     const L=await p.evaluate(()=>{const O=[];for(const sens of ['pousser','tirer'])for(const origine of ['coin','centre'])for(const [n,h] of [[6,200],[6,250],[8,400],[7,264],[2,300]])for(const pas of ['cachee','ecartee','tableaux']){
       const e=normaliser({});e.panneau.l=300;e.panneau.h=n*h;Object.assign(e.barres,{nh:n-1,passage:pas,unepasse:true});e.reprises.sens=sens;e.machine.origine=origine;const r=calculer(e),y=milieux(e).h,C=new Map();for(const q of r.trous)if(q.type==='motif'){const k=y.filter(v=>v<q.b.y0).length;C.set(k,(C.get(k)||new Set()).add(q.pos));}
@@ -972,10 +1012,13 @@ if(!PARTIE){
       O.push([[sens,origine,n,h,pas].join(' '),r.positions.length===n&&V.join()===bon.join()&&!r.horsZone&&!r.positions.some((q,i)=>fichierPosition(e,r,i,'coupe').defauts.length)&&e.panneau.h===n*h,V.join()]);}return O;});
     test('une passe par cadre : '+L.length+' cas',L.every(q=>q[1]),L.filter(q=>!q[1]));
     test('une passe par cadre : cadres trop hauts signalés',await p.evaluate(()=>{const e=normaliser({});e.panneau.l=300;e.panneau.h=1500;Object.assign(e.barres,{nh:2,passage:'ecartee',unepasse:true});e.motif.type='image';Object.assign(e.image,{l:300,h:1500,c:[20,320,520,820,1020,1320].map((y,i)=>[50,y,250,y,250,y+160,50,y+160])});const r=calculer(e);return r.alertes.some(a=>/plus hautes que ta machine/.test(a.texte));}));
+    // Finesse : barrettes et fentes à la bonne largeur, trait du laser compté
+    await p.locator('summary',{hasText:'Grilles de test'}).click();await bt('Pièce de finesse').click();const [fd]=await Promise.all([p.waitForEvent('download'),bt('✓ Valider').click()]),f={nc:lireNc(fs.readFileSync(await fd.path(),'utf8'))};const k=await p.evaluate(()=>etat.decoupe.kerf),R=f.nc.boucles.filter(b=>b.length===5).map(b=>({x0:Math.min(...b.map(q=>q[0]))-k/2,x1:Math.max(...b.map(q=>q[0]))+k/2,y:Math.min(...b.map(q=>q[1]))})),bas=R.filter(r=>r.y<20).sort((a,b)=>a.x0-b.x0),haut=R.filter(r=>r.y>20).sort((a,b)=>a.x0-b.x0),al=v=>Math.round(v*100)/100;
+    test('finesse : barrettes et fentes exactes',bas.slice(1).map((r,i)=>al(r.x0-bas[i].x1)).join()==='0.5,0.8,1,1.5,2,3'&&haut.map(r=>al(r.x1-r.x0)).join()==='0.5,0.8,1,1.5,2,3'&&f.nc.pire===0,[bas,haut].map(l=>l.length));
     // Le bouton ne change plus la taille
     const mm=async(id,v)=>{await p.locator('#c-'+id).fill(String(v));await p.keyboard.press('Enter');await att();},taille=()=>p.evaluate(()=>[etat.panneau.l,etat.panneau.h,res.positions.length]);
     await mm('panneau-l',300);await mm('panneau-h',1500);await mm('barres-nh',5);await bt('Une case = une passe').click();await att();const u=await taille();test('bouton : 6 cadres, 6 passes, taille gardée',u.join()==='300,1500,6'&&await p.getByLabel('Une passe par cadre').isChecked(),u);
-    await mm('barres-nh',2);await bt('Une case = une passe').click();await att();const haut=await p.getByRole('heading',{name:'Cadres trop hauts'}).isVisible();await bt('Annuler et fermer').click();test('bouton : demande avant de changer la taille',haut&&(await taille())[1]===1500);
+    await mm('barres-nh',2);await bt('Une case = une passe').click();await att();const troph=await p.getByRole('heading',{name:'Cadres trop hauts'}).isVisible();await bt('Annuler et fermer').click();test('bouton : demande avant de changer la taille',troph&&(await taille())[1]===1500);
     await p.getByLabel('Une passe par cadre').uncheck();await att();test('option : se retire',await p.evaluate(()=>!etat.barres.unepasse));
     // Proportions
     await mm('barres-nh',6);await mm('panneau-l',390);await mm('panneau-h',2400);await p.getByLabel('Devant une barre').selectOption('tableaux');await att();const forme=()=>p.evaluate(()=>{const F=boisFixe(etat),q=etat.panneau;return (q.h-F.h)/(q.l-F.l);}),f0=await forme();
