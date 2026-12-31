@@ -26,3 +26,8 @@
 - `lecteur/android/` : appli Android native **Lecteur** (Kotlin, Media3) qui lit la musique téléchargée avec Termux, paroles en karaoké. Cahier des charges : `docs/cahier-des-charges-lecteur.md`.
 - `.github/workflows/lecteur.yml` : fabrique et signe `Lecteur.apk`, publié dans **Releases** (tag `lecteur`, toujours la dernière version).
 - Lien direct : https://github.com/mltfrdam-bot/mes-applis/releases/download/lecteur/Lecteur.apk
+
+## Générateur de circuit vélo
+- `velo/` : page web 3D. Circuits inventés, ou import d'un GPX dans son vrai paysage (relief et photo satellite). Adresse : https://mltfrdam-bot.github.io/mes-applis/velo/
+- `velo/reel.js` : téléchargement du relief (AWS Terrain Tiles) et de la photo (Sentinel-2 cloudless, EOX), d'après [gpx-terrain](https://github.com/whidrubeld/gpx-terrain) (MIT). Sans réseau, le paysage est inventé.
+- `velo/three.min.js` : Three.js 0.160.0 (MIT). `velo/exemples/stelvio.gpx` : exemple de gpx-terrain, tracé © contributeurs OpenStreetMap (ODbL).
