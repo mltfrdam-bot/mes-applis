@@ -97,6 +97,8 @@ jobs:
         run: node activite/tests/test-podium.js
       - name: Tester 🎯 annuler et reprendre une série
         run: node activite/tests/test-mode-action.js
+      - name: Tester 🎮 le jeu des tuyaux
+        run: node activite/tests/test-jeu.js
       - name: Tester 🔗 les combos (enchaînés sans repos)
         run: node activite/tests/test-combo.js
       - name: Tester l'alerte « montre muette » au tennis (essai 135)

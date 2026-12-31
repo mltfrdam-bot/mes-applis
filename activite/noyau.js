@@ -935,7 +935,7 @@ function formeCoach(base, F) { const par = {}; F.forEach(f => f.cles.forEach(k =
   return { phrase: rep + (pris.length ? "Aujourd'hui, vise : " + et(pris.map(c => c.p.nom.replace(/ \(.*\)/, "").replace(/^./, q => q.toLowerCase()))) + "." : "Aujourd'hui : marche, étirements et bonne nuit de sommeil."), exos: pris.map(c => c.x.nom) }; }
 /* toutes les fois où un exercice a été fait : [{t, c (séance), e (données), reps: [n…], temps: [secondes…] | null, doute: [vrai si pas validé]}] */
 function exoFois(base, nom) { const k = exoCle(nom), l = [], une = (t, c, e, sansTemps) => { let reps = e.series && e.series.length ? e.series.slice() : seriesDe(e.tl), tps = null; if (!reps.length) return; const tl = (e.tl || []).slice().sort((a, b) => a - b); if (!sansTemps && tl.length === reps.reduce((a, x) => a + x, 0)) { let p = 0; tps = reps.map((n, i) => { const x = tl.slice(p, p + n); p += n; return e.declares && e.declares[i] ? null : x[n - 1] - x[0]; }); }
-    l.push({ t, c, e, reps, temps: tps, doute: reps.map((_, i) => !!(e.caps && e.caps[i] && e.caps[i].ok === false)) }); };
+    l.push({ t, c, e, reps, temps: tps, doute: reps.map((_, i) => !!(e.caps && e.caps[i] && e.caps[i].ok === false)), jeu: reps.map((_, i) => estJeu(e, i)) }); };
   if (nom === "Pompes") lignesHistorique(base).forEach(x => { if (/^(j3008|carnet)/.test(String(x.id)) && x.ref && x.ref.tl) une(x.t, null, { tl: x.ref.tl }, true); });
   paires(base.courses).forEach(({ c, n }) => { if (nom === "Pompes") { if (n.pompes) une(n.t, c, n.pompes); if (n.pjour && n.pjour.tl) une(n.t, c, { tl: n.pjour.tl }, true); } if (n.reps && exoCle(n.reps.exo) === k) une(n.t, c, n.reps); }); return l.sort((a, b) => a.t - b.t); }
 /* les 3 meilleurs jours : l = [{v, t, doute, v2}] → un seul résultat par jour ; à égalité, v2 puis le plus ancien */
@@ -944,7 +944,7 @@ const tenuTxt = (s) => s < 60 ? Math.round(s) + " s" : Math.floor(s / 60) + " mi
 /* {n: nombre de fois, der, classements: [{cle, nom, aide, l: [{txt, t, doute}]}]} ; étirements : {jours, suite, mieux} et aucun classement */
 function podium(base, nom, maintenant) { const F = exoFois(base, nom), P = { n: F.length, der: F.length ? F[F.length - 1].t : 0, classements: [] }, now = maintenant || Date.now(), met = (cle, titre, l, f, aide) => { const x = podium3(l); if (x.length) P.classements.push({ cle, nom: titre, aide: aide || "", l: x.map(y => ({ txt: f(y), v: y.v, t: y.t, doute: !!y.doute })) }); };
   if (/^[ée]tirement/i.test(nom)) { const J = [...new Set(F.map(x => isoJour(x.t)))].sort(), num = (j) => Math.round(Date.UTC(+j.slice(0, 4), +j.slice(5, 7) - 1, +j.slice(8)) / 864e5), auj = num(isoJour(now)); let s = 0, mieux = 0, av = null; J.forEach(j => { const d = num(j); s = av != null && d === av + 1 ? s + 1 : 1; av = d; mieux = Math.max(mieux, s); }); P.etir = { jours7: J.filter(j => auj - num(j) < 7).length, suite: av != null && auj - av <= 1 ? s : 0, mieux }; return P; }
-  if (!F.length) return P; const duree = F.filter(x => x.e.reglage && x.e.reglage.comptage === "duree"), reps = F.filter(x => !duree.includes(x)), ser = (L, f) => [].concat(...L.map(x => x.reps.map((n, i) => { const v = f(x, n, i); return v == null ? null : Object.assign({ t: x.t, doute: x.doute[i] }, typeof v === "object" ? v : { v }); }).filter(Boolean)));
+  if (!F.length) return P; const duree = F.filter(x => x.e.reglage && x.e.reglage.comptage === "duree"), reps = F.filter(x => !duree.includes(x)), ser = (L, f) => [].concat(...L.map(x => x.reps.map((n, i) => { const v = x.jeu[i] ? null : f(x, n, i); return v == null ? null : Object.assign({ t: x.t, doute: x.doute[i] }, typeof v === "object" ? v : { v }); }).filter(Boolean)));
   if (duree.length) { met("tenu", "Une série", ser(duree, (x, n) => n), y => tenuTxt(y.v)); met("tenuTot", "Total séance", totaux(duree), y => tenuTxt(y.v)); }
   function totaux(L) { const S = new Map(); L.forEach(x => { const c = x.c || x, y = S.get(c) || { v: 0, t: x.t, doute: false }; y.v += x.reps.reduce((a, n) => a + n, 0); y.doute = y.doute || x.doute.some(Boolean); S.set(c, y); }); return [...S.values()]; }
   const kgDe = (x, i) => { const t = x.e.chargeType || "kg", c = x.e.charges && x.e.charges[i]; return t === "kg" && c > 0 ? c : 0; }, C = ser(reps, (x, n, i) => kgDe(x, i) ? { v: kgDe(x, i), v2: n } : null);
@@ -957,10 +957,42 @@ function podiumPlace(base, nom, n) { const c = podium(base, nom).classements.fin
 /* ⚖️ corriger la charge de chaque série après coup */
 function seriesCharges(exo, e, charges, maintenant) { if (!e || !Array.isArray(e.series) || !Array.isArray(charges) || charges.length !== e.series.length || (e.chargeType && e.chargeType !== "kg")) return false; const l = charges.map(x => Math.round(Number(String(x).replace(",", ".")) * 100) / 100); if (l.some(x => !(x >= 0) || x > 500)) return false; const av = e.series.map((_, i) => (e.charges && e.charges[i]) || 0); if (l.every((x, i) => x === av[i])) return false;
   const T = e.corriges || []; l.forEach((x, i) => { if (x !== av[i]) T.push({ serie: i + 1, charge: true, de: av[i], a: x, le: maintenant }); }); e.corriges = T; if (l.some(x => x > 0)) e.charges = l; else delete e.charges; e.res = String(e.res || "").replace(/, charge .*$/, "") + (e.charges ? ", " + chargeTxt(e, "charge ", "") : ""); return true; }
+/* ===== 🎮 Jeu des tuyaux pendant les pompes (validé le 31/12/2026) =====
+   Le téléphone est au sol : un contact (le nez) = en bas, pas de contact = en haut. Chaque contact compte une pompe, comme un appui.
+   Le jeu impose le rythme : ses séries comptent dans les totaux, mais pas dans les records, le podium ni la réserve estimée.
+   Tout est ici sans écran ni horloge : le temps t est donné en secondes depuis « C'est parti ». */
+const JEU_VITESSES = { tranquille: { nom: "Tranquille", per: 3.4 }, normal: { nom: "Normal", per: 2.6 }, rapide: { nom: "Rapide", per: 2 } }, JEU_TIENS = 2, JEU_LACHE = 0.15;
+const estJeu = (e, i) => !!(e && Array.isArray(e.jeux) && e.jeux[i]);
+const jeuVitesse = (v) => JEU_VITESSES[v] ? v : "normal";
+/* une pompe n° i (0, 1, 2…) : 1 sur 6 est tenue en bas, 3 sur 12 vont plus vite, puis le rythme revient */
+function jeuPompe(i, per) { const vite = i % 12 >= 7 && i % 12 <= 9, tiens = i % 6 === 5; return { per: vite ? per * 0.8 : per, vite, tiens }; }
+function jeuNouveau(v) { v = jeuVitesse(v); return { v, per: JEU_VITESSES[v].per, i: 0, T: JEU_VITESSES[v].per * 0.6, l: [], y: 0, t: 0, passes: 0, rates: 0, bas: false, lache: -9, contacts: 0, dernier: null, ap: 0, ar: 0 }; }
+/* les tuyaux sont créés au fur et à mesure, sans fin : la série ne s'arrête jamais toute seule tant qu'il pousse */
+function jeuPreparer(J, jusque) { while (J.T < jusque) { const p = jeuPompe(J.i, J.per), P = p.per;
+    if (J.i >= 3) J.l.push({ k: "haut", t0: J.T - P * 0.08, t1: J.T + P * 0.08, i: J.i });
+    const m = J.T + P / 2, d = p.tiens ? JEU_TIENS : P * 0.2; J.l.push({ k: "bas", t0: m - P * 0.1, t1: m - P * 0.1 + d, i: J.i, tiens: p.tiens, vite: p.vite });
+    J.T += P + (p.tiens ? JEU_TIENS - P * 0.2 : 0); J.i++; } }
+/* avance jusqu'à t. contact = quelque chose touche l'écran. Renvoie ce qui vient de se passer : {nouveau, juges:[tuyaux finis]} */
+function jeuPas(J, t, contact) { const dt = Math.max(0, t - J.t), r = { nouveau: false, juges: [] }; J.t = t; jeuPreparer(J, t + 6);
+  if (contact) J.lache = t; const bas = contact || J.bas && t - J.lache < JEU_LACHE;   // le nez qui décolle un court instant ne compte pas deux fois
+  if (bas && !J.bas) { r.nouveau = true; J.contacts++; J.dernier = t; J.ap = J.ar = 0; } J.bas = bas; if (bas) J.dernier = t;
+  J.y += ((bas ? 1 : 0) - J.y) * (1 - Math.exp(-dt / 0.07));
+  J.l.forEach(o => { if (o.fini) return; const tol = Math.min(0.1, (o.t1 - o.t0) / 4); if (t >= o.t0 + tol && t <= o.t1 - tol && (o.k === "bas" ? J.y < 0.5 : J.y > 0.5)) o.rate = true;
+    if (t > o.t1) { o.fini = true; if (o.rate) J.rates++; else J.passes++; if (J.dernier != null && o.t0 <= J.dernier) J.ap = J.ar = 0; else if (o.rate) J.ar++; else J.ap++; r.juges.push(o); } });
+  while (J.l.length && J.l[0].t1 < t - 4) J.l.shift(); return r; }
+/* le score gardé : les tuyaux arrivés après la dernière pompe ne comptent pas (il a arrêté) */
+const jeuScore = (J) => ({ p: J.passes - J.ap, r: J.rates - J.ar });
+/* plus aucun contact depuis un moment : la série est finie */
+const jeuArrete = (J) => J.contacts > 0 && !J.bas && J.t - J.dernier > Math.max(6, J.per * 2.5);
+/* fin toute seule : le repos part de la dernière pompe, pas du moment où l'appli s'en rend compte */
+function jeuRepos(b) { const s = b && b.phase === "repos" && b.series[b.series.length - 1]; if (!s || !s.jeu || !s.tl.length) return false; const f = r1(s.tl[s.tl.length - 1] + 1); if (f < b.debutRepos) b.debutRepos = f; return true; }
+const jeuTxt = (j) => j ? j.p + " sur " + (j.p + j.r) : "";
+function jeuTexte(e) { if (!e || !Array.isArray(e.jeux) || !e.jeux.some(Boolean)) return []; return ["", "🎮 Jeu des tuyaux — série | pompes | tuyaux passés | vitesse (rythme imposé : hors records)"].concat(e.jeux.map((j, i) => j ? (i + 1) + " | " + e.series[i] + " | " + jeuTxt(j) + " | " + (JEU_VITESSES[jeuVitesse(j.v)].nom) : "").filter(Boolean)); }
+
 /* plus longue série déjà faite pour un exercice (pour l'annonce « record battu ») */
 function recordSerie(base, nom) { let r = 0; const vu = (n) => { if (n > r) r = n; };
   if (nom === "Pompes") { Integre.CARNET_POMPES.forEach(x => seriesDe(x.tl).forEach(vu)); seriesDe(Integre.JOUR_3008.tl).forEach(vu); }
-  paires(base.courses).forEach(({ n }) => { if (nom === "Pompes") { if (n.pompes && n.pompes.series) n.pompes.series.forEach(vu); if (n.pjour && n.pjour.tl) seriesDe(n.pjour.tl).forEach(vu); } else if (n.reps && n.reps.exo === nom && n.reps.series) n.reps.series.forEach(vu); }); return r; }
+  paires(base.courses).forEach(({ n }) => { if (nom === "Pompes") { if (n.pompes && n.pompes.series) n.pompes.series.forEach((x, i) => { if (!estJeu(n.pompes, i)) vu(x); }); if (n.pjour && n.pjour.tl) seriesDe(n.pjour.tl).forEach(vu); } else if (n.reps && n.reps.exo === nom && n.reps.series) n.reps.series.forEach((x, i) => { if (!estJeu(n.reps, i)) vu(x); }); }); return r; }
 
 const r1 = (x) => Math.round(x * 10) / 10;
 function repsBloc(e, record, fant) { e = exoComplet(e, Object.assign({}, e)); return { fant: fant || null, exo: e.nom, icone: e.icone, comptage: e.comptage, chargeType: e.chargeType, cote: e.cote, seriesPrevues: e.series, obj: e.obj || 0, charge: e.charge || 0, repos: e.repos || 0, t0: null, series: [], cur: null, phase: "attente", debutRepos: 0, signal: 0, objAnnonce: false, record: record || 0, recordBattu: false, attendDiff: false, idees: [], conseils: e.conseils || "" }; }
@@ -992,7 +1024,7 @@ const repsTotal = (b) => b.series.reduce((a, x) => a + x.tl.length, 0) + (b.cur 
 function repsAppui(st, maintenant, fc) { const b = repsCourant(st), ev = []; if (!b || maintenant - st.dernierAppui < 350) return ev;
   if (b.phase !== "serie") repsOuvrirSerie(b, maintenant, fc);
   st.dernierAppui = maintenant; st.maj = maintenant; b.cur.tl.push(r1(repsT(b, maintenant)));
-  if (b.record && !b.recordBattu && b.cur.tl.length > b.record) { b.recordBattu = true; ev.push(["record", b.cur.tl.length]); }
+  if (b.record && !b.recordBattu && !b.cur.jeu && b.cur.tl.length > b.record) { b.recordBattu = true; ev.push(["record", b.cur.tl.length]); }
   if (b.obj && !b.objAnnonce && repsTotal(b) >= b.obj) { b.objAnnonce = true; ev.push(["objectif", b.obj]); } return ev; }
 function repsOuvrirSerie(b, maintenant, fc) { if (b.t0 == null) b.t0 = maintenant; b.phase = "serie"; b.attendDiff = false; b.aFaire = false; b.cur = { tl: [], man: 0, charge: b.charge, fcDepart: fc || null, fcMax: fc || null, fcFin: null, diff: null, deb: r1(repsT(b, maintenant)) };
   if (b.cote === "alterne") b.cur.cote = b.series.length % 2 ? "D" : "G"; }
@@ -1014,7 +1046,7 @@ function repsPlus(st, maintenant) { const b = repsCourant(st); if (!b) return fa
 function repsMoins(st, maintenant) { const b = repsCourant(st); if (!b || b.phase !== "serie" || !b.cur || !b.cur.tl.length) return false; b.cur.tl.pop(); st.maj = maintenant; return true; }
 function repsFc(st, fc) { const b = repsCourant(st); if (b && b.cur && fc && (!b.cur.fcMax || fc > b.cur.fcMax)) b.cur.fcMax = fc; }
 function repsFinSerie(st, maintenant, fc) { const b = repsCourant(st); if (!b || b.phase !== "serie" || !b.cur || !b.cur.tl.length) return false;
-  b.cur.fcFin = fc || null; if (fc && (!b.cur.fcMax || fc > b.cur.fcMax)) b.cur.fcMax = fc; b.cur.recAv = b.record; b.series.push(b.cur); if (b.cur.tl.length > b.record) b.record = b.cur.tl.length; b.recordBattu = false;
+  b.cur.fcFin = fc || null; if (fc && (!b.cur.fcMax || fc > b.cur.fcMax)) b.cur.fcMax = fc; b.cur.recAv = b.record; b.series.push(b.cur); if (!b.cur.jeu && b.cur.tl.length > b.record) b.record = b.cur.tl.length; b.recordBattu = false;
   b.cur = null; b.phase = "repos"; b.debutRepos = r1(repsT(b, maintenant)); b.signal = 0; b.attendDiff = true; st.maj = maintenant; return true; }
 function repsDiff(st, d) { const b = repsCourant(st); if (!b || !b.series.length) return; b.series[b.series.length - 1].diff = d; b.attendDiff = false; }
 function repsCharge(st, v) { const b = repsCourant(st); if (!b) return; b.charge = Math.min(500, Math.max(0, Math.round(v * 2) / 2)); if (b.cur && !b.cur.tl.length) b.cur.charge = b.charge; }
@@ -1047,7 +1079,7 @@ function repsBilanBloc(b) { const sers = b.series.concat(b.cur && b.cur.tl.lengt
     fcs: fcs.some(x => x[1]) ? fcs : null, res: nb(n) + " " + mot + " en " + gm(temps) + ", " + pl(sers.length, "série") };
   if (b.chargeType === "elastique" || b.chargeType === "cm") d.chargeType = b.chargeType; if (b.idees && b.idees.length) d.idees = b.idees.slice(); if (b.combo) d.combo = b.combo.slice(); if (sers.some(x => x.cote)) d.cotes = sers.map(x => x.cote || ""); if (b.comptage !== "duree" && sers.some(x => x.declare)) d.declares = sers.map(x => !!x.declare);
   d.reglage = { comptage: b.comptage || "toucher", cote: b.cote || "deux", series: b.seriesPrevues || 0, obj: b.obj || 0, repos: b.repos || 0, chargeType: b.chargeType || "kg" };
-  if (charges.some(x => x > 0)) { d.charges = charges; d.res += ", " + chargeTxt(d, b.chargeType === "cm" ? "" : "charge ", ""); } const man = sers.reduce((a, x) => a + (x.man || 0), 0); if (man) d.manuels = man; if (sers.some(x => x.cap)) d.caps = sers.map(x => x.cap || null); d.repos = repos; if (b.fant) d.fantome = { nom: b.fant.nom, series: b.fant.series.slice(), repos: b.fant.repos.slice() };
+  if (charges.some(x => x > 0)) { d.charges = charges; d.res += ", " + chargeTxt(d, b.chargeType === "cm" ? "" : "charge ", ""); } const man = sers.reduce((a, x) => a + (x.man || 0), 0); if (man) d.manuels = man; if (sers.some(x => x.jeu)) d.jeux = sers.map(x => x.jeu ? Object.assign({}, x.jeu) : null); if (sers.some(x => x.cap)) d.caps = sers.map(x => x.cap || null); d.repos = repos; if (b.fant) d.fantome = { nom: b.fant.nom, series: b.fant.series.slice(), repos: b.fant.repos.slice() };
   return { exo: b.exo, fin: b.t0 + Math.round(tl[n - 1] * 1000), donnees: d }; }
 /* ===== 🔢 Compteurs montre + ceinture (24/12/2026) =====
    Le même calcul sert pour le poignet (mesures envoyées en continu par la montre) et pour la ceinture. */
@@ -1118,7 +1150,7 @@ function repsFinCap(st, maintenant, fc, cap, tps, k) { const b = repsCourant(st)
 /* corrige la dernière série : nouveau nombre et / ou comptes arrivés en retard ; ok = validé par lui */
 function repsCapMaj(st, i, v, src, cap, tps, ok, bloc) { const b = bloc || repsCourant(st), sr = b && b.series[i]; v = Math.round(Number(v)); if (!sr || !sr.cap || !(v > 0) || v > 1000) return false;
   if (cap) Object.assign(sr.cap, cap); const h = capHeures(b, sr, v, src, tps, sr.finT); sr.tl = h.tl; if (h.pile) delete sr.declare; else sr.declare = true; sr.man = 0; sr.cap.v = v; sr.cap.src = src; if (ok) sr.cap.ok = true;
-  b.record = Math.max(sr.capAv.record, ...b.series.map(x => x.tl.length)); st.maj = Math.max(st.maj, st.debut); return true; }
+  b.record = Math.max(sr.capAv.record, ...b.series.map(x => x.jeu ? 0 : x.tl.length)); st.maj = Math.max(st.maj, st.debut); return true; }
 /* série lancée par erreur : on l'enlève, le repos d'avant reprend */
 function repsCapAnnuler(st, i) { const b = repsCourant(st), sr = b && b.series[i]; if (!sr || !sr.cap || i !== b.series.length - 1 || b.phase === "serie") return false; b.series.pop(); b.record = sr.capAv.record; b.attendDiff = false; b.phase = b.series.length ? "repos" : "attente"; b.debutRepos = sr.capAv.repos; b.signal = 2; if (!b.series.length) b.t0 = null; return true; }
 /* ↩ (29/12/2026) série commencée par erreur : on l'enlève, le repos d'avant reprend. Rend false si elle a déjà des répétitions. */
@@ -1136,7 +1168,7 @@ function seriesCorriger(exo, e, nombres, maintenant) { if (!serieCorrigeable(e) 
   l.forEach((x, i) => { if (x !== e.series[i]) traces.push({ serie: i + 1, de: e.series[i], a: x, le: maintenant }); }); const garde = l.map((x, i) => i).filter(i => l[i] > 0);
   if (change) { const d = l.map((x, i) => x !== e.series[i] || !!(e.declares && e.declares[i])); if (d.some(Boolean)) e.declares = d; }
   if (e.caps) e.caps = e.caps.map((x, i) => x ? Object.assign({}, x, { v: l[i], ok: true }) : x);
-  ["diffs", "fcs", "charges", "cotes", "declares", "caps"].forEach(k => { if (Array.isArray(e[k]) && e[k].length === l.length) e[k] = garde.map(i => e[k][i]); });
+  ["diffs", "fcs", "charges", "cotes", "declares", "caps", "jeux"].forEach(k => { if (Array.isArray(e[k]) && e[k].length === l.length) e[k] = garde.map(i => e[k][i]); });
   e.series = garde.map(i => l[i]); const P = garde.map(i => neuf[i]); e.tl = [].concat(...P); const n = e.tl.length, pompes = /^Pompes/.test(exo); e.total = n; e.temps = Math.round(e.tl[n - 1]);
   const rep = P.slice(1).map((x, i) => Math.max(0, x[0] - P[i][P[i].length - 1])); e.reposMoy = rep.length ? Math.round(rep.reduce((a, x) => a + x, 0) / rep.length) : 0;
   e.res = nb(n) + " " + (pompes ? "pompe" : "répétition") + (n > 1 ? "s" : "") + " en " + gm(e.temps) + ", " + pl(e.series.length, "série"); if (e.charges && e.charges.some(x => x > 0)) e.res += ", " + chargeTxt(e, e.chargeType === "cm" ? "" : "charge ", "");
@@ -1157,14 +1189,14 @@ function seriesDetail(e) { const tl = (e.tl || []).slice().sort((x, y) => x - y)
   if (cs.length && cs.reduce((a, x) => a + x, 0) === tl.length) cs.forEach(k => { sers.push(tl.slice(i, i + k)); i += k; }); else { let c = null; tl.forEach((t, k) => { if (!c || t - tl[k - 1] > 5) { c = []; sers.push(c); } c.push(t); }); }
   return sers.filter(x => x.length).map((x, k) => ({ n: x.length, duree: x[x.length - 1] - x[0], repos: k ? x[0] - sers[k - 1][sers[k - 1].length - 1] : null })); }
 /* 🎯 essai 79 : colonne « ralentissement → réserve » du détail (séries comptées appui par appui seulement) */
-function rirCellule(e, i) { if (e.declares && e.declares[i]) return "–"; const tl = (e.tl || []).slice().sort((x, y) => x - y), cs = e.series || []; if (!cs.length || cs.reduce((a, x) => a + x, 0) !== tl.length) return "–";
+function rirCellule(e, i) { if (e.declares && e.declares[i] || estJeu(e, i)) return "–"; const tl = (e.tl || []).slice().sort((x, y) => x - y), cs = e.series || []; if (!cs.length || cs.reduce((a, x) => a + x, 0) !== tl.length) return "–";
   let k = 0; for (let j = 0; j < i; j++) k += cs[j]; const r = repsReserve(tl.slice(k, k + cs[i]), e.rirRf ? { Rf: e.rirRf, n: 1 } : null); return r ? (r.pct >= 0 ? "+" : "") + r.pct + " % → " + rirTxt(r.rir) : "–"; }
 const seriesTxt = (e) => (e.series || []).map((n, i) => n + (e.cotes && e.cotes[i] ? e.cotes[i] : "")).join("-");
 function tableSeries(D, nom, e) { D.push("", nom + " — série | répétitions | durée | repos avant | charge | difficulté | FC départ/max/fin | ralentissement → réserve estimée");
   if (e.reglage) D.push("Réglages utilisés : " + [e.reglage.series ? pl(e.reglage.series, "série") + " prévues" : "séries libres", "objectif " + (e.reglage.obj || "libre"), "repos " + (e.reglage.repos ? gm(e.reglage.repos) : "libre"), e.reglage.comptage === "total" ? "total donné en fin de série" : e.reglage.comptage === "duree" ? "durée en secondes (1 = 1 seconde tenue)" : "un appui par répétition", e.reglage.cote === "alterne" ? "un côté à la fois" : ""].filter(Boolean).join(" · "));
   seriesDetail(e).forEach((x, i) => D.push((i + 1) + (e.cotes && e.cotes[i] ? " (" + (e.cotes[i] === "G" ? "gauche" : "droite") + ")" : "") + (e.declares && e.declares[i] ? " ✋" : "") + " | " + x.n + " | " + Math.round(x.duree) + " s | " + (x.repos == null ? "–" : gm(x.repos)) + " | " + (e.charges && e.charges[i] ? chargeVal(e.charges[i], e.chargeType) : "–") + " | " + (e.diffs && e.diffs[i] != null && DIFF[e.diffs[i]] ? DIFF[e.diffs[i]] : "–") + " | " + (e.fcs && e.fcs[i] ? e.fcs[i].map(v => v || "–").join("/") : "–") + " | " + rirCellule(e, i)));
   if (e.combo) D.push("🔗 Combo sans repos : " + e.combo.join(" → ") + ". « Repos avant » compte aussi l'autre exercice.");
-  D.push(...capTexte(e));
+  D.push(...capTexte(e), ...jeuTexte(e));
   (e.corriges || []).forEach(x => D.push("✏️ Corrigé après coup (" + dateHeure(x.le) + ") : série " + x.serie + ", " + (x.charge ? "charge " + (x.de ? kg(x.de) : "pas notée") + " → " + (x.a ? kg(x.a) : "pas notée") : x.de + " → " + (x.a || "enlevée"))));
   (e.idees || []).forEach(x => D.push("📝 " + (x.s ? "après la série " + x.s : "avant la 1re série") + " (" + hhmm(x.h) + ") : " + x.txt));
   if (e.manuels) D.push(pl(e.manuels, "répétition ajoutée", "répétitions ajoutées") + " avec +1"); if (e.declares && e.declares.some(Boolean)) D.push("✋ = total donné en fin de série (heure de chaque répétition estimée)");
@@ -2026,7 +2058,7 @@ function rirTxt(n) { return n >= 5 ? "5 ou plus" : n === 0 ? "0 (échec tout pro
 /* séries d'un exercice dans l'Historique, découpées comme dans le détail, avec leur difficulté */
 function seriesExo(base, exo) { const L = []; base.courses.forEach(c => (c.notes || []).forEach(n => { const e = n.reps || n.pompes; if (!e || !e.tl || !e.tl.length) return; const nom = n.reps ? n.reps.exo : "Pompes"; if (nom !== exo) return;
   const tl = e.tl.slice().sort((x, y) => x - y), cs = e.series || []; let i = 0, sers = []; if (cs.length && cs.reduce((a, x) => a + x, 0) === tl.length) cs.forEach(k => { sers.push(tl.slice(i, i + k)); i += k; }); else return;
-  sers.forEach((x, k) => { if (!(e.declares && e.declares[k])) L.push({ t: n.t || c.debut || 0, tl: x, diff: e.diffs ? e.diffs[k] : null }); }); })); return L.sort((a, b) => a.t - b.t); }
+  sers.forEach((x, k) => { if (!(e.declares && e.declares[k]) && !estJeu(e, k)) L.push({ t: n.t || c.debut || 0, tl: x, diff: e.diffs ? e.diffs[k] : null }); }); })); return L.sort((a, b) => a.t - b.t); }
 /* ralentissement à l'échec appris sur les séries « 🥵 Très difficile » (les 5 dernières) */
 function rirCalib(base, exo) { const r = seriesExo(base, exo).filter(x => x.diff === 4).map(x => repsRalenti(x.tl)).filter(x => x && x.ratio > 1.1).slice(-5).map(x => x.ratio).sort((a, b) => a - b);
   return r.length ? { Rf: Math.max(1.3, Math.min(3, r[Math.floor(r.length / 2)])), n: r.length } : { Rf: 1.8, n: 0 }; }
@@ -2531,7 +2563,7 @@ function lignesTennis(R) { const C = R && R.coups, D = R && R.depl, T = []; if (
     T.push(!D.ceinture ? "Sans ceinture : types de déplacement impossibles." : !D.appris ? "Types pas encore appris : pendant un tennis, touche « Tests » puis « Terrain » dans la mini-appli Journal de la montre." : "Tri latéral / avant-arrière : " + D.juste + " % juste sur la série d'apprentissage" + (D.juste < 80 ? " (peu fiable)" : "")); }
   if (D && D.essai) T.push("👟 Apprentissage des pas à " + hhmm(D.essai.t) + " : " + (D.essai.rate ? "RATÉ, " + D.essai.rate : "juste à " + D.essai.juste + " %")); if (D && D.terrain) T.push(...lignesTerrain(D.terrain));
   return T; }
-const N = { formeExos, repsInserer, repsOuvertureAnnuler, repsRouvrir, formeMuscles, formeCoach, muscuConsignes, EXO_MUSCLES, MUSCLES, muscleDe, muscleExos, exosCatalogue, exosChercher, exoPreparer, exoFois, exoAvatar, conseilsConnus, combosEcrire, podium, podiumPlace, seriesCharges, COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { JEU_VITESSES, jeuVitesse, jeuPompe, jeuNouveau, jeuPas, jeuArrete, jeuScore, jeuRepos, jeuTxt, jeuTexte, formeExos, repsInserer, repsOuvertureAnnuler, repsRouvrir, formeMuscles, formeCoach, muscuConsignes, EXO_MUSCLES, MUSCLES, muscleDe, muscleExos, exosCatalogue, exosChercher, exoPreparer, exoFois, exoAvatar, conseilsConnus, combosEcrire, podium, podiumPlace, seriesCharges, COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
