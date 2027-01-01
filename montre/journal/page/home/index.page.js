@@ -454,6 +454,11 @@ Page(
     m_fantome() {
       const f = etat && etat.seance && etat.f, abs = ko >= 2
       const ec = (s) => { const v = Math.round(Math.abs(s)); return v >= 60 ? Math.floor(v / 60) + ' min ' + t2(v % 60) : v + ' s' }
+      const sal = etat && etat.seance && etat.salon
+      if (sal && !abs) { /* course au salon : tours et distance du Pod */
+        dire(w.ecart, String(sal.t)); teinte(w.ecart, 0xffffff); dire(w.sous, 'tours'); teinte(w.sous, 0xffffff)
+        dire(w.prev, (sal.d / 1000).toFixed(2).replace('.', ',') + ' km'); teinte(w.prev, 0x66bb6a); dire(w.limite, sal.ok ? '' : 'Pod absent ou coupe'); dire(w.reste, ''); return
+      }
       if (!f || abs) {
         dire(w.ecart, '--'); teinte(w.ecart, 0x9e9e9e); dire(w.limite, ''); dire(w.reste, '')
         dire(w.sous, abs ? 'Telephone absent' : etat && etat.seance && etat.gps ? 'Pas encore d\'ecart' : 'Demarre ta course'); teinte(w.sous, 0xffd54f)

@@ -17,6 +17,7 @@ public class EssaiPod {
                 case "D": p.message(Pod.octets(x[2]), d + Long.parseLong(x[1])); p.tic(d + Long.parseLong(x[1])); break;
                 case "L": p.lien(x[2].equals("1"), d + Long.parseLong(x[1])); break;
                 case "B": p.batterie(Integer.parseInt(x[2]), d + Long.parseLong(x[1])); break;
+                case "T": p.tour(Double.parseDouble(x[1])); break;
                 case "K": p = Pod.ouvrir(f, d, d + Long.parseLong(x[1])); break;
                 case "E": p.tic(d + Long.parseLong(x[1])); etats.append(etats.length() > 1 ? "," : "").append("{").append(p.etatJson(d + Long.parseLong(x[1]))).append("}"); break;
                 case "V": { long[] v = Pod.lire(Pod.octets(x[1])); lus.append(lus.length() > 1 ? "," : "").append(v == null ? "null" : "[" + v[0] + "," + v[1] + "," + v[2] + "]"); break; }

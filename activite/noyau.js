@@ -14,7 +14,7 @@ const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-ev
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
-const ACTS = [["footing", "🏃", "Course"], ["tennis", "🎾", "Tennis"], ["pompes", "💪", "Pompes"], ["muscu", "🏋️", "Muscu"], ["velo", "🚴", "Vélo"], ["marche", "🚶", "Marche"], ["ht", "🚲", "Home-trainer"]];
+const ACTS = [["footing", "🏃", "Course"], ["tennis", "🎾", "Tennis"], ["pompes", "💪", "Pompes"], ["muscu", "🏋️", "Muscu"], ["velo", "🚴", "Vélo"], ["marche", "🚶", "Marche"], ["salon", "🏠", "Course au salon"], ["ht", "🚲", "Home-trainer"]];
 function actInfo(a) { const x = ACTS.find(y => y[0] === a); if (x) return { id: a, icone: x[1], nom: x[2] };
   if (a === "chantier") return { id: a, icone: "🏗️", nom: "Chantier" }; return { id: a, icone: "✳️", nom: String(a || "Activité") }; }
 function actNom(a) { const i = actInfo(a); return i.icone + " " + i.nom; }
@@ -167,14 +167,15 @@ const paires = (courses) => [].concat(...courses.map(c => (c.notes || []).map(n 
    (dans la v31, il pouvait se retrouver dans la séance d'une autre activité). Les séances vides ne sont pas affichées. */
 function seriesDe(tl) { const l = []; let c = null; (tl || []).forEach((t, i) => { if (!c || t - tl[i - 1] > 5) { c = []; l.push(c); } c.push(t); }); return l.map(x => x.length); }
 function detailNote(n) { return heure(n.t) + " — " + libelle(n) + (n.fc ? " ❤️" + n.fc : ""); }
-function ligneH10(c, n) { const R = n.h10rec, r = R.res || {}, tr = trousH10(R), total = tr.reduce((a, x) => a + x.duree, 0), g = gpsBilan(R), avecH10 = (R.l || []).length > 0 && !R.importe;
-  const V = R.velo, res = V ? veloResume(V) : g ? (g.ok ? [kmTxt(g.dist), g.allure] : ["GPS : aucune position"]) : ["H10", pl(r.pics || 0, "impact")]; if (r.fcMoy) res.push("❤️ " + r.fcMoy + " / " + r.fcMax); if (g && avecH10) res.push(pl(r.pics || 0, "impact")); if (R.importe) res.push("⌚ " + R.importe.montre); if (R.echaufInclus) res.push("🔥 échauffement compté"); { const c = chargeR(R); if (c != null) res.push("📈 " + chargeEntTxt(c)); }
+function ligneH10(c, n) { const R = n.h10rec, r = R.res || {}, tr = trousH10(R), total = tr.reduce((a, x) => a + x.duree, 0), g = gpsBilan(R), avecH10 = (R.l || []).length > 0 && !R.importe, S = salonBilan(R);
+  const V = R.velo, res = V ? veloResume(V) : g ? (g.ok ? [kmTxt(g.dist), g.allure] : ["GPS : aucune position"]) : S ? (S.ok ? [kmTxt(S.dist) + " (Pod)", pl(S.tours, "tour"), S.allure] : ["Pod absent"]) : ["H10", pl(r.pics || 0, "impact")]; if (r.fcMoy) res.push("❤️ " + r.fcMoy + " / " + r.fcMax); if (g && avecH10) res.push(pl(r.pics || 0, "impact")); if (R.importe) res.push("⌚ " + R.importe.montre); if (R.echaufInclus) res.push("🔥 échauffement compté"); { const c = chargeR(R); if (c != null) res.push("📈 " + chargeEntTxt(c)); }
   const alerte = tr.length ? "⚠️ " + pl(tr.length, "trou") + " (" + Math.round(total / 60) + " min)" : (R.coupe ? "⚠️ enregistrement coupé" : "");
   const det = [detailNote(n)]; tr.forEach(x => det.push("⚠️ trou de " + v1(x.duree / 60) + " min à " + heure((R.debut || n.t) + x.a * 1000)));
   (R.deconnexions || []).forEach(x => det.push("ceinture perdue " + dureeCourte(x[1]) + " à " + heure((R.debut || n.t) + x[0] * 1000)));
   if (R.coupures) det.push(pl(R.coupures, "reprise") + " après fermeture de l'appli");
+  if (S && S.ok && S.kms.length) det.push("Par km : " + S.kms.map(k => (k.partiel ? "reste " + k.d + " m en " : "") + chrono(k.t)).join(" · "));
   if (g && g.ok) { if (g.kms.length) det.push("Par km : " + g.kms.map(k => (k.partiel ? "reste " + k.d + " m en " : "") + chrono(k.t)).join(" · ")); if (g.tours.length) det.push("Mes tours : " + g.tours.map(k => k.n + ") " + kmTxt(k.d) + " en " + chrono(k.t)).join(" · ")); }
-  return avecRessenti({ id: "h" + idSeance(c) + "-" + n.t, t: R.debut || n.t, act: R.act || c.act || "footing", duree: g ? Math.max(g.duree, r.duree || 0) : (r.duree || (R.l || []).length), pompes: 0, dist: g && g.ok ? g.dist : 0, resultat: res.join(" · "), alerte, source: "", detail: det, trous: tr, ref: { c, n } }, n); }
+  return avecRessenti({ id: "h" + idSeance(c) + "-" + n.t, t: R.debut || n.t, act: R.act || c.act || "footing", duree: g ? Math.max(g.duree, r.duree || 0) : (S ? Math.max(r.duree || 0, Math.round(((R.fin || R.debut) - R.debut) / 1000)) : r.duree || (R.l || []).length), pompes: 0, dist: g && g.ok ? g.dist : S && S.ok ? S.dist : 0, resultat: res.join(" · "), alerte, source: "", detail: det, trous: tr, ref: { c, n } }, n); }
 /* ===== ⏳ Sas de départ (1.18) : préparation avant la séance, échauffement gardé à part =====
    « sas-direct » : activités qui démarrent sans préparation. « echauffements » : un résumé par échauffement
    { act, debut, fin, fc: [une valeur toutes les 5 s], impacts }, relié à la séance qui commence dans les 15 min. */
@@ -353,7 +354,7 @@ function bilanEnregistrement(R) { const L = R.l || [], r = R.res || {}, ecoule =
   return { ecoule, enregistre: L.length, perdu: Math.max(0, ecoule - L.length), actif: r.actif || 0, impacts: r.pics || 0, fcMoy: r.fcMoy, fcMax: r.fcMax, trous: tr, deconnexions: de, tempsDeconnecte: de.reduce((a, x) => a + x[1], 0),
     reprises: R.coupures || 0, mouvements: (R.pics || []).length, mouvementsComptes: (R.pics || []).filter(x => x[2]).length, sansMouvement: L.length > 0 && L.every(x => !x[2] && !x[3]), sansCeinture: L.length === 0, gps: gpsBilan(R), fantome: fantBilan(R), charge: chargeR(R), profil: Object.assign({}, FC_PROFIL) }; }
 function rapportEnregistrement(R, imp, version) { const b = bilanEnregistrement(R), T = [], g = b.gps;
-  T.push((R.importe ? "SORTIE IMPORTÉE (" + R.importe.montre + (R.importe.fichier ? ", " + R.importe.fichier : "") + ")" : "ENREGISTREMENT " + (g ? (b.sansCeinture ? "GPS" : "GPS + H10") : "H10")) + " — " + actInfo(R.act).nom + " — " + dateHeure(R.debut) + (version ? " (APK " + version + ")" : ""));
+  T.push((R.importe ? "SORTIE IMPORTÉE (" + R.importe.montre + (R.importe.fichier ? ", " + R.importe.fichier : "") + ")" : "ENREGISTREMENT " + (g ? (b.sansCeinture ? "GPS" : "GPS + H10") : R.act === "salon" && R.pod ? "POD + H10" : "H10")) + " — " + actInfo(R.act).nom + " — " + dateHeure(R.debut) + (version ? " (APK " + version + ")" : ""));
   if (g) lignesGps(T, g); lignesPod(R).forEach(x => T.push(x)); lignesTennis(R).forEach(x => T.push(x)); if (R.velo) lignesVelo(R).forEach(x => T.push(x));
   if (b.charge != null) T.push("Charge d'entraînement (méthode COROS) : " + b.charge + " (FC repos " + b.profil.repos + ", FC max " + b.profil.max + ")");
   T.push(b.sansCeinture && g ? "Durée : " + chrono(b.ecoule) + " · sans ceinture (pas de cardio ni de mouvement)" : "Durée : " + hm(b.ecoule) + " · enregistré " + hm(b.enregistre) + " · perdu " + dureeCourte(b.perdu));
@@ -385,7 +386,7 @@ function resumeEnregistrements(base, version) { const recs = paires(base.courses
    Réglage « gps-opt » = {acts: activités avec GPS, source: "sat" (satellites seuls) ou "mix" (position mélangée), km: vibration à chaque km}. */
 const GPS_ACTS = ["footing", "marche", "velo"];
 function gpsLire(base) { let o = {}; try { o = JSON.parse(base.reglages["gps-opt"] || "{}") || {}; } catch (e) { o = {}; }
-  return { acts: Array.isArray(o.acts) ? o.acts.filter(a => typeof a === "string") : GPS_ACTS.slice(), source: o.source === "mix" ? "mix" : "sat", km: o.km !== false }; }
+  return { acts: Array.isArray(o.acts) ? o.acts.filter(a => typeof a === "string" && a !== "salon") : GPS_ACTS.slice(), source: o.source === "mix" ? "mix" : "sat", km: o.km !== false }; }
 function gpsEcrire(base, o) { base.reglages["gps-opt"] = JSON.stringify({ acts: o.acts, source: o.source, km: o.km }); return gpsLire(base); }
 function gpsPour(base, act) { return gpsLire(base).acts.includes(act); }
 function gpsBasculer(base, act) { const o = gpsLire(base), i = o.acts.indexOf(act); if (i >= 0) o.acts.splice(i, 1); else o.acts.push(act); return gpsEcrire(base, o); }
@@ -429,7 +430,21 @@ function podBilan(R) { const P = R && R.pod; if (!P || typeof P !== "object") re
   return b; }
 function podQualiteTxt(b) { return (b.coupures ? pl(b.coupures, "coupure") + " (" + dureeCourte(b.perdu) + ")" : "aucune coupure") + (b.bat != null ? " · batterie " + b.bat + " %" : "") + (b.cmp && !b.cmp.tout ? " · comparé seulement quand les deux mesuraient (" + chrono(b.cmp.t) + ")" : ""); }
 function fouleeTxt(m) { return m == null ? "–" : m.toFixed(2).replace(".", ",") + " m"; }
-function lignesPod(R) { const b = podBilan(R); if (!b) return []; if (!b.ok) return ["", "👟 COROS POD 2 : aucune mesure (" + b.etat + ")"];
+/* ===== 🏠 Course au salon (01/01/2027) : pas de GPS, la distance est celle du Pod, tours = distance ÷ longueur du tour ===== */
+const SALON_TOUR = 20;
+function salonTour(base) { const v = Number(String((base.reglages || {})["salon-tour"] || "").replace(",", ".")); return v >= 5 && v <= 1000 ? v : SALON_TOUR; }
+function salonTourRegler(base, t) { const v = Number(String(t).trim().replace(",", ".")); if (!(v >= 5 && v <= 1000)) return false; base.reglages["salon-tour"] = String(v); return true; }
+const salonTours = (m, tour) => Math.floor(m / (tour > 0 ? tour : SALON_TOUR) + 1e-6);
+function salonBilan(R) { if (!R || R.act !== "salon" || gpsUtile(R)) return null; const P = R.pod, b = podBilan(R), r = R.res || {}; if (!b || !b.ok) return { ok: false, etat: (b && b.etat) || "pas relié" };
+  const tour = P.tour > 0 ? P.tour : SALON_TOUR, pas = P.pas || 5, cadEntre = (a, z) => { const C = (P.cad || []).filter((c, i) => c > 0 && i * pas >= a && i * pas < z); return C.length ? Math.round(C.reduce((x, y) => x + y, 0) / C.length) : null; };
+  const S = { ok: true, dist: b.dist, tour, tours: salonTours(b.dist, tour), temps: b.temps, allure: b.allure, cad: b.cad, foulee: b.foulee, fcMoy: r.fcMoy, fcMax: r.fcMax, qualite: podQualiteTxt(b), kms: [] }; let prec = P.premier;
+  const km = podKm(P), plus = (z, d, n, partiel) => { const t = z - prec; S.kms.push(Object.assign({ n, d, t, partiel, allure: allureTxt(d, t), tours: salonTours(d, tour), cad: cadEntre(prec, z) }, h10Entre(R, prec, z))); prec = z; };
+  km.forEach((z, i) => plus(z, 1000, i + 1, false)); const reste = Math.round(b.dist - km.length * 1000); if (reste >= 20 && P.dernier > prec) plus(P.dernier, reste, km.length + 1, true); return S; }
+function lignesSalon(S) { if (!S.ok) return ["", "🏠 COURSE AU SALON : Pod absent (" + S.etat + "), pas de distance. Le temps et le cardio sont gardés."]; const f = (v) => v == null || v === 0 ? "–" : v;
+  return ["", "🏠 COURSE AU SALON (sans GPS)", "Distance (Pod) : " + kmTxt(S.dist) + " en " + chrono(S.temps) + " · " + pl(S.tours, "tour") + " de " + String(S.tour).replace(".", ",") + " m · allure moyenne " + S.allure,
+    "Cadence : " + f(S.cad) + " pas/min · foulée " + fouleeTxt(S.foulee) + " · FC moy " + f(S.fcMoy) + " / max " + f(S.fcMax), "Qualité du Pod : " + S.qualite, "Km | Temps | Allure | Tours | Cadence | FC moy | FC max"]
+    .concat(S.kms.map(k => (k.partiel ? "reste " + k.d + " m" : k.n) + " | " + chrono(k.t) + " | " + k.allure + " | " + k.tours + " | " + f(k.cad) + " | " + f(k.fcMoy) + " | " + f(k.fcMax))); }
+function lignesPod(R) { { const S = salonBilan(R); if (S) return lignesSalon(S); } const b = podBilan(R); if (!b) return []; if (!b.ok) return ["", "👟 COROS POD 2 : aucune mesure (" + b.etat + ")"];
   const T = ["", "👟 COROS POD 2 (à part, ne change pas le GPS) : " + kmTxt(b.dist) + " en " + chrono(b.temps) + " · " + b.allure + " · cadence " + b.cad + " pas/min · foulée " + fouleeTxt(b.foulee), "Qualité : " + podQualiteTxt(b)];
   if (b.cmp) { T.push("Mesure | Pod | GPS | Écart", "Distance | " + b.cmp.pod + " m | " + b.cmp.gps + " m | " + pcTxt(b.cmp.ecart), "Allure | " + allureTxt(b.cmp.pod, b.cmp.t) + " | " + allureTxt(b.cmp.gps, b.cmp.t) + " | "); b.lignes.forEach(l => T.push(l.nom + " | " + l.pod + " m | " + l.gps + " m | " + pcTxt(l.ecart))); }
   T.push(b.rapide ? "Vitesse au-dessus de 9 km/h : par le compteur " + b.rapide.compteur + " m, par la vitesse " + b.rapide.vitesse + " m (" + pcTxt(b.rapide.ecart) + ") → " + (b.rapide.ok ? "déchiffrage confirmé" : "déchiffrage à revoir") + (b.rapide.ex.length ? " · " + b.rapide.ex.join(" ") : "") : "Vitesse au-dessus de 9 km/h : pas assez couru pour vérifier."); return T; }
@@ -905,7 +920,7 @@ function muscleExos(base, i, j) { const m = MUSCLES[i], C = exosCatalogue(base),
   if (p) R.partie.sort((a, b) => p.exos.findIndex(q => exoCle(q) === exoCle(a.nom)) - p.exos.findIndex(q => exoCle(q) === exoCle(b.nom))); return R; }
 /* ===== 🎨 Ma forme (29/12/2026) : chaque muscle selon les 4 dernières semaines. repos = travaillé fort < 48 h (petite dose < 24 h) ou douleur en cours ; pret = travaillé il y a moins de 7 jours ; travail = rien depuis 7 jours.
    Dose = séries (1 pour le muscle principal, ½ pour ceux qui aident). Sport : 10 minutes = 1 série, 6 au plus. 48 h est un repère courant, pas une mesure. ===== */
-const FORME_SPORTS = { footing: { mollets: 1, quadriceps: 1, ischios: 1, fessiers: 0.5, psoas: 0.5, jambier: 0.5 }, tennis: { épaules: 1, rotateurs: 1, "avant-bras": 1, obliques: 1, quadriceps: 1, mollets: 1, fessiers: 0.5, adducteurs: 0.5, pectoraux: 0.3 }, velo: { quadriceps: 1, fessiers: 1, ischios: 0.5, mollets: 0.5 }, ht: { quadriceps: 1, fessiers: 1, ischios: 0.5, mollets: 0.5 }, marche: { mollets: 0.3, quadriceps: 0.2 } };
+const FORME_SPORTS = { footing: { mollets: 1, quadriceps: 1, ischios: 1, fessiers: 0.5, psoas: 0.5, jambier: 0.5 }, salon: { mollets: 1, quadriceps: 1, ischios: 1, fessiers: 0.5, psoas: 0.5, jambier: 0.5 }, tennis: { épaules: 1, rotateurs: 1, "avant-bras": 1, obliques: 1, quadriceps: 1, mollets: 1, fessiers: 0.5, adducteurs: 0.5, pectoraux: 0.3 }, velo: { quadriceps: 1, fessiers: 1, ischios: 0.5, mollets: 0.5 }, ht: { quadriceps: 1, fessiers: 1, ischios: 0.5, mollets: 0.5 }, marche: { mollets: 0.3, quadriceps: 0.2 } };
 const FORME_DOULEURS = [[/[ée]paule/i, ["épaules", "rotateurs"]], [/genou/i, ["quadriceps"]], [/dos|lomb/i, ["lombaires"]], [/poignet|coude|avant-bras/i, ["avant-bras"]], [/cheville|pied/i, ["mollets", "jambier"]], [/mollet|achille/i, ["mollets"]], [/cuisse/i, ["quadriceps", "ischios"]], [/hanche|fesse/i, ["fessiers", "psoas"]], [/\bcou\b|nuque/i, ["cou", "trapèzes"]]];
 const FORME_MOTS = { repos: ["Il se répare. Laisse-le tranquille aujourd'hui.", "Bien travaillé ! C'est au repos qu'il devient plus fort.", "Patience : il revient bientôt, plus solide."], pret: ["Il est prêt. C'est le bon moment !", "Feu vert : tu peux y retourner.", "Il a récupéré. Remets-lui une dose."], travail: ["On l'a oublié ! 3 séries suffisent pour le réveiller.", "Il t'attend. Commence léger, il va répondre.", "C'est lui la priorité. Un petit effort, et c'est relancé."], douleur: ["Prudence : une douleur est en cours. On ne force pas."] };
 function formeMuscles(base, sante, maintenant, encours) { const now = maintenant || Date.now(), lim = now - 28 * 864e5, E = MUSCLES.map(() => ({})), suivis = new Set([].concat(...Object.values(FORME_SPORTS).map(Object.keys)));
@@ -1997,7 +2012,7 @@ function reservesDetailTxt(D) { const R = D.R, T = ["⛽ RÉSERVES DE SUCRE — 
   T.push("", R.fiable ? (D.trous.length ? "Repas : notés, mais avec des trous." : "Repas : assez notés.") : "Repas pas assez notés : estimation fragile."); D.trous.forEach(t => T.push("Rien de noté le " + reservesQuand(t.de) + " → " + heure(t.a) + " : oubli ou pas mangé ?")); T.push("Chantier compté seulement s'il est enregistré avec la ceinture."); return T.join("\n"); }
 /* 🎙️ sortie dictée (Java) : act = texte entendu (« velo », « home trainer »…) → identifiant d'activité */
 function actDepuisTexte(base, t) { const n = String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[-']/g, " ");
-  const syn = [[/home ?trainer|hometrainer|trainer|kickr/, "ht"], [/\b(velo|vtt|bicyclette)\b/, "velo"], [/\b(course|footing|courir|jogging|running)\b/, "footing"], [/\btennis\b/, "tennis"], [/\b(muscu|musculation|renfo|renforcement)\b/, "muscu"], [/\bpompes?\b/, "pompes"], [/\b(marche|balade|randonnee|rando)\b/, "marche"]];
+  const syn = [[/\bsalon\b/, "salon"], [/home ?trainer|hometrainer|trainer|kickr/, "ht"], [/\b(velo|vtt|bicyclette)\b/, "velo"], [/\b(course|footing|courir|jogging|running)\b/, "footing"], [/\btennis\b/, "tennis"], [/\b(muscu|musculation|renfo|renforcement)\b/, "muscu"], [/\bpompes?\b/, "pompes"], [/\b(marche|balade|randonnee|rando)\b/, "marche"]];
   for (const [re, a] of syn) if (re.test(n)) return a;
   const perso = toutesActs(base).find(a => { const nom = actInfo(a).nom.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, ""); return nom.length >= 3 && n.indexOf(nom) >= 0; }); return perso || null; }
 
@@ -2087,7 +2102,7 @@ function recupTxt(R, P) { const E = recupEfforts(R, P); if (!E.length) return []
   const moities = A.length >= 2 && B.length >= 2 ? " · 1re moitié −" + m(A) + " (" + A.length + " efforts) · 2e moitié −" + m(B) + " (" + B.length + " efforts)" : "";
   return ["", "❤️ Récupération après chaque effort (FC perdue en 1 min) : moyenne −" + moy + moities + " · " + E.map((x, i) => (i + 1) + ") " + Math.floor(x.t / 60) + "e min " + x.pic + " → −" + x.chute).join(" · ") + " (plus la chute est grande, meilleur est le cardio ; au-dessus de 20, c'est bien)"]; }
 /* 12/12/2026 : retirée là où elle ne marche pas (tennis, chantier/Vrd : 6-9 par minute à 150 de FC, impossible). Gardée pour les efforts continus. */
-const RESP_ACTS = ["footing", "velo", "ht"];
+const RESP_ACTS = ["footing", "salon", "velo", "ht"];
 function respTxt(R, act) { act = act || (R && R.act); if (act && !RESP_ACTS.includes(act)) return []; const l = respirationSeance(R).filter(x => x.br); if (l.length < 2) return []; return ["🌬️ Respiration estimée (toutes les 2 min, expérimental) : " + l.map(x => Math.round(x.min) + "e min " + x.br).join(" · ") + " par minute"]; }
 
 /* ===== 🚲 Home-trainer (1.14) : R.velo = {pMoy, pMax, cadMoy, vitMoy, dist, kj, l: [[s, W, cadence, vitesse×10, mode, consigne×10]]} ===== */
@@ -2636,7 +2651,7 @@ const N = { JEU_VITESSES, jeuVitesse, jeuPompe, jeuNouveau, jeuPas, jeuArrete, j
   fantRepsFabriquer, fantRepsDe, fantRepsChoisir, fantRepsPour, fantRepsEtat, fantRepsAnnonce, fantRepsBilan, fantRepsTotal, signe,
   RYTHMES, rythmeTxt, fantLire, fantEcrire, fantChoisir, fantRythme, fantPour, fantFabriquer, fantBilan, fantDistA, fantTempsA, fantTotal, fantTemps, ecartTxt, secTxt, recParDebut, gpsTempsA,
   gpxLire, parcoursProfil, parcoursFantome, parcoursLisser, parcoursDplus, vttCodeTxt,
-  gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, podBilan, podQualiteTxt, pcTxt, fouleeTxt, lignesPod, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
+  gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, podBilan, podQualiteTxt, pcTxt, fouleeTxt, lignesPod, salonTour, salonTourRegler, salonTours, salonBilan, lignesSalon, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter, fitEcrire, fitVerifier, fitPossible, fitNom, fitResume, fitTrace, podKm,

@@ -23,7 +23,7 @@ import java.util.Locale;
  * Au-dessus de 255 cm/s (6:32 /km), les 4 bits de plus sont SUPPOSÉS : on garde de quoi le vérifier (compteur contre vitesse × temps).
  *
  * Tout est écrit au fur et à mesure dans « enregistrements/pod-<début>.txt » (temps en ms depuis le début de la séance) :
- *   G <début>   ·   D <t> <message en hexadécimal>   ·   L <t> <1 = relié, 0 = coupé>   ·   B <t> <batterie %>   ·   R <t> (appli relancée)
+ *   G <début>   ·   D <t> <message en hexadécimal>   ·   L <t> <1 = relié, 0 = coupé>   ·   B <t> <batterie %>   ·   R <t> (appli relancée)   ·   T <mètres> (🏠 longueur d'un tour)
  * Java simple (rien d'Android) : testé par activite/tests/test-pod.js.
  */
 final class Pod {
@@ -69,6 +69,7 @@ final class Pod {
     private long compteur = -1, tMsg = -1, coupeT = -1;
     private int n = 0, premier = -1, dernier = -1, coupures = 0, reprises = 0, batterie = -1, sauts = 0, vPrec = 0;
     private double dist = 0, pas = 0, perdu = 0, vit = 0, rapC = 0, rapV = 0, tMarche = 0;
+    private double tour = 0;                             // 🏠 course au salon : longueur d'un tour (m), 0 sinon
     private int cad = 0, vitMax = 0, nRapides = 0;
     private final List<Integer> prof = new ArrayList<>(), cads = new ArrayList<>();   // toutes les 5 s : distance (m), cadence
     private final List<String> exemples = new ArrayList<>();                          // 3 messages rapides bruts, pour vérifier le déchiffrage
@@ -102,6 +103,7 @@ final class Pod {
                     else if (x[0].equals("D") && x.length == 3) p.message(octets(x[2]), p.debut + Long.parseLong(x[1]));
                     else if (x[0].equals("L") && x.length == 3) p.lien(x[2].equals("1"), p.debut + Long.parseLong(x[1]));
                     else if (x[0].equals("B") && x.length == 3) p.batterie = Integer.parseInt(x[2]);
+                    else if (x[0].equals("T")) p.tour = Double.parseDouble(x[1]);
                     else if (x[0].equals("R")) p.reprises++;
                 } catch (RuntimeException abimee) { /* ligne coupée par la fermeture */ }
             }
@@ -174,6 +176,11 @@ final class Pod {
 
     synchronized void batterie(int pc, long horloge) { if (pc < 0 || pc > 100) return; batterie = pc; ecrire("B " + (horloge - debut) + " " + pc); }
 
+    /** 🏠 Course au salon : la longueur du tour reste avec la séance, même si le réglage change après. */
+    synchronized void tour(double m) { if (m == tour) return; tour = m; ecrire("T " + d2(m)); }
+    synchronized double distance() { return dist; }
+    synchronized double vitesse() { return vit; }
+
     synchronized void tic(long horloge) { long t = horloge - debut; if (tMsg >= 0 && t - tMsg > 4000) { cad = 0; vit = 0; } avancer(t); }
     synchronized boolean frais(long horloge) { return tMsg >= 0 && horloge - debut - tMsg < 4000; }
     synchronized boolean vide() { return n == 0; }
@@ -183,7 +190,7 @@ final class Pod {
     synchronized String etatJson(long horloge) {
         boolean ok = tMsg >= 0 && horloge - debut - tMsg < 4000;
         return "\"ok\":" + ok + ",\"n\":" + n + ",\"vit\":" + d2(ok ? vit : 0) + ",\"cad\":" + (ok ? cad : 0) + ",\"dist\":" + Math.round(dist) + ",\"pas\":" + Math.round(pas)
-                + ",\"foulee\":" + (ok && cad > 0 && vit > 0 ? d2(vit * 60 / cad) : "null") + ",\"bat\":" + (batterie < 0 ? "null" : String.valueOf(batterie));
+                + ",\"foulee\":" + (ok && cad > 0 && vit > 0 ? d2(vit * 60 / cad) : "null") + ",\"bat\":" + (batterie < 0 ? "null" : String.valueOf(batterie)) + (tour > 0 ? ",\"tour\":" + d2(tour) : "");
     }
 
     /** Fin de séance : résumé rangé dans l'enregistrement, à côté du GPS. texte = dernier état de la liaison. */
@@ -198,6 +205,7 @@ final class Pod {
          .append(",\"rapide\":{\"n\":").append(nRapides).append(",\"compteur\":").append(Math.round(rapC)).append(",\"vitesse\":").append(Math.round(rapV)).append(",\"ex\":[");
         for (int i = 0; i < exemples.size(); i++) { if (i > 0) s.append(','); s.append('"').append(exemples.get(i)).append('"'); }
         s.append("]},\"fichier\":").append(Json.texte(fichier.getName())).append(",\"pas\":").append(PAS);
+        if (tour > 0) s.append(",\"tour\":").append(d2(tour));
         if (n > 0) {
             s.append(",\"prof\":["); for (int i = 0; i < prof.size(); i++) { if (i > 0) s.append(','); s.append(prof.get(i)); }
             s.append("],\"cad\":["); for (int i = 0; i < cads.size(); i++) { if (i > 0) s.append(','); s.append(cads.get(i)); }

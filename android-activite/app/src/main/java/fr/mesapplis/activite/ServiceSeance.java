@@ -56,6 +56,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     static final String EXTRA_ACT = "act";
     static final String EXTRA_GPS = "gps";
     static final String FANTOME = "fantome-en-cours.json";
+    static final String ACT_SALON = "salon", SALON_TOUR = "salon-tour.txt";     // 🏠 longueur du tour, écrite par la page
     /** États du GPS pour l'écran. */
     static final int GPS_ARRET = 0, GPS_RECHERCHE = 1, GPS_OK = 2, GPS_ETEINT = 3, GPS_SANS_DROIT = 4, GPS_LIMITE = 5;
     static final String JOURNAL = "seance-en-cours.txt";
@@ -252,7 +253,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     @Override
     public int onStartCommand(Intent intent, int flags, int id) {
         String action = intent == null ? null : intent.getAction();
-        boolean avecGps = ACTION_DEMARRER.equals(action) && enr == null && intent.getBooleanExtra(EXTRA_GPS, false);
+        boolean avecGps = ACTION_DEMARRER.equals(action) && enr == null && intent.getBooleanExtra(EXTRA_GPS, false) && !ACT_SALON.equals(intent.getStringExtra(EXTRA_ACT));   // 🏠 au salon : jamais de GPS
         // bouton « Tour » de la notification : le service tourne déjà, il n'y a rien d'autre à faire
         if (ACTION_TOUR.equals(action) && premierPlan && enr != null) { tour(); return START_STICKY; }
         if (ACTION_PHASE.equals(action) && premierPlan && enr != null) { changerPhase(intent.getStringExtra("p")); return START_STICKY; }
@@ -503,13 +504,33 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
 
     private void demarrerPod(Enregistreur e) {
         EnregCoups.fermer();                              // 🎾 le Pod ne tient qu'une liaison
-        if (lienPod == null || !(avecPhases() || "tennis".equals(e.activite()))) return;    // à pied avec GPS, et tennis (sans GPS)
+        if (lienPod == null || !(avecPhases() || "tennis".equals(e.activite()) || salon(e))) return;    // à pied avec GPS, tennis et salon (sans GPS)
         SharedPreferences p = getSharedPreferences("reglages", MODE_PRIVATE);
-        if (!p.getBoolean("podOn", true)) return;
+        if (!p.getBoolean("podOn", true) && !salon(e)) return;    // au salon, la distance vient du Pod : toujours cherché
         try { pod = Pod.ouvrir(Pod.fichierDe(dossierEnregistrements(dossier), e.debut), e.debut, System.currentTimeMillis()); } catch (Exception x) { pod = null; return; }
+        if (salon(e)) { salonLancer(); pod.tour(salon.tour); }
         lienPod.demarrer(p.getString("podAdresse", ""));
     }
+
+    // ---------- 🏠 Course au salon (01/01/2027) ----------
+    private volatile Salon salon = null;
+    private static boolean salon(Enregistreur e) { return e != null && ACT_SALON.equals(e.activite()); }
+    private void salonLancer() {
+        String t = "";
+        try { t = new String(java.nio.file.Files.readAllBytes(new File(dossier, SALON_TOUR).toPath()), StandardCharsets.UTF_8); } catch (Exception ignored) {}
+        salon = new Salon(Salon.lireTour(t)); initVoix();
+    }
+    private void salonSeconde(long maintenant) {
+        Enregistreur e = enr; if (!salon(e)) return;
+        Pod p = pod; if (salon == null) salonLancer();
+        String t = salon.seconde((maintenant - e.debut) / 1000, p != null && p.frais(maintenant), p == null ? 0 : p.distance());
+        if (t == null) return;
+        if (gpsKm && t.contains("kilomètre")) vibrer(new long[]{0, 500, 200, 500});
+        annoncer(t);
+    }
+
     private void arreterPod() {
+        salon = null;
         Pod p = pod;
         pod = null;
         if (p != null) p.fermer();
@@ -518,7 +539,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
     /** Le résumé pour l'enregistrement. Pod jamais vu et jamais connu : rien (pas de ligne inutile). */
     private String podResume(long fin) {
         Pod p = pod;
-        if (p == null || (p.vide() && getSharedPreferences("reglages", MODE_PRIVATE).getString("podAdresse", "").isEmpty())) return null;
+        if (p == null || (p.vide() && !salon(enr) && getSharedPreferences("reglages", MODE_PRIVATE).getString("podAdresse", "").isEmpty())) return null;
         return p.resumeJson(fin, lienPod.texte());
     }
     static String avecPod(String enregistrement, String j) {
@@ -795,6 +816,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             if (s == null || e == null) return "{\"seance\":false}";
             org.json.JSONObject c = s.cfgManettes();
             org.json.JSONObject o = new org.json.JSONObject().put("seance", true).put("act", e.activite()).put("debut", e.debut).put("gourde", c.optString("gourde", "eau"));
+            { Pod p = s.pod; Salon sl = s.salon; if (salon(e) && p != null && sl != null) o.put("salon", new org.json.JSONObject().put("d", Math.round(p.distance())).put("t", Salon.tours(p.distance(), sl.tour)).put("ok", p.frais(System.currentTimeMillis()))); }   // ⌚ 1.3.0 : tours et distance sur la page Fantôme
             if (s.fantome != null) o.put("fref", s.fantome.ref);   // ⌚ extension 1.2.0 : la montre télécharge ce fantôme (GET /fantome) s'il est nouveau pour elle
             try {   // ⌚ essai 101 : fantôme (écart, arrivée prévue, allure limite) pour la page « Fantôme » de la montre
                 Parcours g = s.gps; Fantome f = s.fantome;
@@ -1020,6 +1042,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             case "muscu": return "Muscu";
             case "velo": return "Vélo";
             case "marche": return "Marche";
+            case ACT_SALON: return "Course au salon";
             case "ht": return "Home-trainer";
             case "vfc": return "Test VFC";
             default: return a;
@@ -1056,6 +1079,9 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             int etat = gpsEtat(maintenant);
             GuideFrac fr = frac;
             texte = (fr != null ? fr.court() : "") + (avecPhases() && !"footing".equals(phase) ? phaseNom(phase) + " · " : "") + (g.aPosition() ? kmTexte(g.distance()) + " · " + allureTexte(g.allure(maintenant)) + " · " : "") + (f > 0 ? "❤️ " + f + " · " : "") + (etat == GPS_OK ? (g.nbTours() > 0 ? "tour " + (g.nbTours() + 1) : "GPS ok") : texteGps(etat));
+        } else if (salon(e)) {
+            Pod p = pod; Salon s = salon; double d = p == null ? 0 : p.distance();
+            texte = (d > 0 ? kmTexte(d) + " · " + Salon.tours(d, s == null ? Salon.TOUR : s.tour) + " tours · " : "") + (p != null && p.frais(maintenant) ? allureTexte(p.vitesse()) : "Pod " + lienPod.texte()) + (f > 0 ? " · ❤️ " + f : " · " + texteLien());
         } else {
             texte = (f > 0 ? "❤️ " + f + " · " : "") + (e != null ? "⚡ " + e.impacts() + " impacts · " : "") + texteLien();
         }
@@ -1117,6 +1143,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             fracSeconde(maintenant);
             zoneSeconde(maintenant);
             montreSeconde(maintenant);
+            salonSeconde(maintenant);
             Velo v = velo;
             if (v != null && e != null && ftp != null) ftpSeconde(v, maintenant);
             if (v != null && e != null && plan != null) planSeconde(maintenant);
@@ -1647,7 +1674,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         suivi.regler(seuil, rearme, bip, ecart);
     }
 
-    void activite(String a) { Enregistreur e = enr; if (e != null) { e.activite(a); h.post(() -> majNotification(true)); } }
+    void activite(String a) { Enregistreur e = enr; if (e != null) { e.activite(a); h.post(() -> { if (!salon(e)) salon = null; else if (pod == null) demarrerPod(e); else if (salon == null) { salonLancer(); pod.tour(salon.tour); } majNotification(true); }); } }
 
     /** 🏋️ Appelé chaque seconde par l'écran Pompes / Muscu : la ceinture mesure le mouvement et tout est gardé dans « brut-<début>.bin ». */
     synchronized void repsSuivre(long debut) {
