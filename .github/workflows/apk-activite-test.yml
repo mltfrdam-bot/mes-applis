@@ -101,6 +101,8 @@ jobs:
         run: node activite/tests/test-jeu.js
       - name: Tester 🏠 la course au salon
         run: node activite/tests/test-salon.js
+      - name: Tester 🍽️ les calories de la veille
+        run: node activite/tests/test-calories.js
       - name: Tester 🥣 la recette rapide du carnet
         run: node activite/tests/test-recette.js
       - name: Tester 📤 le fichier .fit pour COROS

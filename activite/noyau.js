@@ -10,7 +10,7 @@ const CLE_COURSES = "footing-courses";
 /* clés du Journal dans le Hub (v31) */
 const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquees", "pompes-journee", "pompes-jour-opt", "pompes-opt", "pompes-encours",
   "pompes-det-niveau", "pompes-det-log", "h10-rec", "impact-reglage", "impact-essais", "fant-opt", "frac-opt"];
-const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros", "jours-incomplets", "amazfit-jours", "coros-vfc"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
+const CLES_LISTES = ["coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros", "jours-incomplets", "calories-rep", "amazfit-jours", "coros-vfc"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
 /* ===== Activités ===== */
@@ -1794,6 +1794,7 @@ function rapportPeriode(base, sante, nb, maintenant) { const now = maintenant ||
     mj.forEach(m => T.push("- 🩺 Tension " + (m.heure ? m.heure + " " : "") + m.sys + "/" + m.dia + (m.pouls ? " · pouls " + m.pouls : "") + " (" + m.niv.t + ")"));
     dj.forEach(x => x.s.forEach(v => T.push("- 😣 " + x.zone + " " + v.niveau + "/10" + (v.heure ? " à " + v.heure : "") + (v.note ? " · " + v.note : ""))));
     if (sj && sj.siestes && sj.siestes.length) T.push("- 😴 Sieste : " + sj.siestes.map(m => m + " min").join(", ")); });
+  if (nb === 1) { const C = calTxt(calBilan(base, S, null, now)); if (C.length) T.push("", ...C); }
   return T.join("\n"); }
 
 /* ===== ❤️ Courbe du cœur et zones d'une séance (essai 84, validé le 12/12/2026) — mêmes zones que le tableau de bord (% de la FC max) ===== */
@@ -1963,7 +1964,7 @@ function sortieBilanTxt(B) { return "📅 " + B.titre + "\n⛽ Réserves estimé
 function poidsActuel(sante) { const l = ((sante && sante.sante) || []).filter(x => x && x.poids > 30).sort((a, b) => a.date < b.date ? 1 : -1); return l.length ? Number(l[0].poids) : 72; }
 /* Repas publiés par le carnet : sante.nut = [{d: "AAAA-MM-JJ", h: "HH:MM", g, p}] (heure de La Réunion) */
 function repasDeSante(sante) { return ((sante && sante.nut) || []).map(x => { const m = String(x.d || "").match(/(\d{4})-(\d\d)-(\d\d)/), h = String(x.h || "12:00").match(/(\d\d?):(\d\d)/), hh = h ? Number(h[1]) : 12, mm = h ? Number(h[2]) : 0;
-  return m ? { ts: reunion(Number(m[1]), Number(m[2]), Number(m[3]), hh, mm), g: Number(x.g) || 0, p: Number(x.p) || 0, d: m[1] + "-" + m[2] + "-" + m[3], min: hh * 60 + mm } : null; }).filter(Boolean); }
+  return m ? { ts: reunion(Number(m[1]), Number(m[2]), Number(m[3]), hh, mm), g: Number(x.g) || 0, p: Number(x.p) || 0, d: m[1] + "-" + m[2] + "-" + m[3], min: hh * 60 + mm } : null; }).filter(x => x && (x.g > 0 || x.p > 0)); }
 /* 🍽️ essai 93 : journée aux repas pas tous notés (validé le 18/12/2026). Liste « jours-incomplets » [{d, on, t}] (fusionnable, le plus récent gagne).
    Pour un tel jour, chaque moment (matin < 10 h, midi 10-15 h, après-midi 15-19 h, soir ≥ 19 h) vaut la moyenne des 7 derniers jours complets
    (au moins 2 aliments notés), à l'heure moyenne ; un moment où il a noté plus que la moyenne garde ce qui est noté. Le carnet n'est pas modifié. */
@@ -1978,13 +1979,82 @@ function repasMoyenJour(repas, inc, jour) { const par = {}; repas.forEach(r => {
     J.forEach(d => { const l = par[d].filter(r => r.min >= a && r.min < b); if (!l.length) return; const pd = l.reduce((s, r) => s + (r.g || 0.1), 0); g += l.reduce((s, r) => s + r.g, 0); p += l.reduce((s, r) => s + r.p, 0); t += l.reduce((s, r) => s + r.min * (r.g || 0.1), 0) / pd; n++; });
     return { nom, a, b, g: Math.round(g / J.length * 10) / 10, p: Math.round(p / J.length * 10) / 10, min: n ? Math.round(t / n) : Math.round((a + b) / 2) }; });
   return { jours: J.length, moments, g: Math.round(moments.reduce((s, x) => s + x.g, 0)) }; }
-function repasComplets(base, sante) { const R = repasDeSante(sante), inc = joursIncomplets(base); if (!inc.size) return R; let out = R.filter(r => !inc.has(r.d));
+/* 01/01/2027 : les réponses du bilan des calories comptent aussi ici (un repas « oublié » prend la moyenne de ce moment, « pas mangé » reste à 0) */
+function repasComplets(base, sante) { const R = repasDeSante(sante), marques = joursIncomplets(base), rep = calReponses(base), oubli = (d, m) => (rep[d] || {})[m] === "oublie", inc = new Set([...marques, ...Object.keys(rep).filter(d => REPAS_MOMENTS.some(m => oubli(d, m[2])))]); if (!inc.size) return R; let out = R.filter(r => !inc.has(r.d));
   inc.forEach(d => { const vrais = R.filter(r => r.d === d), M = repasMoyenJour(R, inc, d); if (!M) { out = out.concat(vrais); return; } const y = d.split("-").map(Number);
     M.moments.forEach(P => { const v = vrais.filter(r => r.min >= P.a && r.min < P.b), gv = v.reduce((s, r) => s + r.g, 0);
-      if (gv >= P.g) out = out.concat(v); else out.push({ ts: reunion(y[0], y[1], y[2], Math.floor(P.min / 60), P.min % 60), g: P.g, p: P.p, d, min: P.min, moyen: true }); }); });
+      if (gv >= P.g || (rep[d] || {})[P.nom] === "pas" || !(marques.has(d) || oubli(d, P.nom))) out = out.concat(v); else out.push({ ts: reunion(y[0], y[1], y[2], Math.floor(P.min / 60), P.min % 60), g: P.g, p: P.p, d, min: P.min, moyen: true }); }); });
   return out.sort((a, b) => a.ts - b.ts); }
 function jourIncompletTxt(base, sante, d) { if (!joursIncomplets(base).has(d)) return null; const R = repasDeSante(sante), M = repasMoyenJour(R, joursIncomplets(base), d), g = Math.round(R.filter(r => r.d === d).reduce((s, r) => s + r.g, 0));
   return "🍽️ Repas pas tous notés : " + (M ? "compté comme une journée habituelle (~" + M.g + " g de glucides, moyenne de " + M.jours + " jour" + (M.jours > 1 ? "s" : "") + ") · noté : " + g + " g" : "pas assez de jours complets pour faire une moyenne"); }
+/* ===== 🍽️ Bilan des calories de la veille (01/01/2027) : noté | estimé | besoin | écart =====
+   Un moment de la journée sans rien de noté = un trou. Réponse « oublie » : moyenne de ce moment sur les 7 jours complets d'avant ; « pas » : 0 ;
+   sans réponse : les deux résultats. Rien n'est écrit dans le carnet. Réponses : liste « calories-rep » [{d, m: moment ou "type", r, t}] (fusionnable, le plus récent gagne). */
+const CAL_OPT = { normal: 1.4, chantier: 1.7, plus: 300 }, CAL_CLES = ["k", "g", "p", "l"], CAL_TRAVAIL = /chantier|vrd|travail|btp|macon|terrass|coffrage|beton/;
+function calOpt(base) { let o = {}; try { o = JSON.parse((base.reglages || {})["calories-opt"] || "{}") || {}; } catch (e) { o = {}; } const v = (x, a, b, d) => typeof x === "number" && x >= a && x <= b ? x : d;
+  return { normal: v(o.normal, 1, 2.5, CAL_OPT.normal), chantier: v(o.chantier, 1, 2.5, CAL_OPT.chantier), plus: v(o.plus, -500, 1500, CAL_OPT.plus) }; }
+function calOptEcrire(base, o) { const n = (x) => Number(String(x).trim().replace(",", ".")), v = { normal: n(o.normal), chantier: n(o.chantier), plus: n(o.plus) };
+  if (!(v.normal >= 1 && v.normal <= 2.5 && v.chantier >= 1 && v.chantier <= 2.5 && v.plus >= -500 && v.plus <= 1500)) return false; base.reglages["calories-opt"] = JSON.stringify(v); return true; }
+function calReponses(base, d) { const par = {}; lireListe(base && base.reglages && base.reglages["calories-rep"]).forEach(x => { if (x && x.d && x.m && (d == null || x.d === d)) { const k = x.d + "|" + x.m; if (!par[k] || (x.t || 0) >= (par[k].t || 0)) par[k] = x; } });
+  const o = {}; Object.values(par).forEach(x => { if (x.r) (o[x.d] = o[x.d] || {})[x.m] = x.r; }); return d == null ? o : o[d] || {}; }
+function calRepondre(base, d, m, r, quand) { const t = quand || Date.now(), lim = isoJour(t - 60 * 864e5), l = lireListe(base.reglages["calories-rep"]).filter(x => x && x.d >= lim && !(x.d === d && x.m === m)); l.push({ d, m, r: r || "", t }); base.reglages["calories-rep"] = JSON.stringify(l); }
+/* tout ce qui est noté, eau comprise (repasDeSante ne garde que les aliments avec glucides ou protéines) */
+function prisesDeSante(sante) { return ((sante && sante.nut) || []).map(x => { const m = hMin(x.h); return { d: x.d, min: m == null ? 720 : m, k: Number(x.k) || 0, g: Number(x.g) || 0, p: Number(x.p) || 0, l: Number(x.l) || 0, e: Number(x.e) || 0 }; }).filter(x => x.d); }
+const calSomme = (l) => { const o = { k: 0, g: 0, p: 0, l: 0, e: 0 }; l.forEach(r => { for (const c in o) o[c] += r[c]; }); return o; };
+const calMoment = (l, i) => calSomme(l.filter(r => r.min >= REPAS_MOMENTS[i][0] && r.min < REPAS_MOMENTS[i][1]));
+/* Jour complet : au moins 3 moments sur 4 notés (ou « pas mangé »), et aucun repas déclaré oublié. */
+function calMoyenne(base, prises, d) { const inc = joursIncomplets(base), rep = calReponses(base), par = {}; prises.forEach(r => { if (r.d < d) (par[r.d] = par[r.d] || []).push(r); });
+  const J = Object.keys(par).filter(j => { const R = rep[j] || {}; if (inc.has(j) || REPAS_MOMENTS.some(m => R[m[2]] === "oublie")) return false; return REPAS_MOMENTS.filter((m, i) => calMoment(par[j], i).k >= 30 || R[m[2]] === "pas").length >= 3; }).sort().reverse().slice(0, 7);
+  if (!J.length) return null; return { jours: J.length, moments: REPAS_MOMENTS.map((m, i) => { const s = calSomme([].concat(...J.map(j => par[j].filter(r => r.min >= m[0] && r.min < m[1])))); for (const c in s) s[c] /= J.length; return s; }) }; }
+const calTravail = (act) => CAL_TRAVAIL.test(String(act || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+/* Dépense d'une séance : travail mesuré au home-trainer, sinon le cœur, sinon 6 kcal par minute d'effort (formule de ravitoConseil) */
+function calSeance(base, x, poids, age) { const r = x.ref || {}, R = r.n && r.n.h10rec; if (R && R.velo && R.velo.kj > 0) return Math.round(R.velo.kj);
+  const tls = r.tl ? [r.tl] : (r.notes || []).map(n => (n.reps || n.pompes || n.pjour || {}).tl).filter(t => t && t.length), sec = tls.length ? minutesReps(tls) * 60 : Math.min(x.duree || 0, 6 * 3600), fc = R && R.res && R.res.fcMoy; return sec > 0 ? ravitoConseil({ sec, fcMoy: fc || 0, fcMax: fcProfil(base).max, poids, age }).kcal : 0; }
+/* Poids : moyenne des 7 derniers jours contre les 7 d'avant, 3 pesées au moins de chaque côté. Jamais une seule pesée. */
+function calPoids(sante, now) { const l = ((sante && sante.sante) || []).filter(x => x && x.poids > 30), de = (a, b) => l.filter(x => x.date <= isoJour(now - a * 864e5) && x.date >= isoJour(now - b * 864e5)).map(x => Number(x.poids)), A = de(0, 6), B = de(7, 13), moy = (t) => t.reduce((a, x) => a + x, 0) / t.length;
+  if (A.length < 3 || B.length < 3) return { ok: false, n: [A.length, B.length], txt: "⚖️ Poids : pas assez de pesées pour vérifier (" + A.length + " cette semaine, " + B.length + " la semaine d'avant ; il en faut 3 et 3)." };
+  const a = Math.round(moy(A) * 100) / 100, b = Math.round(moy(B) * 100) / 100, e = Math.round((moy(A) - moy(B)) * 100) / 100, kg = (x) => x.toFixed(1).replace(".", ","), s = (e > 0 ? "+" : e < 0 ? "−" : "") + Math.abs(e).toFixed(2).replace(".", ",") + " kg en 1 semaine";
+  const avis = e < -0.1 ? "tu perds du poids : tu ne manges pas assez, quoi que dise le tableau." : e < 0.1 ? "poids stable : pour en prendre, il faut manger plus." : e <= 0.5 ? "tu prends du poids au bon rythme." : "ça monte vite : tu peux réduire un peu le supplément.";
+  return { ok: true, moy: a, avant: b, ecart: e, txt: "⚖️ Poids moyen sur 7 jours : " + kg(a) + " kg (" + s + ") → " + avis }; }
+/* Ce qui aurait été mieux : 3 aliments au plus, parmi les plus mangés, en quantités habituelles */
+const CAL_NON = /cafe|biere|\bvin\b|rhum|alcool|whisky|soda|cola|ice ?tea|bonbon|chips|sirop|sucre|vinaigre|moutarde|ketchup|mayonnaise|\bsel\b|complement|creatine/;
+function calAliments(favs, manque) { const sans = (s) => String(s).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/œ/g, "oe"), out = [], M = Object.assign({}, manque), pris = new Set();
+  const C = (favs || []).filter(f => f && Array.isArray(f.v) && f.q > 0 && f.n >= 2 && f.v[0] >= 40 && !CAL_NON.test(sans(f.nom)));
+  while (out.length < 3 && (M.k > 100 || M.p > 15)) { let best = null;
+    C.forEach(f => { if (pris.has(f.id)) return; const pas = f.u === "portion" ? 1 : f.u === "ml" ? 50 : f.q >= 50 ? 50 : 10, u = f.v.map(x => x / f.q), cible = M.k > 100 ? M.k * 0.6 / u[0] : M.p / Math.max(0.001, u[1 + 1]), max = Math.max(pas, Math.min(f.u === "portion" ? 2 : 300, 2 * f.q)), q = Math.min(Math.floor(max / pas) * pas, Math.max(pas, Math.round(cible / pas) * pas)), v = u.map(x => x * q);
+      if (M.k > 100 ? v[0] > M.k * 1.25 && v[0] > 200 : v[0] > 300 || v[2] < 5) return;
+      const s = (Math.max(0, Math.min(M.k, v[0])) + 4 * Math.max(0, Math.min(M.g, v[1])) + 8 * Math.max(0, Math.min(M.p, v[2]))) * (1 + Math.log(f.n) / 3); if (!best || s > best.s) best = { s, f, q, v }; });
+    if (!best) break; pris.add(best.f.id); out.push({ nom: best.f.nom, u: best.f.u, q: best.q, k: Math.round(best.v[0]), g: Math.round(best.v[1]), p: Math.round(best.v[2]) }); M.k -= best.v[0]; M.g -= best.v[1]; M.p -= best.v[2]; }
+  return out; }
+function calAlimentTxt(a) { const t = a.nom.trim(), nom = /^[A-ZÀ-Ý][a-zà-ÿœ']/.test(t) ? t.charAt(0).toLowerCase() + t.slice(1) : t; return "+ " + (a.u === "portion" ? (a.q > 1 ? a.q + " × " : "1 ") + nom : a.q + " " + a.u + (/^[aeiouyàâéèêëîïôûœh]/i.test(nom) ? " d'" : " de ") + nom); }
+function calBilan(base, sante, jour, maintenant) { const now = maintenant || Date.now(), S = sante || {}, d = jour || isoJour(new Date(now).setHours(12, 0, 0, 0) - 864e5), prises = prisesDeSante(S), opt = calOpt(base), J = (S.jours || []).find(x => x.date === d) || {};
+  if (!S.nut || !S.profil) return { pret: false, d };                       // ancien résumé du carnet : il se met à jour tout seul
+  const duJour = prises.filter(r => r.d === d), note = calSomme(duJour), M = calMoyenne(base, prises, d), rep = calReponses(base, d), inc = joursIncomplets(base).has(d), bas = calSomme([]), haut = calSomme([]), trous = [];
+  REPAS_MOMENTS.forEach((m, i) => { const v = calMoment(duJour, i), h = M ? M.moments[i] : null, vide = v.k < 30, trou = vide && (h ? h.k >= 150 : m[2] !== "après-midi"); let r = rep[m[2]] || ""; if (!r && inc) r = "oublie";
+    const plein = h && (vide || h.k > v.k) ? { k: h.k, g: h.g, p: h.p, l: h.l, e: Math.max(h.e, v.e) } : v;
+    if (trou) trous.push({ m: m[2], r, k: h ? Math.round(h.k) : null }); const oubli = r === "oublie" && (trou || inc);
+    for (const c in bas) { bas[c] += oubli ? plein[c] : v[c]; haut[c] += oubli || (trou && !r) ? plein[c] : v[c]; } });
+  const attente = trous.some(t => !t.r), estime = trous.some(t => t.r !== "pas") || inc;
+  /* besoin */
+  const P = S.profil, Lp = (S.sante || []).filter(x => x && x.poids > 30).sort((a, b) => b.date.localeCompare(a.date))[0], poids = Lp ? Number(Lp.poids) : P.poids > 30 ? P.poids : null, L = lignesHistorique(base).filter(x => !x.doublon && isoJour(x.t) === d && x.act !== "vfc");
+  const travail = L.filter(x => calTravail(x.act)), sport = L.filter(x => !calTravail(x.act)).map(x => ({ nom: actNom(x.act), k: calSeance(base, x, poids || 72, P.age) })).filter(x => x.k > 0);
+  const chantier = rep.type ? rep.type === "chantier" : travail.length > 0 || J.type === "physique", source = rep.type ? "choisi par toi" : travail.length ? "chantier enregistré avec la ceinture" : J.choisi ? "choisi dans le carnet" : "supposé d'après le jour de la semaine";
+  let besoin = null, detail = null; const manque = [!poids && "ton poids", !P.taille && "ta taille", !P.age && "ton âge"].filter(Boolean);
+  if (!manque.length) { const repos = 10 * poids + 6.25 * P.taille - 5 * P.age + (P.sexe === "f" ? -161 : 5), fact = chantier ? opt.chantier : opt.normal, sk = sport.reduce((a, x) => a + x.k, 0), k = Math.round(repos * fact + sk + opt.plus), p = Math.round(1.6 * poids), l = Math.round(k * 0.35 / 9);
+    besoin = { k, g: Math.round((k - 4 * p - 9 * l) / 4), p, l, e: J.objectif || null }; detail = { repos: Math.round(repos), fact, sport: sk, plus: opt.plus, poids }; }
+  const B = { pret: true, d, note, bas, haut, trous, attente, estime, inc, moyJours: M ? M.jours : 0, besoin, detail, manque, sport, chantier, source, travail: travail.length, poids: calPoids(S, now), aliments: [], assez: null };
+  if (besoin && !(duJour.length === 0 && !M)) { const mq = { k: besoin.k - haut.k, g: besoin.g - haut.g, p: besoin.p - haut.p }; B.assez = haut.k < besoin.k - 150 ? "non" : bas.k < besoin.k - 150 ? "selon" : "oui"; B.aliments = calAliments(S.favs, B.assez === "non" ? mq : { k: 0, g: 0, p: mq.p }); }
+  return B; }
+/* Lignes du tableau : [nom, noté, estimé, besoin, écart, couleur] ; « ~ » = estimation */
+function calLignes(B) { const sg = (x) => (x > 0 ? "+" : x < 0 ? "−" : "") + nb(Math.abs(x)), f = (c, v) => c === "e" ? (v / 1000).toFixed(1).replace(".", ",") : nb(c === "k" ? Math.round(v / 10) * 10 : Math.round(v)), fe = (c, v) => c === "e" ? (v > 0 ? "+" : v < 0 ? "−" : "") + (Math.abs(v) / 1000).toFixed(1).replace(".", ",") : sg(c === "k" ? Math.round(v / 10) * 10 : Math.round(v));
+  return [["k", "kcal"], ["g", "Glucides (g)"], ["p", "Protéines (g)"], ["l", "Lipides (g)"], ["e", "Eau (L)"]].map(([c, nom]) => { const t = B.estime ? "~" : "", tt = t && "~\u00a0", a = B.bas[c], z = B.haut[c], b = B.besoin && B.besoin[c], deux = f(c, a) !== f(c, z);
+    return { c, nom, note: f(c, B.note[c]), estime: deux ? t + f(c, a) + " ou " + t + f(c, z) : t + f(c, z), besoin: b ? "~" + f(c, b) : "–", ecart: b ? (deux ? tt + fe(c, a - b) + " ou " + tt + fe(c, z - b) : tt + fe(c, z - b)) : "–", bon: !b || (z >= b * 0.95) !== (a >= b * 0.95) ? null : z >= b * 0.95 }; }); }
+function calVerdict(B) { if (!B.besoin) return "Besoin pas calculé : il manque " + B.manque.join(", ") + " (📒 Carnet, « Mon profil pour le calcul »)."; if (B.assez == null) return "Rien de noté hier et pas encore de jour complet : pas d'estimation possible.";
+  return B.assez === "oui" ? "✅ Tu as assez mangé pour prendre du poids." : B.assez === "non" ? "⚠️ Pas assez mangé : il manque ~" + nb(Math.round((B.besoin.k - B.haut.k) / 10) * 10) + " kcal" + (B.attente ? " au moins." : ".") : "❓ Ça dépend du repas non noté : réponds à la question."; }
+function calBesoinTxt(B) { if (!B.detail) return ""; const D = B.detail, v = (x) => String(x).replace(".", ","); return "Besoin : repos " + nb(D.repos) + " × " + v(D.fact) + (B.chantier ? " (chantier, " : " (journée normale, ") + B.source + ")" + (D.sport ? " + sport ~" + nb(D.sport) + " (" + B.sport.map(x => x.nom).join(", ") + ")" : " + pas de sport") + (D.plus >= 0 ? " + " : " − ") + Math.abs(D.plus) + " pour le poids, à " + v(D.poids) + " kg." + (B.travail ? " Le chantier enregistré avec la ceinture n'est pas ajouté en plus." : ""); }
+function calTxt(B) { if (!B || !B.pret) return []; const T = ["🍽️ CALORIES DE LA VEILLE — " + jourTxt(B.d) + " (~ = estimation)", "Quoi | Noté | Estimé | Besoin | Écart"]; calLignes(B).forEach(x => T.push([x.nom, x.note, x.estime, x.besoin, x.ecart].join(" | ")));
+  B.trous.forEach(t => T.push("Rien de noté (" + t.m + ") : " + (t.r === "oublie" ? "oublié, " + (t.k != null ? "estimé à ~" + nb(t.k) + " kcal (moyenne de " + pl(B.moyJours, "jour complet", "jours complets") + ")" : "pas d'estimation possible") : t.r === "pas" ? "pas mangé, compté 0" : "sans réponse, les deux résultats sont montrés")));
+  T.push(calVerdict(B)); if (B.aliments.length) T.push("Mieux : " + B.aliments.map(calAlimentTxt).join(", ") + " (~" + nb(B.aliments.reduce((a, x) => a + x.k, 0)) + " kcal)"); const b = calBesoinTxt(B); if (b) T.push(b); T.push(B.poids.txt); return T; }
 function reservesBilan(base, sante, maintenant) { const now = maintenant || Date.now(), poids = poidsActuel(sante); return reservesCalc({ now, poids, repas: repasComplets(base, sante), seances: seancesPourReserves(base, now, poids) }); }
 /* ⛽ essai 91 : le pourquoi des réserves — ce qui a rempli, ce qui a vidé, points bons / à corriger, quoi manger selon le temps avant de partir */
 function reservesDetail(base, sante, maintenant, act) { const now = maintenant || Date.now(), poids = poidsActuel(sante), pese = ((sante && sante.sante) || []).some(x => x && x.poids > 30), t0 = now - 48 * 3600e3, seances = seancesPourReserves(base, now, poids), tous = repasComplets(base, sante).filter(r => r.ts > t0 && r.ts <= now).sort((a, b) => a.ts - b.ts), R = reservesCalc({ now, poids, repas: repasComplets(base, sante), seances });
@@ -2655,7 +2725,7 @@ const N = { JEU_VITESSES, jeuVitesse, jeuPompe, jeuNouveau, jeuPas, jeuArrete, j
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter, fitEcrire, fitVerifier, fitPossible, fitNom, fitResume, fitTrace, podKm,
-  SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, repasDeSante, repasComplets, repasMoyenJour, joursIncomplets, jourIncompletMettre, jourIncompletTxt, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
+  SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, repasDeSante, repasComplets, calBilan, calLignes, calVerdict, calBesoinTxt, calAlimentTxt, calAliments, calTxt, calOpt, calOptEcrire, calRepondre, calReponses, calPoids, repasMoyenJour, joursIncomplets, jourIncompletMettre, jourIncompletTxt, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, fracLire, fracRegler, fracAllure, fracNom, fracAlertes, fracTexte, fracBilan, fracTxt, fracNomEtape, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
   RIR_PART, repsRalenti, rirDepuisRatio, rirTxt, seriesExo, rirCalib, repsReserve, rirCellule,
