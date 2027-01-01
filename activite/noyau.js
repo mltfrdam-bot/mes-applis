@@ -20,7 +20,7 @@ function actInfo(a) { const x = ACTS.find(y => y[0] === a); if (x) return { id: 
 function actNom(a) { const i = actInfo(a); return i.icone + " " + i.nom; }
 function lireListe(v) { try { const l = JSON.parse(v || "[]"); return Array.isArray(l) ? l : []; } catch (e) { return []; } }
 function toutesActs(base) { const l = ACTS.map(x => x[0]), sup = lireListe(base.reglages["acts-supprimees"]); lireListe(base.reglages["acts-perso"]).forEach(a => { if (typeof a === "string" && a && !l.includes(a) && !sup.includes(a)) l.push(a); }); return l; }
-/* 🗑 (1.17) une activité créée par Frédéric : retirée de la liste. Ses séances restent dans l'Historique.
+/* 🗑 (1.17) une activité créée par l'utilisateur : retirée de la liste. Ses séances restent dans l'Historique.
    Elle est aussi notée dans « acts-supprimees » pour qu'une vieille sauvegarde fusionnée ne la fasse pas revenir. */
 const actPerso = (base, a) => !ACTS.some(x => x[0] === a) && toutesActs(base).includes(a);
 function actSupprimer(base, a) { if (!actPerso(base, a)) return false; const R = base.reglages;
@@ -108,7 +108,7 @@ function extraireHub(sv) { const journaux = []; const don = sv.donnees || {};
   return { type: "hub", creeeLe: sv.creeeLe || "", hub: sv.hub || "", journaux }; }
 
 /* Transforme les données d'un Journal du Hub en « paquet » à fusionner.
-   Décision de Frédéric (12/11/2026) : la tuile « Muscu » du Hub, c'était les pompes → ces séances passent en « Pompes »
+   Décision de l'utilisateur (12/11/2026) : la tuile « Muscu » du Hub, c'était les pompes → ces séances passent en « Pompes »
    (l'activité d'origine reste notée dans actOrigine). */
 function paquetDepuisHub(j) { const ls = j.localStorage || {}; let courses;
   try { courses = JSON.parse(ls[CLE_COURSES] || "[]"); } catch (e) { throw new Error("L'historique du Journal est illisible dans ce fichier."); }
@@ -126,7 +126,7 @@ function paquetDepuisHub(j) { const ls = j.localStorage || {}; let courses;
 function fusionner(base, paquet) {
   const b = { seances: { aj: 0, pres: 0 }, notes: { aj: 0, pres: 0, diff: 0 }, reglages: { aj: 0, pres: 0, completes: 0, diff: 0 }, seancesAj: [], notesAj: [], cles: [] };
   const index = new Map(); base.courses.forEach(c => index.set(idSeance(c), c));
-  const jetees = clesCorbeille(base); b.corbeille = 0;   // ce que Frédéric a supprimé n'est jamais remis par une fusion
+  const jetees = clesCorbeille(base); b.corbeille = 0;   // ce que l'utilisateur a supprimé n'est jamais remis par une fusion
   (paquet.courses || []).forEach(c => { const cur = index.get(idSeance(c));
     if (!cur) { const copie = JSON.parse(JSON.stringify(c)); if (!Array.isArray(copie.notes)) copie.notes = [];
       const avant = copie.notes.length; copie.notes = copie.notes.filter(n => !jetees.has(cleCorbeille(idSeance(copie), n))); b.corbeille += avant - copie.notes.length; if (avant && !copie.notes.length) return;
@@ -256,7 +256,7 @@ function ligneSeance(c, notes) { const act = c.act || "footing", t = c.debut || 
   if (X.length) { /* séance de plusieurs exercices (enchaînement) : un résumé par exercice, dans l'ordre */
     const E = notes.filter(n => n.reps || n.pompes).map(n => n.reps || Object.assign({ exo: "Pompes" }, n.pompes)); pompes = P.reduce((a, n) => a + (n.pompes.total || 0), 0);
     const fin = notes[notes.length - 1].t, fcs = [].concat(...E.map(e => (e.fcs || []).map(x => x[1]).filter(Boolean)));
-    return avecRessenti({ id: "s" + idSeance(c), t, act, duree: Math.max(0, (fin - t) / 1000), pompes, resultat: E.map(e => e.exo + " " + nb(e.total) + chargeTxt(e, " (", ")")).join(" · ") + (fcs.length ? " · ❤️ max " + Math.max(...fcs) : ""), alerte: "", source: c.importe ? "montre " + c.importe.montre : "", detail: notes.map(detailNote), ref: { c, notes } }, notes.find(n => n.ressenti)); }
+    return avecRessenti({ id: "s" + idSeance(c), t, act, duree: Math.max(0, (fin - t) / 1000), pompes, resultat: E.map(e => e.exo + " " + nb(e.total) + chargeTxt(e, " (", ")")).join(" · ") + (fcs.length ? " · ❤️ max " + Math.max(...fcs) : ""), alerte: "", source: c.importe ? "montre " + c.importe.montre : "", detail: notes.map(detailNote).concat(etirsDetail(notes)), ref: { c, notes } }, notes.find(n => n.ressenti)); }
   if (J.length) { const j = J[0].pjour; pompes = J.reduce((a, n) => a + (n.pjour.total || 0), 0) + P.reduce((a, n) => a + (n.pompes.total || 0), 0);
     duree = (j.tl && j.tl.length) ? j.tl[j.tl.length - 1] : duree; res = nb(pompes) + " · " + pl((j.seances || j.offs || []).length, "séance") + " (journée)"; }
   else if (P.length) { pompes = P.reduce((a, n) => a + (n.pompes.total || 0), 0); duree = P.reduce((a, n) => a + (n.pompes.temps || 0), 0);
@@ -265,7 +265,7 @@ function ligneSeance(c, notes) { const act = c.act || "footing", t = c.debut || 
     if (fcs.length) m.push("❤️ max " + Math.max(...fcs)); res = m.join(" · "); }
   else if (G.length) { duree = G.reduce((a, n) => a + (n.ghost.temps || 0), 0); res = "👻 " + G[0].ghost.res; }
   else res = pl(notes.length, "note") + " · " + libelle(notes[0]);
-  return avecRessenti({ id: "s" + idSeance(c), t, act, duree, pompes, resultat: res, alerte: "", source: c.importe ? "montre " + c.importe.montre : "", detail: notes.map(detailNote), ref: { c, notes } }, notes.find(n => n.ressenti)); }
+  return avecRessenti({ id: "s" + idSeance(c), t, act, duree, pompes, resultat: res, alerte: "", source: c.importe ? "montre " + c.importe.montre : "", detail: notes.map(detailNote).concat(etirsDetail(notes)), ref: { c, notes } }, notes.find(n => n.ressenti)); }
 /* ===== ⌚ Doublons montre / téléphone (validé le 22/12/2026) =====
    La même sortie enregistrée par la montre ET par le téléphone fait 2 lignes (voulu, pour comparer), mais ne doit compter qu'une fois
    dans la charge, les réserves de sucre, les zones et l'usure du matériel. On garde la séance du téléphone si elle couvre au moins la moitié
@@ -584,7 +584,7 @@ function rapportReglages(base) { const l = essaisLire(base).slice().reverse(), i
 const chrono = (s) => { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60); return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(s % 60).padStart(2, "0"); };
 
 /* ===== Exercices à répétitions (étape 3) : pompes, squats, développé couché… =====
-   Idées de Frédéric (13/11/2026) : une charge possible pour chaque exercice (sac de 2 ou 5 kg, barre…), un objectif
+   Idées de l'utilisateur (13/11/2026) : une charge possible pour chaque exercice (sac de 2 ou 5 kg, barre…), un objectif
    de répétitions qu'on peut toujours dépasser, et l'enchaînement de plusieurs exercices dans une même séance (tuile Muscu).
    Tout le compteur est ici, sans écran, pour être testé seul. Les heures sont celles du téléphone (millisecondes) :
    la séance est écrite à chaque appui, donc elle reprend telle quelle si l'appli est fermée. */
@@ -688,7 +688,7 @@ const MUSCU_EXOS_AJOUT = [
   mx("Gainage latéral", 2, 20, 0, 60, ["Coude juste sous l'épaule", "Corps droit : ne laisse pas tomber les hanches", "Arrête si l'épaule d'appui fait mal, ou pose les genoux"], { comptage: "duree", cote: "alterne", icone: "🧘" }),
   mx("Extension triceps à la poulie", 3, 12, 10, 60, ["Coudes collés au corps, ils ne bougent pas", "Tends les bras jusqu'en bas, puis remonte lentement", "Dos droit, ne pousse pas avec le poids du corps"])];
 /* (29/12/2026) fiches des nouveaux exercices : visibles dans 📖 Exercices, créées dans sa liste seulement quand il s'en sert.
-   Matériel de Frédéric : barre 20 kg, haltères 5 kg, kettlebell 1 à 10 kg, poulie, banc. */
+   Matériel de l'utilisateur : barre 20 kg, haltères 5 kg, kettlebell 1 à 10 kg, poulie, banc. */
 const MUSCU_FICHES = [
   mx("Développé militaire", 2, 10, 5, 90, ["Un haltère de 5 kg dans chaque main : reste léger tant que l'épaule droite gêne", "Ventre et fesses serrés, ne te penche pas en arrière", "Monte devant la tête, jamais derrière ; arrête si ça pince"]),
   mx("Tractions supination", 3, 0, 0, 120, ["Paumes vers toi, mains à largeur d'épaules", "Descends lentement, sans te lâcher d'un coup", "Pas de balancier ; arrête 1 répétition avant l'échec"], { icone: "🤸" }),
@@ -723,7 +723,7 @@ const CONSEILS_CONNUS = { "Rowing barre": ["Dos plat, buste penché, ventre serr
   "Relevés de buste": ["Mains légères derrière la tête : ne tire pas sur la nuque", "Monte en soufflant, enroule le dos", "Redescends lentement, sans te laisser tomber"].join("\n") };
 function conseilsConnus(nom) { const k = exoCle(nom), c = Object.keys(CONSEILS_CONNUS).find(n => exoCle(n) === k); if (c) return CONSEILS_CONNUS[c]; const x = [].concat(...MUSCU_SEANCES_DEPART.map(z => z.exos), MUSCU_EXOS_AJOUT, MUSCU_FICHES).find(e => exoCle(e.nom) === k); return x ? x.conseils : ""; }
 /* (25/12/2026) une seule fois : un exercice ajouté par l'appli qui existe déjà sous un autre nom est retiré (seulement s'il n'a aucune séance) ;
-   le nom, les réglages et l'historique de Frédéric ne changent pas. Les consignes connues vont dans les fiches qui n'en ont pas. */
+   le nom, les réglages et l'historique de l'utilisateur ne changent pas. Les consignes connues vont dans les fiches qui n'en ont pas. */
 function muscuDoublons(base) { if (base.reglages["muscu-doublons-2512"]) return false; base.reglages["muscu-doublons-2512"] = "1"; const faits = new Set(); paires(base.courses).forEach(({ n }) => { if (n.reps && n.reps.exo) faits.add(n.reps.exo); });
   MUSCU_EXOS_AJOUT.forEach(x => { const l = exosLire(base), a = l.find(e => e.nom === x.nom), b = l.find(e => e.nom !== x.nom && exoCle(e.nom) === exoCle(x.nom)); if (!a || !b || faits.has(a.nom)) return;
     const prog = lireListe(base.reglages["muscu-programme"]).map(n => n === a.nom ? b.nom : n).filter((n, i, t) => n !== b.nom || t.indexOf(n) === i); exoSupprimer(base, a.nom); programmeEcrire(base, prog); });
@@ -1094,6 +1094,36 @@ function etirPas(st, maintenant) { const b = st && repsCourant(st), v = etirVise
 /* fin automatique : la série vaut la durée prévue, même si le téléphone a eu du retard. Renvoie la suite : "cote", "encore", "suivant" ou "fini" */
 function etirFin(st, maintenant, fc) { const b = repsCourant(st), v = etirVise(b); if (!v || b.phase !== "serie") return null; repsDeclarer(st, maintenant, fc, v); b.attendDiff = false; b.signal = 2; b.etirAuto = true; if (repsCombo(st)) return "combo";
   if (b.seriesPrevues && b.series.length < b.seriesPrevues) return b.cote === "alterne" ? "cote" : "encore"; return etirVise(st.blocs[st.index + 1]) ? "suivant" : "fini"; }
+/* ===== 🧍 Étirement pendant le repos des pompes (01/01/2027) =====
+   Entre les séries : jambes et hanches, à tour de rôle (place gardée dans reglages["etir-repos-pos"] = {n: étirement, c: "D" s'il reste le côté droit}).
+   Après la dernière série : haut du corps. Le chrono est celui des étirements (etirPas, etirFin) sur une petite séance à part : rien ne compte comme une série.
+   Place-toi 10 s, 30 s par côté (20 s si c'est juste, ou un seul côté), et 15 s libres avant la série suivante. */
+const ETIR_ENTRE = ["mollets", "quadriceps", "ischios", "adducteurs", "psoas", "fessiers"].map(x => "Étirement " + x), ETIR_APRES = ["pectoraux", "triceps", "épaule", "avant-bras"].map(x => "Étirement " + x), ETIR_PLACE = 10, ETIR_CHANGE = 4, ETIR_MARGE = 15;
+/* en plus des muscles de FORME_DOULEURS : les étirements qui appuient sur la zone */
+const ETIR_DOULEURS = [[/genou/i, /psoas|adducteurs|fessiers/], [/dos|lomb/i, /ischios|dos/], [/[ée]paule/i, /pectoraux|triceps/], [/coude|poignet|main/i, /triceps|pectoraux/], [/hanche|fesse|\baine/i, /adducteurs|quadriceps/], [/pied|cheville|orteil/i, /mollets|psoas/], [/triceps|\bbras/i, /triceps|avant-bras/], [/pector|poitrine/i, /pectoraux/]];
+const etirReposOui = (base) => base.reglages["etir-repos"] !== "non", etirCotes = (nom) => nom !== "Étirement ischios", etirCourt = (nom) => nom.replace(/^[ée]tirement\s+/i, "");
+function etirPermis(noms, sante) { const D = douleursActives(sante).filter(d => !(d.dernier && Number(d.dernier.niveau) === 0)).map(d => d.zone || ""); return noms.filter(n => { const k = ((EXO_MUSCLES[n] || [])[1] || "").split(" ");
+    return !D.some(z => FORME_DOULEURS.some(f => f[0].test(z) && f[1].some(m => k.includes(m))) || ETIR_DOULEURS.some(e => e[0].test(z) && e[1].test(n)) || k.some(m => m && z.toLowerCase().includes(m.replace(/s$/, "")))); }); }
+/* reste = secondes avant la série suivante (null = repos libre) ; deux = les deux côtés sont à faire. Rend {s, n} ou null si le repos est trop court */
+function etirPlan(reste, deux) { const P = deux ? [[30, 2], [20, 2], [30, 1], [20, 1]] : [[30, 1], [20, 1]], x = reste == null ? P[0] : P.find(([s, n]) => ETIR_PLACE + n * s + (n - 1) * ETIR_CHANGE + ETIR_MARGE <= reste); return x ? { s: x[0], n: x[1] } : null; }
+function etirPosLire(base) { try { const p = JSON.parse(base.reglages["etir-repos-pos"] || "{}"); return ETIR_ENTRE.includes(p.n) ? { n: p.n, c: p.c === "D" ? "D" : "" } : { n: ETIR_ENTRE[0], c: "" }; } catch (e) { return { n: ETIR_ENTRE[0], c: "" }; } }
+/* un côté est fini (ou l'étirement est passé : cote vide) : où reprendre */
+function etirPosSuite(base, nom, cote) { const p = cote === "G" ? { n: nom, c: "D" } : { n: ETIR_ENTRE[(ETIR_ENTRE.indexOf(nom) + 1) % ETIR_ENTRE.length], c: "" }; base.reglages["etir-repos-pos"] = JSON.stringify(p); }
+/* le prochain étirement à faire entre deux séries : {nom, cote, s, n} ou null */
+function etirProchain(base, sante, reste) { const L = etirPermis(ETIR_ENTRE, sante), p = etirPosLire(base), i = ETIR_ENTRE.indexOf(p.n), nom = ETIR_ENTRE.slice(i).concat(ETIR_ENTRE.slice(0, i)).find(x => L.includes(x)); if (!nom) return null;
+  const c = nom === p.n && p.c ? p.c : etirCotes(nom) ? "G" : "", P = etirPlan(reste, c === "G"); return P ? { nom, cote: c, s: P.s, n: P.n } : null; }
+/* la petite séance de l'étirement, lue par etirPas et etirFin */
+function etirMini(x) { const b = repsBloc({ nom: x.nom, comptage: "duree", cote: etirCotes(x.nom) ? "alterne" : "deux", series: x.n, obj: x.s * x.n, charge: 0, repos: ETIR_CHANGE }, 0, null); return { v: 1, debut: 0, maj: 0, index: 0, dernierAppui: 0, blocs: [b] }; }
+/* avance le chrono ; x = {nom, cote, s, n, dep, st}. Rend {debut, cote} (top), {dit: 1|2}, {fait: côté, suite: "cote"|"fini"} ou null */
+function etirReposPas(x, now) { const b = x.st.blocs[0], top = () => { repsDebutSerie(x.st, now, 0); const c = b.cur.cote ? (x.cote === "D" ? "D" : b.cur.cote) : ""; if (c) b.cur.cote = c; return { debut: true, cote: c }; };
+  if (b.phase === "attente") return now - x.dep >= ETIR_PLACE * 1000 ? top() : null; if (b.phase === "repos" && b.series.length >= x.n) return null; const a = etirPas(x.st, now); if (!a) return null; if (a.dit) return a; if (a.debut) return top();
+  const c = b.cur.cote || "", r = etirFin(x.st, now, 0); return { fait: c, suite: r === "cote" || r === "encore" ? "cote" : "fini" }; }
+/* l'étirement fini est noté dans l'exercice en cours, à part des séries */
+function etirNoter(b, x, cote, now) { (b.etirs = b.etirs || []).push({ nom: etirCourt(x.nom), c: cote, s: x.s, a: b.series.length, h: now }); }
+/* dernière série faite ? (séries prévues, sinon objectif atteint, ou demandé avant de terminer) */
+const etirApres = (b) => !!b.etApres || (b.seriesPrevues ? b.series.length >= b.seriesPrevues : !!b.obj && repsTotal(b) >= b.obj);
+function etirsTxt(e) { const o = []; (e && e.etirs || []).forEach(x => { let y = o.find(z => z.nom === x.nom); if (!y) o.push(y = { nom: x.nom, l: [] }); y.l.push((x.c === "G" ? "gauche " : x.c === "D" ? "droite " : "") + x.s + " s"); }); return o.map(y => y.nom + " (" + y.l.join(", ") + ")").join(" · "); }
+const etirsDetail = (notes) => notes.filter(n => (n.pompes || n.reps || {}).etirs).map(n => "🧍 Étirements au repos : " + etirsTxt(n.pompes || n.reps));
 /* 📝 (essai 52) une sensation ou une idée du moment, notée pendant l'exercice : gardée avec le numéro de la série et l'heure */
 function repsIdee(st, maintenant, txt) { const b = repsCourant(st), t = String(txt || "").trim().slice(0, 1000); if (!b || !t) return false; if (!b.idees) b.idees = [];
   b.idees.push({ s: b.series.length, t: b.t0 == null ? 0 : r1(repsT(b, maintenant)), h: maintenant, txt: t }); st.maj = maintenant; return true; }
@@ -1103,7 +1133,7 @@ function repsBilanBloc(b) { const sers = b.series.concat(b.cur && b.cur.tl.lengt
   const d = { obj: b.obj, total: n, temps, series: sers.map(x => x.tl.length), diffs: sers.some(x => x.diff != null) ? sers.map(x => x.diff == null ? null : x.diff) : null, reposMoy: repos.length ? Math.round(repos.reduce((a, x) => a + x, 0) / repos.length) : 0, tl,
     fcs: fcs.some(x => x[1]) ? fcs : null, res: nb(n) + " " + mot + " en " + gm(temps) + ", " + pl(sers.length, "série") };
   if (sers.some(x => x.ser)) d.sers = sers.map(x => x.ser || 0); if (sers.some(x => x.diffT)) d.diffsT = sers.map(x => x.diffT || 0);
-  if (b.chargeType === "elastique" || b.chargeType === "cm") d.chargeType = b.chargeType; if (b.idees && b.idees.length) d.idees = b.idees.slice(); if (b.combo) d.combo = b.combo.slice(); if (sers.some(x => x.cote)) d.cotes = sers.map(x => x.cote || ""); if (b.comptage !== "duree" && sers.some(x => x.declare)) d.declares = sers.map(x => !!x.declare);
+  if (b.chargeType === "elastique" || b.chargeType === "cm") d.chargeType = b.chargeType; if (b.idees && b.idees.length) d.idees = b.idees.slice(); if (b.etirs && b.etirs.length) d.etirs = b.etirs.slice(); if (b.combo) d.combo = b.combo.slice(); if (sers.some(x => x.cote)) d.cotes = sers.map(x => x.cote || ""); if (b.comptage !== "duree" && sers.some(x => x.declare)) d.declares = sers.map(x => !!x.declare);
   d.reglage = { comptage: b.comptage || "toucher", cote: b.cote || "deux", series: b.seriesPrevues || 0, obj: b.obj || 0, repos: b.repos || 0, chargeType: b.chargeType || "kg" };
   if (charges.some(x => x > 0)) { d.charges = charges; d.res += ", " + chargeTxt(d, b.chargeType === "cm" ? "" : "charge ", ""); } const man = sers.reduce((a, x) => a + (x.man || 0), 0); if (man) d.manuels = man; if (sers.some(x => x.jeu)) d.jeux = sers.map(x => x.jeu ? Object.assign({}, x.jeu) : null); if (sers.some(x => x.cap)) d.caps = sers.map(x => x.cap || null); d.repos = repos; if (b.fant) d.fantome = { nom: b.fant.nom, series: b.fant.series.slice(), repos: b.fant.repos.slice() };
   return { exo: b.exo, fin: b.t0 + Math.round(tl[n - 1] * 1000), donnees: d }; }
@@ -1116,7 +1146,7 @@ function rcAjouter(c, t, x, y, z) { const k = Math.floor(t / 100), b = c.b; if (
 function rcMoy(u, w) { const n = u.length, h = Math.max(0, Math.floor(w / 2)), r = new Array(n); let s = 0, a = 0, b = -1; for (let i = 0; i < n; i++) { const d = Math.max(0, i - h), f = Math.min(n - 1, i + h); while (b < f) s += u[++b]; while (a < d) s -= u[a++]; r[i] = s / (f - d + 1); } return r; }
 function rcRang(l, q) { const s = l.slice().sort((a, b) => a - b); return s.length ? s[Math.min(s.length - 1, Math.floor(q * s.length))] : 0; }
 /* une série = les mesures de « de » à « a » (ms). Rend { n, t: heure de chaque répétition, per: secondes par répétition, net: régularité 0 à 100, amp: force }.
-   Réglé le 24/12/2026 sur 12 vraies séries de Frédéric (7 exercices). Idée : chercher le rythme auquel le mouvement se répète LOCALEMENT ;
+   Réglé le 24/12/2026 sur 12 vraies séries de l'utilisateur (7 exercices). Idée : chercher le rythme auquel le mouvement se répète LOCALEMENT ;
    prendre la barre ou se relever ne se répète pas, donc ne compte pas. */
 function rcCompter(l, de, a) {
   const vide = { n: 0, t: [], per: 0, net: 0, amp: 0 }, P = l.filter(p => p[0] >= de && p[0] <= a); if (P.length < 12) return vide;
@@ -1224,6 +1254,7 @@ function tableSeries(D, nom, e) { D.push("", nom + " — série | répétitions 
   if (e.combo) D.push("🔗 Combo sans repos : " + e.combo.join(" → ") + ". « Repos avant » compte aussi l'autre exercice.");
   D.push(...capTexte(e), ...jeuTexte(e));
   (e.corriges || []).forEach(x => D.push("✏️ Corrigé après coup (" + dateHeure(x.le) + ") : série " + x.serie + ", " + (x.charge ? "charge " + (x.de ? kg(x.de) : "pas notée") + " → " + (x.a ? kg(x.a) : "pas notée") : x.de + " → " + (x.a || "enlevée"))));
+  if (e.etirs && e.etirs.length) D.push("🧍 Étirements au repos (pas comptés comme des séries) : " + etirsTxt(e));
   (e.idees || []).forEach(x => D.push("📝 " + (x.s ? "après la série " + x.s : "avant la 1re série") + " (" + hhmm(x.h) + ") : " + x.txt));
   if (e.manuels) D.push(pl(e.manuels, "répétition ajoutée", "répétitions ajoutées") + " avec +1"); if (e.declares && e.declares.some(Boolean)) D.push("✋ = total donné en fin de série (heure de chaque répétition estimée)");
   const f = fantRepsBilan(e); if (f) { D.push("", "👻 Fantôme : " + f.nom + " — " + f.texte, "Série | Moi | Fantôme | Écart | Écart total"); f.lignes.forEach(l => D.push([l.n, l.moi == null ? "–" : l.moi, l.lui == null ? "–" : l.lui, l.moi == null || l.lui == null ? "–" : signe(l.moi - l.lui), signe(l.cumul)].join(" | "))); } }
@@ -1280,7 +1311,7 @@ function rrTexte(R) { const L = rrListe(R); if (!L.length) return ""; const T = 
   L.forEach(x => { if (x[0] !== s) { if (cur) T.push(cur.join(" ")); s = x[0]; cur = [s + ":"]; } cur.push(x[1]); }); if (cur) T.push(cur.join(" ")); return T.join("\n"); }
 
 /* ===== 🧘 VFC de repos dans les moments calmes (essai 82, validé le 12/12/2026) =====
-   Seulement pour les activités créées par Frédéric (travail : Vrd, chantier…), pas Course, Tennis, Pompes, Muscu, Vélo, Marche, Home-trainer.
+   Seulement pour les activités créées par l'utilisateur (travail : Vrd, chantier…), pas Course, Tennis, Pompes, Muscu, Vélo, Marche, Home-trainer.
    Moment calme = au moins 5 min de suite sans impact et mouvement moyen ≤ 0,03 g (3 s agitées tolérées), cœur stable (écart ≤ 15 entre minutes).
    Les 30 premières secondes sont retirées (le cœur se pose). VFC = RMSSD sur les battements propres consécutifs ; fiable si ≤ 1 % d'artefacts.
    Valeur de la journée = le plus long moment calme fiable. Comparée aux 7 dernières journées de la même activité (feu comme les tests VFC). */
@@ -2143,7 +2174,7 @@ function enduranceTxt(E) { const T = ["📈 PUISSANCE ET ENDURANCE — Journal d
 /* ===== 🎯 essai 79 : ralentissement des répétitions → répétitions en réserve (ESTIMATION) =====
    Chaque appui = une répétition : le temps entre deux appuis s'allonge quand le muscle fatigue (comme la vitesse qui baisse).
    ref = moyenne des 3 répétitions les plus rapides parmi les 5 premiers intervalles ; fin = moyenne des 2 derniers (une pause est comptée au plus 3 × ref).
-   ralentissement = fin ÷ ref. À l'échec, Frédéric ralentit d'environ Rf (1,8 par défaut, appris sur ses séries notées « 🥵 Très difficile »).
+   ralentissement = fin ÷ ref. À l'échec, l'utilisateur ralentit d'environ Rf (1,8 par défaut, appris sur ses séries notées « 🥵 Très difficile »).
    Seuils : 0 en réserve = Rf ; 1 = 75 % du ralentissement final ; 2 = 55 % ; 3 = 38 % ; 4 = 25 %. Au moins 6 répétitions. */
 const RIR_PART = [1, 0.75, 0.55, 0.38, 0.25];
 function repsRalenti(tl) { const t = (tl || []).map(Number).filter(x => x >= 0); if (t.length < 6) return null; const d = []; for (let i = 1; i < t.length; i++) d.push(Math.max(0.1, t[i] - t[i - 1]));
@@ -2361,7 +2392,7 @@ function fitEnregistrement(fit, nom) { const P = fit.pts, t0 = P[0].t, duree = M
   const fcs = l.map(x => x[1]), debut = t0 * 1000;
   return { debut, fin: (t0 + duree) * 1000, act, importe: { montre, fichier: String(nom || "").slice(0, 120) }, l, res: { pics: 0, actif: duree, fcMoy: fcs.length ? Math.round(fcs.reduce((a, b) => a + b, 0) / fcs.length) : null, fcMax: fcs.length ? Math.max(...fcs) : null },
     gps: { premier: 0, duree, dist: Math.round(total * 10) / 10, distP: Math.round(distP), methode: "montre", montre, pas: 5, prof, km, tours: [], trace, points: P.length, rejetes: 0, sauts: 0, precMoy: null, source: "montre", fichier: "" } }; }
-/* importer un .fit dans la base : renvoie ce qu'il faut dire à Frédéric. Rien n'est écrasé : une sortie déjà là n'est pas ajoutée deux fois. */
+/* importer un .fit dans la base : renvoie ce qu'il faut dire à l'utilisateur. Rien n'est écrasé : une sortie déjà là n'est pas ajoutée deux fois. */
 function fitImporter(base, octets, nom) { const R = fitEnregistrement(fitLire(octets), nom), ajoute = ajouterEnregistrement(base, R), g = gpsBilan(R);
   return { ajoute, R, resume: actInfo(R.act).nom + " du " + dateHeure(R.debut) + " (" + R.importe.montre + ") : " + kmTxt(g.dist) + " en " + chrono(g.temps) + " · allure " + g.allure + (R.res.fcMoy ? " · ❤️ " + R.res.fcMoy + " / " + R.res.fcMax : "") + " · " + nb(R.gps.points) + " points" }; }
 
@@ -2429,7 +2460,7 @@ function fitNom(R) { return "journal-" + (R.act || "seance").normalize("NFD").re
 function fitResume(W) { const A = W.attendu; return [A.dist != null ? kmTxt(A.dist) : null, chrono(A.duree), A.fcN ? "FC moy " + Math.round(A.fcMoy) : "sans FC", A.pos ? "tracé" + (A.complet ? "" : " simplifié") : "sans tracé", A.cad ? "cadence" : null, A.tours > 1 ? A.tours + " tours" : null].filter(Boolean).join(" · "); }
 
 /* ===== ⌚ COROS en direct (essai 62) =====
-   L'APK lit le compte COROS de Frédéric par le serveur officiel de COROS (Internet seulement si l'interrupteur ⚙️ est allumé).
+   L'APK lit le compte COROS de l'utilisateur par le serveur officiel de COROS (Internet seulement si l'interrupteur ⚙️ est allumé).
    Règle des sources (décision du 09/12/2026) : chaque donnée garde son origine (📱 APK, ⌚ COROS, ⌚ Amazfit plus tard) ;
    rien n'est mélangé ni écrasé, les doublons sont comparés côte à côte.
    - Nuits COROS : réglage « coros-nuits » (liste, complétée par les fusions), une entrée par jour de réveil, à côté de « 😴 Ma nuit ».
@@ -2722,7 +2753,7 @@ function lignesTennis(R) { const C = R && R.coups, D = R && R.depl, T = []; if (
     T.push(!D.ceinture ? "Sans ceinture : types de déplacement impossibles." : !D.appris ? "Types pas encore appris : pendant un tennis, touche « Tests » puis « Terrain » dans la mini-appli Journal de la montre." : "Tri latéral / avant-arrière : " + D.juste + " % juste sur la série d'apprentissage" + (D.juste < 80 ? " (peu fiable)" : "")); }
   if (D && D.essai) T.push("👟 Apprentissage des pas à " + hhmm(D.essai.t) + " : " + (D.essai.rate ? "RATÉ, " + D.essai.rate : "juste à " + D.essai.juste + " %")); if (D && D.terrain) T.push(...lignesTerrain(D.terrain));
   return T; }
-const N = { ressentiMontre, JEU_VITESSES, jeuVitesse, jeuPompe, jeuNouveau, jeuPas, jeuArrete, jeuScore, jeuRepos, jeuTxt, jeuTexte, formeExos, repsInserer, repsOuvertureAnnuler, repsRouvrir, formeMuscles, formeCoach, muscuConsignes, EXO_MUSCLES, MUSCLES, muscleDe, muscleExos, exosCatalogue, exosChercher, exoPreparer, exoFois, exoAvatar, conseilsConnus, combosEcrire, podium, podiumPlace, seriesCharges, COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
+const N = { ETIR_ENTRE, ETIR_APRES, ETIR_PLACE, etirReposOui, etirCotes, etirCourt, etirPermis, etirPlan, etirPosLire, etirPosSuite, etirProchain, etirMini, etirReposPas, etirNoter, etirApres, etirsTxt, ressentiMontre, JEU_VITESSES, jeuVitesse, jeuPompe, jeuNouveau, jeuPas, jeuArrete, jeuScore, jeuRepos, jeuTxt, jeuTexte, formeExos, repsInserer, repsOuvertureAnnuler, repsRouvrir, formeMuscles, formeCoach, muscuConsignes, EXO_MUSCLES, MUSCLES, muscleDe, muscleExos, exosCatalogue, exosChercher, exoPreparer, exoFois, exoAvatar, conseilsConnus, combosEcrire, podium, podiumPlace, seriesCharges, COUP_DEFAUT, coupVrai, coupTrier, coupsModeleVrai, coupsApprendre, coupsVraisTxt, TERRAIN, terrainBilan, terrainVerdict, lignesTerrain, ETIR_PHRASES, etirVise, etirPas, etirFin, repsComboNouveau, combosRecents, deplRate, combosLire, comboBasculer, repsCombo, repsComboAvancer, repsComboTour, repsComboAjouter, repsComboDefaire, muscuSeancesMaj, muscuExosMaj, MUSCU_EXOS_AJOUT, muscuDoublons, exoCle, capMoitie, capPompes, serieCorrigeable, seriesCorriger, rcNouveau, rcAjouter, rcCompter, repsDebutGo, repsFinCap, repsCapMaj, repsCapAnnuler, capFiable, capPropose, capTexte, CAP_NOMS, COUP_TOUS, DEPL_NOMS, coupsModele, coupsPartie, coupsRanger, coupsCeinture, deplApprendre, deplBilan, coupsVraiTxt, coupsCompte, lignesTennis, COUP_SERIES, COUP_NOMS, coupsBilan, coupsVerdict, coupsTxt, TEST_BOUTONS, testMontreBilan, testMontreTxt, ligneMontre, doublonsMarquer, toutTxt, toutSeanceAvant, ptsTxt, scoreStatsTxt, scSource, minutesUnion, scJourNuit, scJours, amazfitJours, amazfitRanger, corosVfc, corosVfcListe, corosVfcRanger, ecartPropre, matinCompare, ecartCellTxt, amazfitTxt, EXO_FR, exoFr, corosTexte, corosNuits, nuitsMontre, nuitsMontreRanger, nuitMontreTxt, nuitsComparer, corosSeances, corosSeries, corosCourse, corosImporter, FORMAT, CLES_HUB, ACTS, actInfo, actNom, toutesActs, actsVisibles, lireListe, jourCourt, dateFr, heure, heureS, dateHeure, horodatage, gm, hm, nb, pl, v1, libelle,
   notesLire, noteAjouter, noteRegler, rapportNotes, noteCat,
   CLASSEMENTS, advLire, advTrouver, advEnregistrer, advResultats, ecartCl, advTxt,
   tensionNiveau, tensionNiveauMoy, tensionMatins, matinEtat, matinTxt, isoJour, santeMesures, douleursActives, rapportPeriode, tableauBord, tableauBordTxt, jourTxt, fcPalier, fcPalierPeriode, fcSuivi, fcSuiviEcrire, fcProposition, fcAccepter, fcRefuser, fcReporter, dureeNuit, nuits, nuitTxt, moyHeure,
