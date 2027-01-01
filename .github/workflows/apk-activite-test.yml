@@ -99,6 +99,8 @@ jobs:
         run: node activite/tests/test-mode-action.js
       - name: Tester 🎮 le jeu des tuyaux
         run: node activite/tests/test-jeu.js
+      - name: Tester 🥣 la recette rapide du carnet
+        run: node activite/tests/test-recette.js
       - name: Tester 📤 le fichier .fit pour COROS
         run: node activite/tests/test-fit.js
       - name: Tester 🔗 les combos (enchaînés sans repos)
