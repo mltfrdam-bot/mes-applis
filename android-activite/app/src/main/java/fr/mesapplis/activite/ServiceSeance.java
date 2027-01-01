@@ -705,6 +705,9 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         ServiceSeance s = actif; Enregistreur e = s == null ? null : s.enr; if (!tennis(e)) return;
         s.suiviMontre.contact(e.debut, System.currentTimeMillis(), partie >= e.debut - 5000 && partie > 0);
     }
+    /** ⌚ 01/01/2027 : footing, marche ou salon. La mini-appli Journal demande l'état toutes les 3 s : ses silences sont notés dans le rapport, sans alerte. */
+    static boolean courseMontre(String act) { return "footing".equals(act) || "marche".equals(act) || "salon".equals(act); }
+    static void montreCourse() { ServiceSeance s = actif; Enregistreur e = s == null ? null : s.enr; if (e != null && courseMontre(e.activite())) s.suiviMontre.contact(e.debut, System.currentTimeMillis(), true); }
     /** « Fin » touché sur la montre pendant que la séance du téléphone continue : plus d'alerte « montre muette ». */
     static void montreDelaiCourt(boolean oui) { ServiceSeance s = actif; if (s != null) s.suiviMontre.court(oui); }
     static void montreFinie() { ServiceSeance s = actif; if (s != null && s.enr != null) s.suiviMontre.finie(s.enr.debut); }
@@ -1681,7 +1684,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
         String nom = ecrireEnregistrement(dossier, e.debut, avecPod(avecVelo(e.terminer(fin, "APK " + version, g == null ? null : avecFantome(g.resumeJson(fin), fantome)), v), podResume(fin)));
         if (nom.isEmpty()) return "";
         { GuideFrac f = frac; frac = null; if (f != null) { f.clore(); fracNoter(f.prendreFaits(), e.debut); getSharedPreferences("reglages", MODE_PRIVATE).edit().remove("fracCours").apply(); } }
-        if (tennis(e)) { String b = suiviMontre.bilan(e.debut, fin); if (!b.isEmpty()) LienMontre.noterReleve(this, b); }
+        if (tennis(e) || courseMontre(e.activite())) { String b = suiviMontre.bilan(e.debut, fin); if (!b.isEmpty()) LienMontre.noterReleve(this, b); }
         velo = null;
         arreterPod();
         if (v != null) { try { kickr.arreter(); } catch (Exception ignored) {} }

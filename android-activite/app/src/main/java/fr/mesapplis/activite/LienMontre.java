@@ -103,7 +103,7 @@ public class LienMontre {
             rep = ServiceSeance.fantomeMontre(app);
         } else if (ligne1.startsWith("GET /etat")) {
             rep = TestMontre.actif() ? TestMontre.etat() : EnregReps.avecReps(avecFantomeEnvoye(app, ServiceSeance.etatMontre()));
-            EnregReps.demande(); ServiceSeance.montreContact(0);
+            EnregReps.demande(); ServiceSeance.montreContact(0); if (ligne1.startsWith("GET /etat?j=1")) ServiceSeance.montreCourse();
         } else {
             rep = "{\"ok\":true,\"message\":\"Journal ESSAI à l'écoute\"}";
         }

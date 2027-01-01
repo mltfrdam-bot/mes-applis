@@ -1,4 +1,4 @@
-// ⌚ Mini-appli « Journal » 1.2.0 (28/12/2026) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.3.0 (01/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
@@ -8,6 +8,8 @@
 //    du meme coup avec de vraies balles, le telephone refait le modele (N.coupsApprendre) et la montre le relit.
 //  - Muscu : le telephone commande la serie (GET /etat → reps), la montre envoie ses mesures, GO / FIN / -1 OK +1.
 //  - Fantome : chiffres du telephone (GPS du Journal), donc telephone sur soi.
+//    1.3.0 : footing, marche, course au salon = ecran allume du debut a la fin (meme methode que le tennis ; avant, « veille » eteignait
+//    l'ecran apres 10 s et la montre fermait l'appli). Page quittee quand meme = elle se rouvre seule ; coupures notees (note « sonde »).
 //  - Boire : eau, erable, raisin ; la derniere prise peut etre annulee.
 // Une seance lancee sur le telephone ouvre la bonne page toute seule (une fois). Textes sans accents (police de la montre).
 // Les calculs sont dans utils/ : copies identiques de montre/velo-essai/utils (egalite testee par activite/tests/test-montre-journal.js).
@@ -16,6 +18,7 @@ import { createWidget, deleteWidget, widget, prop, align, text_style } from '@zo
 import { px } from '@zos/utils'
 import * as affichage from '@zos/display'
 import * as capteurs from '@zos/sensor'
+import * as alarme from '@zos/alarm'
 import { LocalStorage } from '@zos/storage'
 import * as CO from '../../utils/coups'
 import * as MU from '../../utils/muscu'
@@ -40,6 +43,9 @@ let rep = null, R = null, repVal = null, repOrdre = 0, repMsg = '', repEnvoi = f
 // fantome, boisson
 let signe = 0, dernierePrise = null, boireMs = 0
 let acc = null, gyro = null
+// course suivie (footing, marche, salon) : { debut, act, vu : dernier mot du telephone, der : page vue vivante, pause, n, l : coupures }
+const COURSES = ['footing', 'marche', 'salon'], COUPURE = 5000, PERDU = 30 * 60000
+let course = null, courseArret = 0, courseGarde = 0, lumiereMs = 0
 
 function t2(n) { return n < 10 ? '0' + n : '' + n }
 function duree(ms) { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600); return (h ? h + ':' + t2(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + t2(s % 60) }
@@ -50,11 +56,25 @@ function appel(nom, v) { try { if (affichage[nom]) affichage[nom](v) } catch (e)
 /** 'allume' : l'ecran reste allume ; 'veille' : il s'eteint, l'appli revient au lever du poignet ; '' : normal */
 let ecranMode = ''
 function lumiere(m) {
-  ecranMode = m
+  ecranMode = m; lumiereMs = Date.now()
   appel('setWakeUpRelaunch', { relaunch: m !== '' })
   if (m === 'allume') { appel('setPageBrightTime', { brightTime: 600000 }); appel('pauseDropWristScreenOff', { duration: 0 }); appel('pausePalmScreenOff', { duration: 0 }) }
   else { appel('setPageBrightTime', { brightTime: m === 'veille' ? 10000 : 20000 }); appel('resetDropWristScreenOff'); appel('resetPalmScreenOff') }
 }
+
+/* ---------- ecran allume pendant la course, retour tout seul, coupures ---------- */
+function heureS(t) { const d = new Date(t); return t2(d.getHours()) + ':' + t2(d.getMinutes()) + ':' + t2(d.getSeconds()) }
+function courseEcrire(now) { courseGarde = now; ecrire('course', course) }
+/** La page etait partie depuis « der » : une coupure de plus. */
+function courseVivante(now) {
+  const de = course.pause || course.der
+  if (now - de >= COUPURE) { course.n++; if (course.l.length < 40) course.l.push([de, Math.round((now - de) / 1000)]) }
+  course.pause = 0; course.der = now; courseEcrire(now)
+}
+function courseTexte(c) { return 'mini-appli Journal . ' + c.act + ' . ecran quitte : ' + (c.n ? c.n + ' fois (' + c.l.map((x) => heureS(x[0]) + ' pendant ' + x[1] + ' s').join(', ') + ')' : 'jamais') }
+/** Rouvre la page dans quelques secondes (seulement si une course tourne encore). */
+function retourSeul() { try { const id = alarme.set({ url: 'page/home/index.page', delay: 5 }); if (id) ecrire('alarme', id) } catch (e) {} }
+function retourAnnuler() { const id = lire('alarme', 0); if (!id) return; try { alarme.cancel(id) } catch (e) {} ecrire('alarme', 0) }
 
 /* ---------- 👟 apprentissage des pas ---------- */
 const PAS = [['Pas chasses', 'De cote, gauche puis droite'], ['Avant - arriere', 'Cours devant, puis recule'], ['Sur place', 'Petits pas, sans avancer']]
@@ -109,17 +129,21 @@ Page(
   BasePage({
     build() {
       try {
-        page = this; ecran = 'accueil'; cle = ''
-        const g = lire('ten', null)
+        page = this; ecran = 'accueil'; cle = ''; retourAnnuler()
+        const g = lire('ten', null); course = lire('course', null)
         if (g && Date.now() - g.der < REPRISE) { ten = CO.reprendre(g, Date.now(), modele); ten.enPause = false; capteursOui(); lumiere('allume'); ecran = 'tennis' }
-        else { if (g) this.verser(g); lumiere('') }
+        else {
+          if (g) this.verser(g)
+          if (course && Date.now() - course.vu >= PERDU) this.courseFin()
+          if (course) { courseVivante(Date.now()); autoVu = course.debut; ecran = 'fantome'; lumiere('allume') } else lumiere('')
+        }
         this.dessiner(); this.modele()
         if (!minuteur) minuteur = setInterval(() => this.battre(), 1000)
         this.battre()
       } catch (e) { T(40, 120, 400, 240, 26, 0xff8080, 'Erreur : ' + ((e && e.message) || e), true) }
     },
-    onResume() { if (ten && ten.enPause) CO.pause(ten, Date.now(), 0); this.battre() },
-    onPause() { if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } },
+    onResume() { if (ten && ten.enPause) CO.pause(ten, Date.now(), 0); if (course) { courseVivante(Date.now()); lumiere('allume') } this.battre() },
+    onPause() { if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } if (course && !course.pause) { course.pause = Date.now(); courseEcrire(course.pause) } },
     onDestroy() {
       if (minuteur) { clearInterval(minuteur); minuteur = null }
       this.testsSauver()
@@ -127,11 +151,18 @@ Page(
       if (rep) this.repFin()
       capteursNon(); page = null
       if (ecranMode !== 'veille') lumiere('')          // en veille, l'appli doit revenir au lever du poignet
+      if (course) { const now = Date.now(); if (!course.pause) course.der = now; courseEcrire(now); if (ecran !== 'accueil') { appel('setWakeUpRelaunch', { relaunch: true }); retourSeul() } }   // quittee depuis l'accueil : c'est voulu
     },
 
     /* une fois par seconde (minuteur, ou mesures des capteurs si le minuteur dort) */
     battre() {
       const now = Date.now(); battu = now
+      if (course && !course.pause) {
+        if (now - course.der >= COUPURE) courseVivante(now); else course.der = now
+        if (now - courseGarde >= 5000) courseEcrire(now)
+        if (now - lumiereMs >= 240000) lumiere('allume')
+        if (now - course.vu >= PERDU) this.courseFin()
+      }
       if (ten) this.tenTic(now)
       if (pas) this.pasTic(now)
       if (ter) this.terTic(now)
@@ -167,10 +198,24 @@ Page(
       } else if (ten && (ten.seance || r.reps) && ++tenArretTel >= 2) { this.tenFin(false); if (!r.reps) this.aller('tennisFin') }   // 2 reponses de suite : la seance du telephone est vraiment finie
       if (r.reps && !ten) this.repSuivre(r.reps, now)
       else if (rep) { this.repFin(); vibrer(400); if (ecran === 'muscu') cle = '' }
-      const f = !!(r.f || r.gps) && !r.ht
+      const f = !!(r.f || r.gps || COURSES.indexOf(r.act) >= 0) && !r.ht && !r.reps
+      if (r.seance && f && !ten) {
+        courseArret = 0
+        if (course && course.debut !== r.debut) this.courseFin()
+        if (!course) { course = { debut: r.debut, act: r.act || '', vu: now, der: now, pause: 0, n: 0, l: [] }; courseEcrire(now); cle = '' }
+        course.vu = now
+      } else if (course && ++courseArret >= 2) { this.courseFin(); vibrer(400) }   // 2 reponses de suite, comme au tennis
       if (r.seance && r.debut !== autoVu && !ten) { if (r.reps) { autoVu = r.debut; this.aller('muscu') } else if (f) { autoVu = r.debut; signe = 0; this.aller('fantome') } }
       if (f && r.f && !r.f.fini) { const s = r.f.m >= 0 ? 1 : -1; if (signe && s !== signe) vibrer(s > 0 ? 200 : 600); signe = s }
       this.dessiner(); this.maj()
+    },
+    /** Seance finie : l'ecran redevient normal, les coupures partent dans le rapport. */
+    courseFin() {
+      const c = course; course = null; courseArret = 0; ecrire('course', null); retourAnnuler()
+      if (c.pause) { const s = Math.round((Date.now() - c.pause) / 1000); if (s * 1000 >= COUPURE) { c.n++; c.l.push([c.pause, s]) } }
+      file.push({ id: 'mj-e-' + c.debut, t: Date.now(), type: 'sonde', texte: courseTexte(c) }); ecrire('file', file)
+      if (!ten && !rep) lumiere('')
+      if (ecran === 'fantome') { ecran = 'accueil'; cle = '' }
     },
     // les coups et les autres notes partent separement (le telephone ne les range pas au meme endroit)
     envoyer(now) {
@@ -203,7 +248,7 @@ Page(
       const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : '', ecran === 'pas' ? (pas ? pas.i : 'non') : '', ecran === 'terrain' ? (ter ? ter.i + '/' + !!ter.top + '/' + ter.faits.length : 'non') : '', ecran === 'coups' ? (app ? app.c : 'non') : ''].join('|')
       if (c === cle) return
       cle = c; vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {}
-      if (!ten && !rep) { const m = ecran === 'fantome' ? 'veille' : ''; if (m !== ecranMode) lumiere(m) }
+      if (!ten && !rep) { const m = course ? 'allume' : ecran === 'fantome' ? 'veille' : ''; if (m !== ecranMode) lumiere(m) }
       this['v_' + ecran]()
     },
     maj() { const f = this['m_' + ecran]; if (f && vue.length) f.call(this, Date.now()) },
