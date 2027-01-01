@@ -99,6 +99,8 @@ jobs:
         run: node activite/tests/test-mode-action.js
       - name: Tester 🎮 le jeu des tuyaux
         run: node activite/tests/test-jeu.js
+      - name: Tester 📤 le fichier .fit pour COROS
+        run: node activite/tests/test-fit.js
       - name: Tester 🔗 les combos (enchaînés sans repos)
         run: node activite/tests/test-combo.js
       - name: Tester l'alerte « montre muette » au tennis (essai 135)

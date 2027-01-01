@@ -527,7 +527,12 @@ public class MainActivity extends Activity {
         }
 
         /** Ouvre le menu « Partager » d'Android avec un fichier (Google Drive, etc.). */
-        @JavascriptInterface public boolean partager(String nom, String contenu, String type) {
+        @JavascriptInterface public boolean partager(String nom, String contenu, String type) { return contenu != null && partagerOctets(nom, contenu.getBytes(StandardCharsets.UTF_8), type, "Envoyer la sauvegarde"); }
+        /** 📤 Pareil pour un fichier binaire (.fit), donné en base 64. */
+        @JavascriptInterface public boolean partagerB64(String nom, String b64, String type, String titre) {
+            try { return partagerOctets(nom, android.util.Base64.decode(b64, android.util.Base64.DEFAULT), type, titre); } catch (Exception e) { return false; }
+        }
+        private boolean partagerOctets(String nom, byte[] contenu, String type, String titre) {
             try {
                 if (nom == null || nom.contains("/") || nom.contains("..")) return false;
                 File dir = new File(getCacheDir(), "partage");
@@ -535,7 +540,7 @@ public class MainActivity extends Activity {
                 File[] vieux = dir.listFiles();
                 if (vieux != null) for (File v : vieux) v.delete();
                 File f = new File(dir, nom);
-                try (FileOutputStream o = new FileOutputStream(f)) { o.write(contenu.getBytes(StandardCharsets.UTF_8)); }
+                try (FileOutputStream o = new FileOutputStream(f)) { o.write(contenu); }
                 final Uri u = FileProvider.getUriForFile(MainActivity.this, getPackageName() + ".fichiers", f);
                 final Intent i = new Intent(Intent.ACTION_SEND);
                 i.setType(type == null || type.isEmpty() ? "application/octet-stream" : type);
@@ -544,7 +549,7 @@ public class MainActivity extends Activity {
                 i.setClipData(ClipData.newRawUri(nom, u));
                 i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 runOnUiThread(() -> {
-                    try { startActivity(Intent.createChooser(i, "Envoyer la sauvegarde")); } catch (Exception ignored) {}
+                    try { startActivity(Intent.createChooser(i, titre)); } catch (Exception ignored) {}
                 });
                 return true;
             } catch (Exception e) {
@@ -831,6 +836,15 @@ public class MainActivity extends Activity {
             } catch (Exception e) {
                 return "";
             }
+        }
+
+        /** 📤 Texte complet d'un tracé gardé (« gps-….txt »), pour le fichier .fit. Vide si le fichier manque. */
+        @JavascriptInterface public String traceTexte(String nom) {
+            try {
+                if (nom == null || !NOM_TRACE.matcher(nom).matches()) return "";
+                File t = new File(new File(dossier, "enregistrements"), nom);
+                return t.exists() && t.length() < 20000000L ? new String(java.nio.file.Files.readAllBytes(t.toPath()), StandardCharsets.UTF_8) : "";
+            } catch (Exception e) { return ""; }
         }
 
         /** Rythme des annonces du fantôme : "m500", "km1", "min1", "min2" ou "non" (pas de voix). */

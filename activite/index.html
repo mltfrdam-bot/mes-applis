@@ -190,6 +190,8 @@ const Pont = {
   async copier(txt) { if (A) return !!A.copier(txt); try { await navigator.clipboard.writeText(txt); return true; } catch (e) { return false; } },
   claudeOuvrir() { try { return A && A.claudeOuvrir ? !!A.claudeOuvrir() : false; } catch (e) { return false; } },
   enregistrer(nom, txt, type) { if (A) return A.enregistrer(nom, txt, type) || ""; try { const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([txt], { type })); a.download = nom; a.click(); return nom; } catch (e) { return ""; } },
+  partagerB64(nom, oct, type, titre) { try { let t = ""; for (let i = 0; i < oct.length; i += 8192) t += String.fromCharCode.apply(null, oct.subarray(i, i + 8192)); return A && A.partagerB64 ? !!A.partagerB64(nom, btoa(t), type, titre) : false; } catch (e) { return false; } },
+  traceTexte(nom) { try { return A && A.traceTexte && nom ? A.traceTexte(nom) : ""; } catch (e) { return ""; } },
   partager(nom, txt, type) { if (A) return !!A.partager(nom, txt, type); return false; },
   choisirFichier() { if (A) A.choisirFichier(); else $("#fichierNav").click(); },
   batterieOk() { try { return A ? !!A.batterieOk() : true; } catch (e) { return true; } },
@@ -1525,7 +1527,8 @@ function vueHistorique() { const tous = N.lignesHistorique(BASE), tt = N.totaux(
       return '<div class="ligne" style="margin-top:8px"><button class="' + (oui ? "main" : "sec") + ' petit" data-do="fantRepsChoisir" data-id="' + esc(x.id) + '" data-n="' + esc(d.exo) + '">' + (oui ? "👻 Fantôme choisi ✓ pour " + esc(d.exo) + " (toucher pour retirer)" : "👻 " + esc(d.exo) + " : faire contre cette séance") + '</button></div>'; }).join(""); };
   const rec = (x) => x.ref && x.ref.n && x.ref.n.h10rec, envois = (x) => { const R = rec(x); if (!R) return fantReps(x); const t = R.gps && traces.includes(R.gps.fichier) ? R.gps.fichier : "", b = bruts.includes("brut-" + R.debut + ".bin") ? "brut-" + R.debut + ".bin" : "";
     const fant = x.dist && N.gpsUtile(R) ? '<div class="ligne" style="margin-top:8px"><button class="' + (N.fantLire(BASE).refs[R.act || "footing"] === R.debut ? "main" : "sec") + ' petit" data-do="fantomeChoisir" data-t="' + R.debut + '">' + (N.fantLire(BASE).refs[R.act || "footing"] === R.debut ? "👻 Fantôme choisi ✓ (toucher pour retirer)" : "👻 Courir contre cette course") + '</button></div>' : "";
-    return fant + (t || b ? '<div class="ligne" style="margin-top:8px">' + (t ? '<button class="sec petit" data-do="partagerTrace" data-n="' + esc(t) + '">📤 Tracé GPS</button>' : "") + (b ? '<button class="sec petit" data-do="partagerTrace" data-n="' + esc(b) + '">📤 Mesures brutes</button>' : "") + '</div>' : ""); };
+    const fit = N.fitPossible(R) ? '<div class="ligne" style="margin-top:8px"><button class="sec" data-do="fitEnvoyer" data-id="' + esc(x.id) + '">📤 Fichier .fit pour COROS</button></div>' : "";
+    return fant + fit + (t || b ? '<div class="ligne" style="margin-top:8px">' + (t ? '<button class="sec petit" data-do="partagerTrace" data-n="' + esc(t) + '">📤 Tracé GPS</button>' : "") + (b ? '<button class="sec petit" data-do="partagerTrace" data-n="' + esc(b) + '">📤 Mesures brutes</button>' : "") + '</div>' : ""); };
   const acts = [...new Set(tous.map(x => x.act))]; if (H.filtre && !acts.includes(H.filtre)) H.filtre = "";
   const l = tous.filter(x => !H.filtre || x.act === H.filtre);
   const val = (x) => H.tri === "act" ? N.actInfo(x.act).nom : x[H.tri];
@@ -1732,6 +1735,11 @@ const toutIdRec = (R) => { const x = R && N.lignesHistorique(BASE).find(l => l.r
 const toutIdSeance = (s) => { const x = s && N.lignesHistorique(BASE).find(l => l.ref && l.ref.notes && l.ref.c && (l.ref.c.debut || l.t) === s.debut); return x ? x.id : ""; };
 function fichierTexte(nom, txt) { const ou = Pont.enregistrer(nom, txt, "text/plain"); toast(ou ? "✅ Enregistré : " + ou : "⚠️ Enregistrement impossible.", 4000); }
 function sauvegarder() { const ou = Pont.enregistrer(N.nomSauvegarde(), JSON.stringify(N.sauvegarde(BASE, Pont.version())), "application/json"); toast(ou ? "✅ Sauvegarde enregistrée : " + ou : "⚠️ Sauvegarde impossible.", 5000); }
+/* 📤 Fichier .fit pour COROS : fabriqué ici, relu pour contrôle, puis menu Partager d'Android. Rien ne part tout seul. */
+function fitEnvoyer(id) { const x = N.lignesHistorique(BASE).find(l => l.id === id), R = x && x.ref && x.ref.n && x.ref.n.h10rec; if (!R) { toast("⚠️ Séance introuvable."); return; }
+  let W, mal; try { W = N.fitEcrire(R, { trace: R.gps ? Pont.traceTexte(R.gps.fichier) : "", pod: R.pod && R.pod.n > 0 ? Pont.podLire(R.debut, 0, 999999999) : [] }); mal = N.fitVerifier(W); } catch (e) { mal = e.message; }
+  if (mal) { toast("⚠️ Fichier .fit non envoyé, contrôle raté : " + mal, 6000); return; }
+  if (Pont.partagerB64(N.fitNom(R), W.octets, "application/octet-stream", "Envoyer le fichier .fit")) toast("✅ Fichier contrôlé : " + N.fitResume(W), 6000); else toast("⚠️ Partage impossible ici."); }
 function partager() { if (!Pont.partager(N.nomSauvegarde(), JSON.stringify(N.sauvegarde(BASE, Pont.version())), "application/json")) toast("⚠️ Partage impossible ici : utilise 💾 Sauvegarder.", 4000); }
 
 /* ===== ❤️ Ceinture H10 et séance (étape 2) =====
@@ -2786,6 +2794,7 @@ const ACTIONS = {
   pompesVariante: (b) => { BASE.reglages["pompes-variante"] = b.dataset.v; if (b.dataset.v === "incl") pompesInclPrete(); sauver(); dessiner(); }, repsArreter, repsFin,
   copierReps: () => copie(BILANR.resume + ressLigne("r"), "Résumé"), copierRepsTout: () => copie(BILANR.tout + ressLigne("r"), "Rapport complet"), fichierReps: () => fichierTexte("JournalActivite-seance_" + N.horodatage(BILANR.seance.debut) + ".txt", BILANR.tout),
   partagerBrut: () => { if (!BILAN || !BILAN.brut || !Pont.partagerBrut(BILAN.brut.nom)) toast("⚠️ Envoi impossible."); },
+  fitEnvoyer: (b) => fitEnvoyer(b.dataset.id),
   partagerTrace: (b) => { const nom = b.dataset.n || (BILAN && BILAN.trace && BILAN.trace.nom); if (!nom || !Pont.partagerBrut(nom)) toast("⚠️ Envoi impossible."); },
   fantRepsChoisir, fantRepsRetirer: (b) => { N.fantRepsChoisir(BASE, b.dataset.n, null); sauver(); dessiner(); toast("Fantôme retiré."); },
   fantomeChoisir, fantomeMontre, fantomeRetirer: (b) => { const f = fantomePret(b.dataset.a); if (f) { Pont.ecrire("fantome-montre-retire.txt", String(f.ref)); if (BASE.reglages["fantome-montre"] === String(f.ref)) { Pont.ecrire("fantome-montre.json", ""); delete BASE.reglages["fantome-montre"]; } } N.fantChoisir(BASE, b.dataset.a, null); sauver(); dessiner(); toast("Fantôme retiré."); },

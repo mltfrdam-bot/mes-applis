@@ -2269,6 +2269,69 @@ function fitEnregistrement(fit, nom) { const P = fit.pts, t0 = P[0].t, duree = M
 function fitImporter(base, octets, nom) { const R = fitEnregistrement(fitLire(octets), nom), ajoute = ajouterEnregistrement(base, R), g = gpsBilan(R);
   return { ajoute, R, resume: actInfo(R.act).nom + " du " + dateHeure(R.debut) + " (" + R.importe.montre + ") : " + kmTxt(g.dist) + " en " + chrono(g.temps) + " · allure " + g.allure + (R.res.fcMoy ? " · ❤️ " + R.res.fcMoy + " / " + R.res.fcMax : "") + " · " + nb(R.gps.points) + " points" }; }
 
+/* ===== 📤 Fichier .fit d'une séance (01/01/2027) : pour l'envoyer vers COROS =====
+   fitEcrire(R, src) : R = l'enregistrement (h10rec), src = {trace: texte de « gps-<début>.txt », pod: [[ms, cm, cm/s, pas/min]…]} (complets, gardés dans le téléphone ; facultatifs).
+   Une ligne par seconde. Ce qui n'a pas été mesuré reste vide (valeur « absente » du format). La distance est celle du Journal. */
+const FIT_SPORTS = { footing: [1, 0], marche: [11, 0], salon: [1, 1], velo: [2, 0], ht: [2, 6], tennis: [8, 0], muscu: [10, 20], pompes: [10, 20] };   // salon : tapis = course en intérieur
+/* points du tracé complet : même tri que Parcours.java (précision, sauts impossibles) ; altitude 0 = pas donnée par le GPS */
+function fitTrace(texte) { const pts = []; let d = null, refus = -1, vMax = 12;
+  String(texte || "").split("\n").forEach(l => { const x = l.trim().split(" "); if (x[0] === "G") { vMax = Number(x[2]) || 12; return; } if (x[0] !== "P" || x.length !== 8) return;
+    const t = Number(x[1]), la = Number(x[2]), lo = Number(x[3]), prec = Number(x[4]), alt = Number(x[5]), v = Number(x[6]);
+    if (![t, la, lo, prec].every(Number.isFinite) || !(prec > 0) || prec > 35 || (!la && !lo) || (d && t <= d.t)) return;
+    if (d && fitDistance(d, { la, lo }) > vMax * (t - d.t) / 1000 + prec + d.prec + 5) { if (refus < 0) refus = t; if (t - refus < 10000) return; }
+    refus = -1; d = { t, la, lo, prec, alt: Number.isFinite(alt) && alt !== 0 ? alt : null, v: v >= 0 ? v : null }; pts.push(d); });
+  return pts; }
+function fitCrc(o, n) { const T = [0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800, 0xB401, 0x5000, 0x9C01, 0x8801, 0x4400]; let c = 0;
+  for (let i = 0; i < n; i++) { let t = T[c & 15]; c = ((c >> 4) & 0x0FFF) ^ t ^ T[o[i] & 15]; t = T[c & 15]; c = ((c >> 4) & 0x0FFF) ^ t ^ T[(o[i] >> 4) & 15]; } return c; }
+function fitPossible(R) { return !!R && !R.importe && R.act !== "vfc" && (fitDuree(R) >= 10); }
+function fitDuree(R) { const l = R.l || []; return Math.max((R.gps && R.gps.duree) || 0, (R.pod && R.pod.duree) || 0, l.length ? l[l.length - 1][0] : 0, R.fin > R.debut ? Math.floor((R.fin - R.debut) / 1000) : 0); }
+function fitEcrire(R, src) { const o = [], defs = {}, t0 = Math.floor(R.debut / 1000) - FIT_EPOQUE, duree = fitDuree(R), G = gpsUtile(R) ? R.gps : null, P = R.pod && R.pod.n > 0 && Array.isArray(R.pod.prof) ? R.pod : null, apied = ["footing", "marche", "salon"].includes(R.act || "footing"); src = src || {};
+  const VIDE = { 0x00: 0xFF, 0x02: 0xFF, 0x84: 0xFFFF, 0x85: 0x7FFFFFFF, 0x86: 0xFFFFFFFF, 0x8C: 0 }, TAILLE = { 0x00: 1, 0x02: 1, 0x84: 2, 0x85: 4, 0x86: 4, 0x8C: 4 };
+  /* un message : [[champ, type, valeur ou null]…] */
+  const msg = (local, glob, ch) => { const cle = glob + ":" + ch.map(c => c[0]).join();
+    if (defs[local] !== cle) { defs[local] = cle; o.push(0x40 | local, 0, 0, glob & 255, glob >> 8, ch.length); ch.forEach(c => o.push(c[0], TAILLE[c[1]], c[1])); }
+    o.push(local); ch.forEach(c => { let v = c[2]; v = v == null || !Number.isFinite(v) ? VIDE[c[1]] : Math.round(v); for (let i = 0; i < TAILLE[c[1]]; i++) o.push((v >> (8 * i)) & 255); }); };
+  const E = 0x00, U8 = 0x02, U16 = 0x84, S32 = 0x85, U32 = 0x86, U32Z = 0x8C;
+  /* mesures à la seconde */
+  const n = duree + 1, fc = new Array(n).fill(null), pos = new Array(n).fill(null), pod = new Array(n).fill(null), watt = {};
+  (R.l || []).forEach(x => { if (x[0] >= 0 && x[0] < n && x[1] > 0) fc[x[0]] = x[1]; });
+  const complet = G ? fitTrace(src.trace) : []; if (complet.length) complet.forEach(p => { const s = Math.round(p.t / 1000); if (s >= 0 && s < n) pos[s] = p; });
+  else if (G && Array.isArray(G.trace)) for (let i = 0; 2 * i + 1 < G.trace.length; i++) { const s = i * (G.pas || 5); if (s < n && (G.trace[2 * i] || G.trace[2 * i + 1])) pos[s] = { la: G.trace[2 * i] / 1e5, lo: G.trace[2 * i + 1] / 1e5, alt: null, v: null }; }
+  (src.pod || []).forEach(x => { const s = Math.round(x[0] / 1000); if (s >= 0 && s < n) pod[s] = { v: x[2] / 100, cad: x[3] }; });
+  const podSec = (s) => { for (let k = 0; k < 4; k++) if (pod[s - k]) return pod[s - k]; return null; };            // le Pod parle environ une fois par seconde
+  const cadA = (s) => { if (!P || s < P.premier || s > P.dernier) return null; if ((src.pod || []).length) { const x = podSec(s); return x ? x.cad : null; } const k = Math.floor(s / (P.pas || 5)); return Array.isArray(P.cad) && k < P.cad.length ? P.cad[k] : null; };
+  const V = (R.velo && Array.isArray(R.velo.l) ? R.velo.l : []); V.forEach(x => { watt[x[0]] = x; });
+  const D = G ? G : P && R.act === "salon" ? P : null, depart = D ? Math.max(0, D.premier || 0) : 0, total = D ? D.dist : null, distA = (s) => D === G && G ? gpsDistA(G, s) : podDistA(P, s);
+  const moy = (l) => { const x = l.filter(v => v != null); return x.length ? x.reduce((a, b) => a + b, 0) / x.length : null; }, maxi = (l) => { const x = l.filter(v => v != null); return x.length ? Math.max(...x) : null; };
+  msg(0, 0, [[0, E, 4], [1, U16, 255], [2, U16, 0], [3, U32Z, (Math.floor(R.debut / 1000) >>> 0) || 1], [4, U32, t0]]);
+  msg(1, 21, [[253, U32, t0], [0, E, 0], [1, E, 0]]);
+  const cads = [], vits = []; let avecPos = false;
+  for (let s = 0; s < n; s++) { const p = pos[s], w = watt[s], c = apied ? cadA(s) : null; if (p) avecPos = true; if (c) cads.push(c);
+    let v = null; if (G && p && p.v != null) v = p.v; else if (D && s >= depart + 5) { const x = D === P && !G ? podSec(s) : null; v = x ? x.v : (distA(s) - distA(s - 5)) / 5; } if (v != null) vits.push(v);
+    const ch = [[253, U32, t0 + s]]; if (G) ch.push([0, S32, p ? p.la * 2147483648 / 180 : null], [1, S32, p ? p.lo * 2147483648 / 180 : null], [2, U16, p && p.alt != null ? (p.alt + 500) * 5 : null]);
+    if (D) ch.push([5, U32, s >= depart ? distA(s) * 100 : null], [6, U16, v == null ? null : v * 1000]); ch.push([3, U8, fc[s]]);
+    if (P && apied) ch.push([4, U8, c == null ? null : Math.floor(c / 2)], [53, U8, c == null ? null : (c % 2) * 64]); if (V.length) ch.push([7, U16, w ? w[1] : null], [4, U8, w ? w[2] : null], [6, U16, w ? w[3] / 36 * 1000 : null]); msg(2, 20, ch); }
+  /* tours : ceux du bouton Tour ; sinon un par kilomètre (ou un seul) */
+  const main = !!(G && (G.tours || []).length), kms = D ? (D === G ? G.km || [] : podKm(P)) : [], bornes = (main ? G.tours.map(x => x[0]) : kms).filter((s, i, l) => s > 0 && s < duree && (!i || s > l[i - 1])).concat([duree]); let prec = 0;
+  const bilan = (a, z, b) => { const F = fc.slice(a, z + b), C = []; if (apied) for (let s = a; s < z + b; s++) { const c = cadA(s); if (c) C.push(c); } const d = D ? distA(z) - distA(a) : null, c = moy(C); return { d, t: z - a, fc: moy(F), fcM: maxi(F), c, v: d != null && z > Math.max(a, depart) ? d / (z - Math.max(a, depart)) : null }; };
+  bornes.forEach((z, i) => { const dernier = i === bornes.length - 1, b = bilan(prec, z, dernier ? 1 : 0);
+    msg(3, 19, [[254, U16, i], [253, U32, t0 + z], [0, E, 9], [1, E, 1], [2, U32, t0 + prec], [7, U32, b.t * 1000], [8, U32, b.t * 1000], [9, U32, b.d == null ? null : b.d * 100], [13, U16, b.v == null ? null : b.v * 1000], [15, U8, b.fc], [16, U8, b.fcM], [17, U8, b.c == null ? null : b.c / 2], [24, E, dernier ? 7 : main ? 0 : 2]]); prec = z; });
+  const b = bilan(0, duree, 1), sp = FIT_SPORTS[R.act || "footing"] || [0, 0];
+  msg(4, 21, [[253, U32, t0 + duree], [0, E, 0], [1, E, 4]]);
+  msg(5, 18, [[254, U16, 0], [253, U32, t0 + duree], [0, E, 8], [1, E, 1], [2, U32, t0], [5, E, sp[0]], [6, E, sp[1]], [7, U32, duree * 1000], [8, U32, duree * 1000], [9, U32, total == null ? null : total * 100], [14, U16, b.v == null ? null : b.v * 1000], [15, U16, vits.length ? Math.max(...vits) * 1000 : null], [16, U8, b.fc], [17, U8, b.fcM], [18, U8, b.c == null ? null : b.c / 2], [25, U16, 0], [26, U16, bornes.length]]);
+  const local = f({ year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric", hourCycle: "h23" }).formatToParts(new Date((t0 + duree + FIT_EPOQUE) * 1000)).reduce((a, x) => (a[x.type] = Number(x.value), a), {});
+  msg(6, 34, [[253, U32, t0 + duree], [0, U32, duree * 1000], [1, U16, 1], [2, E, 0], [3, E, 26], [4, E, 1], [5, U32, Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, local.second) / 1000 - FIT_EPOQUE]]);
+  const u = new Uint8Array(14 + o.length + 2), dv = new DataView(u.buffer); u.set([14, 0x20], 0); dv.setUint16(2, 21158, true); dv.setUint32(4, o.length, true); u.set([46, 70, 73, 84], 8); dv.setUint16(12, fitCrc(u, 12), true); for (let i = 0; i < o.length; i++) u[14 + i] = o[i]; dv.setUint16(14 + o.length, fitCrc(u, 14 + o.length), true);
+  return { octets: u, attendu: { duree, dist: total, fcMoy: b.fc, fcN: fc.filter(x => x).length, pos: avecPos, alt: pos.some(p => p && p.alt != null), cad: cads.length > 0, tours: bornes.length, complet: complet.length > 0 } }; }
+/* secondes de passage des kilomètres du Pod (course au salon) */
+function podKm(P) { const km = []; for (let s = 0; s <= P.duree && (km.length + 1) * 1000 <= P.dist; s++) while (podDistA(P, s) >= (km.length + 1) * 1000) km.push(s); return km; }
+/* relit le fichier fabriqué et le compare à la séance : "" si tout est juste, sinon ce qui ne va pas */
+function fitVerifier(W) { const A = W.attendu, F = fitLire(W.octets), p = F.pts, fcs = p.filter(x => x.fc).map(x => x.fc), d = p.reduce((a, x) => x.d == null ? a : x.d, null), L = [];
+  if (p[p.length - 1].t - p[0].t !== A.duree) L.push("durée"); if ((d == null) !== (A.dist == null) || (d != null && Math.abs(d - A.dist) > 2)) L.push("distance");
+  if (fcs.length !== A.fcN || (fcs.length && Math.abs(fcs.reduce((a, b) => a + b, 0) / fcs.length - A.fcMoy) > 0.5)) L.push("FC"); if (p.some(x => x.la != null) !== A.pos) L.push("tracé"); return L.join(", "); }
+function fitNom(R) { return "journal-" + (R.act || "seance").normalize("NFD").replace(/[^A-Za-z0-9]/g, "") + "-" + isoJour(R.debut) + "-" + heure(R.debut).replace(":", "h") + ".fit"; }
+function fitResume(W) { const A = W.attendu; return [A.dist != null ? kmTxt(A.dist) : null, chrono(A.duree), A.fcN ? "FC moy " + Math.round(A.fcMoy) : "sans FC", A.pos ? "tracé" + (A.complet ? "" : " simplifié") : "sans tracé", A.cad ? "cadence" : null, A.tours > 1 ? A.tours + " tours" : null].filter(Boolean).join(" · "); }
+
 /* ===== ⌚ COROS en direct (essai 62) =====
    L'APK lit le compte COROS de Frédéric par le serveur officiel de COROS (Internet seulement si l'interrupteur ⚙️ est allumé).
    Règle des sources (décision du 09/12/2026) : chaque donnée garde son origine (📱 APK, ⌚ COROS, ⌚ Amazfit plus tard) ;
@@ -2576,7 +2639,7 @@ const N = { JEU_VITESSES, jeuVitesse, jeuPompe, jeuNouveau, jeuPas, jeuArrete, j
   gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, podBilan, podQualiteTxt, pcTxt, fouleeTxt, lignesPod, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
-  baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter,
+  baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter, fitEcrire, fitVerifier, fitPossible, fitNom, fitResume, fitTrace, podKm,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, repasDeSante, repasComplets, repasMoyenJour, joursIncomplets, jourIncompletMettre, jourIncompletTxt, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, fracLire, fracRegler, fracAllure, fracNom, fracAlertes, fracTexte, fracBilan, fracTxt, fracNomEtape, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,
