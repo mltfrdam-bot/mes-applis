@@ -158,6 +158,10 @@ public class LienMontre {
                     if (!bon || RappelEau.noter(app, x.toString())) { recus.put(id); deja.add(id); vus.put(id); }   // valeur impossible : confirmée (pas de renvoi sans fin), jamais rangée
                     continue;
                 }
+                if (type.equals("ressenti")) {   // ⌚ mini-appli 1.4.0 : difficulté d'une série ou effort de la séance → gardé jusqu'à ce que la page le range
+                    if (garderRessenti(app, n, id, ts)) { recus.put(id); deja.add(id); vus.put(id); }
+                    continue;
+                }
                 if (type.equals("sensation")) {   // ⌚ 2.0.0 : ressenti touché sur la montre → note de la séance en cours (comme une note dictée)
                     try { ServiceSeance.evtMontre(new org.json.JSONObject().put("ts", ts).put("k", "vnote").put("t", "Sensation : " + n.optString("lib", "?")).put("ctx", "⌚ montre")); } catch (Exception ignored) {}
                     recus.put(id); deja.add(id); vus.put(id); continue;
@@ -198,6 +202,25 @@ public class LienMontre {
         } catch (Exception e) {
             return "{\"ok\":false,\"err\":" + Json.texte(String.valueOf(e.getMessage())) + ",\"recus\":" + recus + "}";
         }
+    }
+
+    // ---------- ⌚ ressentis de la montre, en attente d'être rangés par la page ----------
+    static org.json.JSONArray ressentis(Context app) { try { return new org.json.JSONArray(app.getSharedPreferences("reglages", Context.MODE_PRIVATE).getString("montreRessentis", "[]")); } catch (Exception e) { return new org.json.JSONArray(); } }
+    private static boolean ecrireRessentis(Context app, org.json.JSONArray l) { return app.getSharedPreferences("reglages", Context.MODE_PRIVATE).edit().putString("montreRessentis", l.toString()).commit(); }
+    /** « env » = heure de la montre à l'envoi : l'écart des deux horloges est corrigé, pour savoir quelle réponse est la dernière. */
+    private static boolean garderRessenti(Context app, org.json.JSONObject n, String id, long ts) throws Exception {
+        long env = n.optLong("env", 0), ecart = env > 0 ? System.currentTimeMillis() - env : 0;
+        org.json.JSONObject x = new org.json.JSONObject().put("id", id).put("t", ts + ecart).put("k", n.optString("k")).put("v", n.optInt("v", -1)).put("debut", n.optLong("debut", 0)).put("ser", n.optInt("ser", 0));
+        if (n.optLong("de", 0) > 0) x.put("de", n.optLong("de") + ecart).put("fin", n.optLong("fin") + ecart);
+        return ecrireRessentis(app, ressentis(app).put(x));
+    }
+    static synchronized void ressentisFaits(Context app, String ids) {
+        try {
+            java.util.Set<String> f = new java.util.HashSet<>(); org.json.JSONArray i = new org.json.JSONArray(ids), l = ressentis(app), r = new org.json.JSONArray();
+            for (int k = 0; k < i.length(); k++) f.add(i.optString(k));
+            for (int k = 0; k < l.length(); k++) if (!f.contains(l.getJSONObject(k).optString("id"))) r.put(l.getJSONObject(k));
+            ecrireRessentis(app, r);
+        } catch (Exception ignored) {}
     }
 
     /** Rend le corps sans les notes du Test montre (mises dans « recus »), ou null s'il ne reste rien à ranger. */

@@ -1,4 +1,4 @@
-// ⌚ Mini-appli « Journal » 1.3.0 (01/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.4.0 (01/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
@@ -10,6 +10,8 @@
 //  - Fantome : chiffres du telephone (GPS du Journal), donc telephone sur soi.
 //    1.3.0 : footing, marche, course au salon = ecran allume du debut a la fin (meme methode que le tennis ; avant, « veille » eteignait
 //    l'ecran apres 10 s et la montre fermait l'appli). Page quittee quand meme = elle se rouvre seule ; coupures notees (note « sonde »).
+//    1.4.0 : ressenti au poignet. Muscu : difficulte de la serie apres OK, pendant le repos ; tennis : effort de la seance apres Fin.
+//    Un appui = une note « ressenti », gardee dans la montre jusqu'a ce que le telephone confirme.
 //  - Boire : eau, erable, raisin ; la derniere prise peut etre annulee.
 // Une seance lancee sur le telephone ouvre la bonne page toute seule (une fois). Textes sans accents (police de la montre).
 // Les calculs sont dans utils/ : copies identiques de montre/velo-essai/utils (egalite testee par activite/tests/test-montre-journal.js).
@@ -39,7 +41,10 @@ let file = lire('file', []), coupsFile = lire('coupsFile', []), envoiEnCours = f
 // tennis
 let ten = null, tenFinDem = 0, tenBilan = null, tenArretTel = 0, finPour = 0, tenGarde = 0
 // muscu
-let rep = null, R = null, repVal = null, repOrdre = 0, repMsg = '', repEnvoi = false, repEnvoiMs = 0, repReste = []
+let rep = null, R = null, repVal = null, repOrdre = 0, repMsg = '', repEnvoi = false, repEnvoiMs = 0, repReste = [], repOk = null, repDit = ''
+// ressenti : memes choix que sur le telephone (N.DIFF et N.RESSENTI dans activite/noyau.js)
+const DIFFS = ['Tres facile', 'Facile', 'Moyen', 'Difficile', 'Tres difficile'], EFFORTS = ['Tres facile', 'Facile', 'Moyen', 'Dur', 'A fond'], TEINTES = [0x2e7d32, 0x558b2f, 0x8a6d00, 0xb45f00, 0xc62828]
+let choixMs = 0
 // fantome, boisson
 let signe = 0, dernierePrise = null, boireMs = 0
 let acc = null, gyro = null
@@ -195,7 +200,7 @@ Page(
         if ((ecran === 'pas' && !pas || ecran === 'terrain' && (!ter || !ter.top)) && podVu !== true) this.podDemander()
         if (ten && !ten.seance) ten.seance = r.debut
         else if (!ten && finPour !== r.debut) { this.tenDebut(r.debut); this.aller('tennis') }
-      } else if (ten && (ten.seance || r.reps) && ++tenArretTel >= 2) { this.tenFin(false); if (!r.reps) this.aller('tennisFin') }   // 2 reponses de suite : la seance du telephone est vraiment finie
+      } else if (ten && (ten.seance || r.reps) && ++tenArretTel >= 2) { this.tenFin(false); if (!r.reps) this.aller('effort') }   // 2 reponses de suite : la seance du telephone est vraiment finie
       if (r.reps && !ten) this.repSuivre(r.reps, now)
       else if (rep) { this.repFin(); vibrer(400); if (ecran === 'muscu') cle = '' }
       const f = !!(r.f || r.gps || COURSES.indexOf(r.act) >= 0) && !r.ht && !r.reps
@@ -225,7 +230,7 @@ Page(
       envoiEnCours = true; envoiMs = now; const no = ++envoiNo
       const rate = () => { if (no !== envoiNo) return; envoiEnCours = false; envoiApres = Date.now() + 4000 }
       try {
-        this.request({ method: 'notes', params: { notes: p } }).then((r) => {
+        this.request({ method: 'notes', params: { notes: p.map((x) => (x.type === 'ressenti' ? Object.assign({ env: now }, x) : x)) } }).then((r) => {
           const ids = (r && r.recus) || []
           if (ids.length) {                              // meme une reponse tardive compte : c'est bien arrive
             const n = file.length, c = coupsFile.length
@@ -245,7 +250,7 @@ Page(
     /* ---------- ecrans ---------- */
     aller(e) { if (e === 'boire' && ecran !== 'boire') { retour = ecran; boireMs = Date.now(); dernierePrise = null } ecran = e; this.dessiner(); this.maj() },
     dessiner() {
-      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : '', ecran === 'pas' ? (pas ? pas.i : 'non') : '', ecran === 'terrain' ? (ter ? ter.i + '/' + !!ter.top + '/' + ter.faits.length : 'non') : '', ecran === 'coups' ? (app ? app.c : 'non') : ''].join('|')
+      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb + this.repDemande() : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : '', ecran === 'pas' ? (pas ? pas.i : 'non') : '', ecran === 'terrain' ? (ter ? ter.i + '/' + !!ter.top + '/' + ter.faits.length : 'non') : '', ecran === 'coups' ? (app ? app.c : 'non') : ''].join('|')
       if (c === cle) return
       cle = c; vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {}
       if (!ten && !rep) { const m = course ? 'allume' : ecran === 'fantome' ? 'veille' : ''; if (m !== ecranMode) lumiere(m) }
@@ -281,7 +286,7 @@ Page(
     },
     tenFin(main) {
       if (main) finPour = ten.seance || (etat && etat.seance && etat.act === 'tennis' ? etat.debut : 0)
-      this.testsSauver(); pas = null; this.tenPaquet(true); capteursNon(); tenBilan = { tot: Object.assign({}, ten.tot), ms: Date.now() - ten.debut }
+      this.testsSauver(); pas = null; this.tenPaquet(true); capteursNon(); tenBilan = { tot: Object.assign({}, ten.tot), ms: Date.now() - ten.debut, seance: ten.seance || finPour || 0, de: ten.debut }
       const g = ten; ten = null; this.verser(g); lumiere(''); vibrer(600); this.envoyer(Date.now())
     },
     v_tennis() {
@@ -290,7 +295,7 @@ Page(
       w.D = c(64, 64, 'Coup droit', 0x81c784); w.R = c(246, 64, 'Revers', 0x64b5f6); w.S = c(64, 178, 'Service', 0xffd54f); w.A = c(246, 178, 'Autres', 0x9e9e9e)
       w.tot = T(80, 288, 320, 42, 34, 0xffffff, '')
       B(78, 340, 100, 70, 26, BLEU, 'Boire', () => this.aller('boire')); B(190, 340, 100, 70, 26, GRIS, 'Tests', () => this.aller(ter ? 'terrain' : app ? 'coups' : pas ? 'pas' : 'tests'))
-      B(302, 340, 100, 70, 28, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('tennisFin') })
+      B(302, 340, 100, 70, 28, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('effort') })
       w.info = T(115, 416, 250, 28, 20, 0x9e9e9e, '')
     },
     m_tennis(now) {
@@ -388,6 +393,20 @@ Page(
     },
     v_pasFini() { T(90, 70, 300, 56, 40, 0x81c784, 'C\'est fini'); T(50, 140, 380, 130, 28, 0xffffff, 'Continue ton tennis.\nLe resultat est dans le bilan,\nsur le telephone', true); B(130, 300, 220, 84, 36, VERT, 'OK', () => this.aller('tennis')) },
 
+    /* ---------- ressenti : cinq gros boutons, un seul appui ---------- */
+    choix(noms, passer, f) {
+      choixMs = Date.now(); const sur = (g) => () => { if (Date.now() - choixMs < 500) return; g() }      // le doigt qui vient de toucher OK ne repond pas a la place
+      noms.forEach((t, i) => B(i === 0 || i === 4 ? 76 : 50, 72 + i * 62, i === 0 || i === 4 ? 328 : 380, 56, 32, TEINTES[i], t, sur(() => f(i))))
+      B(160, 386, 160, 48, 24, GRIS, 'Passer', sur(passer))
+    },
+    v_effort() {
+      w.titre = T(110, 26, 260, 40, 27, 0xffd54f, 'Effort du tennis ?')
+      this.choix(EFFORTS, () => this.aller('tennisFin'), (v) => {
+        const b = tenBilan, n = Date.now(); vibrer(80)
+        if (b) this.noter({ id: 'mj-r-' + n, t: n, type: 'ressenti', k: 'effort', v, debut: b.seance, de: b.de, fin: b.de + b.ms })
+        this.aller('tennisFin')
+      })
+    },
     v_tennisFin() {
       const t = tenBilan ? tenBilan.tot : { D: 0, R: 0, S: 0, A: 0 }
       T(90, 44, 300, 50, 38, 0x81c784, 'Termine')
@@ -399,6 +418,7 @@ Page(
 
     /* ---------- 🏋️ muscu : le telephone commande la serie ---------- */
     repSuivre(r, now) {
+      if (repOk && r.ph === 'valide' && r.ser === repOk && !r.cb) { r.ph = 'repos'; r.dd = 1 } else if (r.ph !== 'valide') repOk = null      // le telephone n'a pas encore range le OK
       if (rep && rep.debut !== r.debut) this.repFin()
       if (!rep) { rep = MU.nouveau(r.debut); R = null; repVal = null; capteursOui(); lumiere('allume'); vibrer(200) }
       const avant = R; R = r
@@ -407,7 +427,7 @@ Page(
       if (avant && avant.ph === 'repos' && r.ph === 'repos' && r.cible && avant.repos < r.cible && r.repos >= r.cible) vibrer(700)
       this.repLive()
     },
-    repFin() { if (!rep) return; const n = Date.now(); if (rep.actif) MU.paquet(rep, n, true); repReste = repReste.concat(rep.paquets).slice(-400); rep = null; R = null; repOrdre = 0; repMsg = ''; repEnvoi = false; if (!ten) { capteursNon(); lumiere('') } this.repVider() },
+    repFin() { if (!rep) return; const n = Date.now(); if (rep.actif) MU.paquet(rep, n, true); repReste = repReste.concat(rep.paquets).slice(-400); rep = null; R = null; repOk = null; repOrdre = 0; repMsg = ''; repEnvoi = false; if (!ten) { capteursNon(); lumiere('') } this.repVider() },
     repEnvoyer(p, bon) {
       if (repEnvoi && Date.now() - repEnvoiMs < 6000) return
       repEnvoi = true; const t0 = repEnvoiMs = Date.now()
@@ -421,10 +441,18 @@ Page(
     repDire(o, v) {
       const t0 = Date.now(); if (repOrdre && t0 - repOrdre < 2500) return
       repOrdre = t0; vibrer(80); repMsg = '...'; this.maj()
-      const fin = (ok) => { if (repOrdre !== t0) return; repOrdre = 0; repMsg = ok ? '' : 'Rate : refais'; if (!ok) vibrer(600); else if (o === 'val') repVal = null; this.maj(); if (ok) { demEnCours = false; this.demander(Date.now()) } }
+      const fin = (ok) => { if (repOrdre !== t0) return; repOrdre = 0; repMsg = ok ? '' : 'Rate : refais'; if (!ok) vibrer(600); else if (o === 'val') { repVal = null; if (R && R.ph === 'valide' && !R.cb) { repOk = R.ser; R = Object.assign({}, R, { ph: 'repos', v, dd: 1 }); this.dessiner() } } this.maj(); if (ok) { demEnCours = false; this.demander(Date.now()) } }
       try { this.request({ method: 'action', params: { a: 'reps', t: JSON.stringify({ o, v: v === undefined ? null : v, ser: R ? R.ser : 0, id: 'r' + t0 }) } }).then((r) => fin(!!(r && r.ok))).catch(() => fin(false)) } catch (e) { fin(false) }
     },
+    /** La serie dont il faut demander la difficulte ('' = aucune) : pendant le repos, tant que ni la montre ni le telephone n'a repondu. */
+    repDemande() { return R && R.ph === 'repos' && R.dd && R.ser && repDit !== rep.debut + '/' + R.ser ? R.ser : '' },
     v_muscu() {
+      if (rep && R && this.repDemande()) {
+        w.titre = T(110, 26, 260, 40, 27, 0xffd54f, '')
+        const debut = rep.debut, ser = R.ser
+        this.choix(DIFFS, () => { repDit = debut + '/' + ser; this.dessiner(); this.maj() }, (v) => { const n = Date.now(); repDit = debut + '/' + ser; vibrer(80); this.noter({ id: 'mj-r-' + n, t: n, type: 'ressenti', k: 'serie', v, debut, ser }); this.dessiner(); this.maj() })
+        return
+      }
       const bas = () => { B(100, 382, 134, 54, 26, BLEU, 'Boire', () => this.aller('boire')); B(246, 382, 134, 54, 26, GRIS, 'Accueil', () => this.aller('accueil')) }
       if (!rep || !R) { T(90, 70, 300, 50, 40, 0xffffff, 'Muscu'); T(50, 140, 380, 130, 30, 0xffd54f, 'Demarre Pompes ou Muscu\nsur le telephone', true); w.info = T(70, 290, 340, 34, 24, 0x9e9e9e, ''); bas(); return }
       w.exo = T(100, 20, 280, 36, 26, 0xffd54f, ''); w.serie = T(70, 56, 340, 32, 24, 0x9e9e9e, ''); w.nb = T(100, 88, 280, 118, 108, 0xffffff, '0'); w.sous = T(50, 206, 380, 34, 26, 0x80deea, '')
@@ -437,6 +465,7 @@ Page(
     m_muscu(now) {
       if (!rep || !R) { dire(w.info, this.lien()); return }
       const nb = (v) => (v === null || v === undefined || v < 0 ? '--' : String(v)), repos = (R.repos || 0) + (now - R.lu)
+      if (w.titre) { dire(w.titre, 'Repos ' + duree(repos) + (R.cible ? ' / ' + duree(R.cible) : '')); teinte(w.titre, R.cible && repos >= R.cible ? 0x66bb6a : 0xffd54f); return }
       dire(w.exo, String(R.exo || 'Muscu').slice(0, 20)); dire(w.serie, 'Serie ' + (R.no || 1) + (R.sp ? '/' + R.sp : '') + (R.tot ? ' . total ' + R.tot : ''))
       if (R.ph === 'valide') { dire(w.nb, String(this.repValeur())); teinte(w.nb, 0xffd54f); dire(w.sous, 'Montre ' + nb(R.m) + ' . Ceint. ' + nb(R.c) + ' . App. ' + nb(R.t)) }
       else if (R.ph === 'serie') { dire(w.nb, String(R.m > 0 ? R.m : 0)); teinte(w.nb, 0xffffff); dire(w.sous, R.cb ? 'Puis ' + String(R.cb).slice(0, 18) : 'Ceinture ' + nb(R.c) + ' . Appuis ' + nb(R.t)) }

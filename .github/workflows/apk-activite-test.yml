@@ -89,10 +89,14 @@ jobs:
         run: node activite/tests/test-tennis-ext.js
       - name: Tester ⌚ la mini-appli Journal de la montre (fausse montre)
         run: node activite/tests/test-montre-journal.js
+      - name: Tester 💬 le ressenti noté sur la montre
+        run: node activite/tests/test-ressenti-montre.js
       - name: Tester 📐 le test Terrain et 🎾 l'apprentissage avec de vraies balles
         run: node activite/tests/test-terrain.js
       - name: Tester 🧘 le chrono des étirements
         run: node activite/tests/test-etirements.js
+      - name: Tester 🧍 les étirements au repos des pompes
+        run: node activite/tests/test-etir-repos.js
       - name: Tester 🥇 le podium et 📖 mes exercices
         run: node activite/tests/test-podium.js
       - name: Tester 🎯 annuler et reprendre une série

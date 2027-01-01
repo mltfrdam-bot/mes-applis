@@ -810,6 +810,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void repsArreter() { EnregReps.ecrire(""); ServiceSeance s = ServiceSeance.actif; if (s != null) s.repsArreter(); }
         @JavascriptInterface public void repsEtat(String json) { EnregReps.ecrire(json); }
         @JavascriptInterface public String repsLire(String depuis) { try { return EnregReps.lire(Long.parseLong(depuis)); } catch (Exception e) { return "{}"; } }
+        /** ⌚ Ressentis touchés sur la montre : la page les lit, les range, puis les retire par leurs identifiants. */
+        @JavascriptInterface public String montreRessentis() { synchronized (LienMontre.class) { return LienMontre.ressentis(MainActivity.this).toString(); } }
+        @JavascriptInterface public void montreRessentisFaits(String ids) { LienMontre.ressentisFaits(MainActivity.this, ids); }
         @JavascriptInterface public String repsMontreAge() { return String.valueOf(EnregReps.demandeAge()); }
         @JavascriptInterface public String repsBrutMontre(String debut) { return EnregReps.brut(MainActivity.this, debut); }
         @JavascriptInterface public String coupsTout() { return EnregCoups.tout(MainActivity.this); }
