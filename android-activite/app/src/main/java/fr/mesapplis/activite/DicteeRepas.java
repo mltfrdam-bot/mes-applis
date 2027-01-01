@@ -29,7 +29,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * 🎙️ Dictée de l'alimentation (essai 31, validée par Frédéric le 26/11/2026).
+ * 🎙️ Dictée de l'alimentation (essai 31, validée par l'utilisateur le 26/11/2026).
  * 1er appui (🎙️ du carnet, de la notification d'eau ou du widget) : bip → il dit « eau 20 cl, lait de vache 20 cl, baguette 125 g ».
  * Essai 36 (27/11) : il finit par « terminé » (noté sans relecture) ou « relire » (relu, puis noté 3 s après sauf « effacer ») ;
  * « effacer » vide tout et le micro reste ouvert ; un appui (🎙️, Y ou ❌) annule entièrement.

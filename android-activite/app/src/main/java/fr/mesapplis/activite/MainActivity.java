@@ -1062,7 +1062,7 @@ public class MainActivity extends Activity {
                     android.view.WindowInsetsController c = w.getInsetsController();
                     if (oui) {
                         w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                        // essai 55 : plus de paysage forcé ; la 3D suit le téléphone (portrait préféré par Frédéric, rotation auto du téléphone respectée)
+                        // essai 55 : plus de paysage forcé ; la 3D suit le téléphone (portrait préféré par l'utilisateur, rotation auto du téléphone respectée)
                         if (c != null) { c.hide(android.view.WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
                     } else {
                         w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);

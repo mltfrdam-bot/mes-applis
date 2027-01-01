@@ -12,7 +12,7 @@ test("Charger A : enchaînement écrit, fiches réglées (séries, objectif, cha
   const e = N.exosLire(B).find(x => x.nom === "Squat barre"); assert.strictEqual(e.series, 3); assert.strictEqual(e.obj, 24); assert.strictEqual(e.charge, 40); assert.strictEqual(e.repos, 90); assert.strictEqual(e.comptage, "total");
   const f = N.exosLire(B).find(x => x.nom === "Fentes haltères"); assert.strictEqual(f.cote, "alterne"); assert.strictEqual(f.series, 4); assert.strictEqual(f.obj, 40);
   assert.strictEqual(N.exosLire(B).find(x => x.nom === "Gainage").comptage, "duree"); assert.strictEqual(B.reglages["muscu-seance-chargee"], "0"); });
-test("Les consignes déjà écrites par Frédéric ne sont jamais écrasées", () => {
+test("Les consignes déjà écrites par l'utilisateur ne sont jamais écrasées", () => {
   const B = base(); N.exoAjouter(B, "Squat barre"); N.exoRegler(B, "Squat barre", { conseils: "Ma consigne à moi" }); N.muscuSeanceCharger(B, 0);
   assert.strictEqual(N.exosLire(B).find(x => x.nom === "Squat barre").conseils, "Ma consigne à moi"); });
 test("Les réglages des Pompes (tuile Pompes) ne sont pas touchés par la séance C", () => {
@@ -30,7 +30,7 @@ test("🧘 Étirements ajoutés une seule fois aux séances déjà enregistrées
   const B = base(); B.reglages["muscu-seances"] = JSON.stringify([{ nom: "Ma séance", exos: [] }]); assert.ok(N.muscuSeancesMaj(B)); assert.deepStrictEqual(N.muscuSeancesLire(B).map(x => x.nom), ["Ma séance", "Étirements", "10 étirements"]);
   assert.strictEqual(N.muscuSeancesMaj(B), false); N.muscuSeanceSupprimer(B, 1); N.muscuSeanceSupprimer(B, 1); N.muscuSeancesMaj(B); assert.strictEqual(N.muscuSeancesLire(B).length, 1);
   const C = base(); N.muscuSeancesMaj(C); assert.strictEqual(N.muscuSeancesLire(C).length, 5); N.muscuSeanceCharger(C, 3); const e = N.exosLire(C).find(x => x.nom === "Étirement psoas"); assert.strictEqual(e.comptage, "duree"); assert.strictEqual(e.cote, "alterne"); assert.strictEqual(e.series, 4); });
-test("🧘 10 étirements : arrivent une fois chez Frédéric (Étirements déjà reçus), avatar pour chacun, 30 s par côté", () => {
+test("🧘 10 étirements : arrivent une fois chez l'utilisateur (Étirements déjà reçus), avatar pour chacun, 30 s par côté", () => {
   const B = base(); B.reglages["muscu-etirements"] = "1"; B.reglages["muscu-seances"] = JSON.stringify([{ nom: "Ma séance", exos: [] }]); assert.ok(N.muscuSeancesMaj(B)); assert.deepStrictEqual(N.muscuSeancesLire(B).map(x => x.nom), ["Ma séance", "10 étirements"]); assert.strictEqual(N.muscuSeancesMaj(B), false);
   N.exoAjouter(B, "Étirement dos"); N.exoRegler(B, "Étirement dos", { conseils: "à moi" }); N.muscuSeanceCharger(B, 1); const p = N.programmeLire(B), A = require("fs").readFileSync(path.join(__dirname, "../index.html"), "utf8").match(/AVATAR_EXOS = (\[[^\]]*\])/)[1]; assert.strictEqual(new Set(p).size, 10); p.forEach(x => assert.ok(JSON.parse(A).includes(x), x));
   const f = (x) => N.exosLire(B).find(e => e.nom === x); assert.deepStrictEqual([f("Étirement fessiers").series, f("Étirement fessiers").obj, f("Étirement fessiers").comptage, f("Étirement ischios").series], [2, 60, "duree", 1]); assert.strictEqual(f("Étirement dos").conseils, "à moi"); });

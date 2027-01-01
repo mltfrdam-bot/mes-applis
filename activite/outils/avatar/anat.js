@@ -94,7 +94,7 @@ const Lm=LA.avant+.075,EXA=[
  p:t=>{const a=lerp(19,4.5,t),d=dir(90-a),h=V.a([0,.13,0],V.m(d,.808));return{hip:h,tor:90-a,tete:-16,pied:[[0,.13]],pz:.075,toe:[.07,-.105,0],genou:[0,-1,0],droit:[0,-1,0],mainA:[1.20,.045,.27],hand:[1,-.10,.1],fm:[0,-1,0],coude:[-1,.35,.6]}}},
 {nom:'Rotations à la poulie',txt:'Obliques et abdominaux',type:'Musculation',mus:['obliques','abdominaux'],yaw:72,cx:.05,cy:.92,ech:2.1,mat:'cable',cable:[.05,1.18,-.85],omb:[0,1.1,1.3],
  p:t=>{const f=lerp(42,-42,t),e=[-.02,1.385,0],h=q=>V.a(e,ry([.50,-.20,q],f*RAD));return{hip:[-.02,.87],tor:0,tourne:f,tete:0,pied:[[-.03,.08]],pz:.20,toe:[.12,-.05,.04],genou:[1,0,.2],d:{mainA:h(.03),coude:[-.2,-1,.3]},g:{mainA:V.a(h(-.03),[0,0,0]).map((v,i)=>i==2?-v:v),coude:[-.2,-1,.3]},poing:1,fv:[0,0,-1]}}},
-/* ----- exercices déjà faits par Frédéric ----- */
+/* ----- exercices déjà faits par l'utilisateur ----- */
 {nom:'Pompes inclinées',txt:'Pectoraux, triceps et épaules',type:'Renforcement',mus:['pectoraux','triceps','épaules'],yaw:28,cx:.66,cy:.60,ech:1.95,mat:'',banc:[1.24,0,1],ouvertes:'dg',omb:[.66,1.8,1.1],
  p:t=>{const a=lerp(38.5,23.5,t),d=dir(90-a),h=V.a([0,.13,0],V.m(d,.808));return{hip:h,tor:90-a,tete:-14,pied:[[0,.13]],pz:.075,toe:[.07,-.105,0],genou:[0,-1,0],droit:[0,-1,0],mainA:[1.14,.465,.25],hand:[1,-.10,.1],fm:[0,-1,0],coude:[-1,.1,.6]}}},
 {nom:'Squats',txt:'Quadriceps et fessiers',type:'Renforcement',mus:['quadriceps','fessiers'],yaw:42,cx:.04,cy:.86,ech:1.95,mat:'',ouvertes:'dg',

@@ -288,7 +288,7 @@ test("GPS : réglages (activités avec GPS, source, vibration au km) gardés dan
   assert.strictEqual(N.kmTxt(3652), "3,65 km"); assert.strictEqual(N.allureTxt(1000, 452), "7:32 /km"); assert.strictEqual(N.allureTxt(5, 60), "–"); assert.strictEqual(N.allureVit(3.2), "5:13 /km"); assert.strictEqual(N.allureVit(0.1), "–"); assert.strictEqual(N.allureVit(null), "–"); });
 
 test("Import d'une sortie de montre (.fit) : km par km, cardio, fantôme, pas de doublon", () => {
-  /* petit fichier .fit fabriqué ici (aucune donnée de Frédéric dans le dépôt) : 10 min plein nord à 3,5 m/s, cardio 140 → 160 */
+  /* petit fichier .fit fabriqué ici (aucune donnée de l'utilisateur dans le dépôt) : 10 min plein nord à 3,5 m/s, cardio 140 → 160 */
   const oct = [], u8 = (x) => oct.push(x & 255), u16 = (x) => { u8(x); u8(x >> 8); }, u32 = (x) => { u16(x & 0xFFFF); u16(x >>> 16); };
   const T = 1719923763 - 631065600, LA = -20.926 / 180 * 2147483648, LO = 55.527 / 180 * 2147483648;
   u8(0x40); u8(0); u8(0); u16(0); u8(2); [[1, 2, 0x84], [4, 4, 0x86]].forEach(c => c.forEach(u8)); u8(0); u16(294); u32(T);                         // file_id : COROS
@@ -417,9 +417,9 @@ test("Suivi du matériel (1.19) : compteurs depuis la date, seuil, alerte une se
 test("Matériel ajouté après des séances jouées depuis « Depuis le » : elles comptent (21/11)", () => { const B = N.baseVide(), t0 = Date.now() - 3 * 86400000;
   N.matUsageNoter(B, "tennis", t0 + 3600000); const e = N.matAjouter(B, "cordage", "Cordage", t0);
   assert.strictEqual(N.matCompteur(B, e, [{ t: t0 + 3600000, act: "tennis", duree: 3600 }]).sec, 3600); });
-test("Fiches adversaires et résultats passés (essai 15)", () => { const B = N.baseVide(); N.advEnregistrer(B, { nom: "Alexandre", cl: "30/1", ancien: "15/4", ans: 12, main: "D" });
-  const t0 = 1e12; N.evtAjouter(B, { ts: t0, k: "match", moi: "Frédéric", moiCl: "30", adv: "Alexandre", advCl: "30/1" }); for (let i = 0; i < 6; i++) N.evtAjouter(B, { ts: t0 + 1 + i, k: "jeu", qui: 1 }); for (let i = 0; i < 6; i++) N.evtAjouter(B, { ts: t0 + 10 + i, k: "jeu", qui: 1 });
-  assert.strictEqual(N.advTrouver(B, "alexandre ").cl, "30/1"); const r = N.advResultats(B, "Alexandre"); assert.strictEqual(r.length, 1); assert.strictEqual(r[0].score, "0-6 0-6"); assert.strictEqual(r[0].gagne, false);
+test("Fiches adversaires et résultats passés (essai 15)", () => { const B = N.baseVide(); N.advEnregistrer(B, { nom: "Adversaire", cl: "30/1", ancien: "15/4", ans: 12, main: "D" });
+  const t0 = 1e12; N.evtAjouter(B, { ts: t0, k: "match", moi: "Joueur", moiCl: "30", adv: "Adversaire", advCl: "30/1" }); for (let i = 0; i < 6; i++) N.evtAjouter(B, { ts: t0 + 1 + i, k: "jeu", qui: 1 }); for (let i = 0; i < 6; i++) N.evtAjouter(B, { ts: t0 + 10 + i, k: "jeu", qui: 1 });
+  assert.strictEqual(N.advTrouver(B, "adversaire ").cl, "30/1"); const r = N.advResultats(B, "Adversaire"); assert.strictEqual(r.length, 1); assert.strictEqual(r[0].score, "0-6 0-6"); assert.strictEqual(r[0].gagne, false);
   assert.strictEqual(N.ecartCl("30", "30/1"), -1); assert.strictEqual(N.ecartCl("30", "15/4"), 2); });
 test("Essai 52 : pompes inclinées (hauteur en cm), exercice en durée, idées du moment", () => { const B = N.baseVide();
   N.exoAjouter(B, "Pompes inclinées"); const e = N.exoRegler(B, "Pompes inclinées", { chargeType: "cm" }); assert.deepStrictEqual([e.chargeType, e.charge], ["cm", 40]); assert.strictEqual(N.chargeVal(40, "cm"), "hauteur 40 cm");

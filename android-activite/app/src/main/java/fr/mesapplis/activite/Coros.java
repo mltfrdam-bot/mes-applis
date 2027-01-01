@@ -26,7 +26,7 @@ import java.util.Map;
 import java.util.TimeZone;
 
 /**
- * ⌚ COROS en direct (essai 62) : connexion officielle au compte COROS de Frédéric (serveur MCP de COROS, OAuth 2.0),
+ * ⌚ COROS en direct (essai 62) : connexion officielle au compte COROS de l'utilisateur (serveur MCP de COROS, OAuth 2.0),
  * puis lecture de ses données (sommeil, séances de muscu…) sans passer par Claude.
  *
  * - Internet coupé par défaut : rien ne part tant que l'interrupteur ⚙️ « Internet » est éteint.

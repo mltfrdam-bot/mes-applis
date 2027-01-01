@@ -4,7 +4,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 🎙️ Mots-codes de fin de dictée (essai 36, décidés par Frédéric le 27/11/2026).
+ * 🎙️ Mots-codes de fin de dictée (essai 36, décidés par l'utilisateur le 27/11/2026).
  * Un mot-code ne compte que s'il est le DERNIER mot dit, suivi d'un petit silence :
  *  « terminé »          → la note est validée tout de suite, sans relecture ;
  *  « lire » / « relire » → la note est relue à voix haute, puis validée 3 s après (sauf « effacer » ou ✕) ;

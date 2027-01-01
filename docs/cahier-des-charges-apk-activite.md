@@ -1,12 +1,12 @@
 # Cahier des charges — APK Journal d'activité
 
-12/11/2026 · Maillot Frédéric · Version de travail : https://claude.ai/artifact/Y5wA4XkBfFeR9t4tiVtgxH
+12/11/2026
 
 ## 1. Contexte et mission
 
 Ta mission : transformer l'appli web « Journal d'activité » en une vraie APK Android, fiable écran éteint, sans rien perdre de l'existant ni des données.
 
-**L'utilisateur.** Frédéric, 45 ans, La Réunion (UTC+4), chef d'équipe VRD. Il ne lit pas l'anglais : toute l'interface, les messages, l'aide et tes réponses sont en français simple. Téléphone : Samsung Galaxy S23 Ultra (One UI, Android récent). Capteur : ceinture cardio Polar H10. Montre : COROS. Pratique : tennis (match et entraînement), course, vélo, pompes (séances de 100 et journées jusqu'à ~1000), renforcement.
+**L'utilisateur.** Fuseau horaire UTC+4. Il ne lit pas l'anglais : toute l'interface, les messages, l'aide et tes réponses sont en français simple. Téléphone : Samsung Galaxy S23 Ultra (One UI, Android récent). Capteur : ceinture cardio Polar H10. Montre : COROS. Pratique : tennis (match et entraînement), course, vélo, pompes (séances de 100 et journées jusqu'à ~1000), renforcement.
 
 **L'existant.** Appli web dans son « Hub » (PWA dans Chrome), dépôt GitHub `mltfrdam-bot/mes-applis`, fichier `footing/index.html` (~141 Ko, version v31). L'APK la remplace pour le sport ; le Hub continue pour ses autres applis.
 
@@ -63,7 +63,7 @@ Quatre choses que l'appli web ne sait pas faire de façon fiable, et qui justifi
 
 ## 4. Activités personnalisables et ceinture H10
 
-Frédéric doit pouvoir créer lui-même une activité en moins d'une minute, sans mise à jour de l'appli.
+L'utilisateur doit pouvoir créer lui-même une activité en moins d'une minute, sans mise à jour de l'appli.
 
 **Créer une activité = remplir une fiche courte :** nom, icône, type de mesure, et les options ci-dessous. Exemples visés : corde à sauter, vélo d'appartement, gainage, squats, élastiques, rameur.
 
@@ -148,7 +148,7 @@ Première règle : l'historique existant (dont la journée du 30/08/2025 et tout
 - **Fichiers** (.fit, et .gpx/.tcx si simple) exportés depuis l'appli COROS, puis partagés vers l'APK (« Ouvrir avec » / Partager). Une sortie COROS importée peut servir de fantôme de course.
 - **⌚ COROS en direct (décision du 09/12/2026, essai 62).** L'APK se connecte au compte COROS par la connexion officielle de COROS (serveur MCP `mcp.coros.com`, OAuth 2.0 en libre-service, sans dossier à déposer). Elle lit les nuits (sommeil : durée, note, profond/léger/paradoxal, réveils, siestes) et les séances de muscu (exercice, répétitions, durée, repos, charge, cardio de chaque série). Une séance de muscu COROS s'importe dans l'Historique et sert de 👻 fantôme ; les exercices manquants sont créés (nom traduit en français, sinon nom COROS gardé). Les durées sont gardées telles quelles : une longue série n'est pas une erreur (il fait autre chose avant de reprendre). Pistes ensuite : VFC de la nuit, état de récupération, charge, FC de repos, records ; envoi d'une séance vélo ou course vers la montre (COROS ne permet pas encore d'envoyer de la muscu).
 
-**Sources séparées et comparées (décision du 09/12/2026).** Chaque donnée garde son origine : 📱 APK (téléphone + H10), ⌚ COROS, ⌚ Amazfit (montre qui arrive vers le 14/12/2026, sans doute par son appli Zepp et Santé Connect, à vérifier). Rien n'est mélangé ni écrasé. Quand deux appareils ont enregistré la même chose au même moment, les deux sont reliés et comparés côte à côte dans un tableau façon Excel (avec l'écart). Pour chaque type de donnée, Frédéric choisit la source de référence pour les Bilans ; les autres restent visibles. Un rapport 📋 « Comparaison des montres » donnera les écarts moyens par appareil.
+**Sources séparées et comparées (décision du 09/12/2026).** Chaque donnée garde son origine : 📱 APK (téléphone + H10), ⌚ COROS, ⌚ Amazfit (montre qui arrive vers le 14/12/2026, sans doute par son appli Zepp et Santé Connect, à vérifier). Rien n'est mélangé ni écrasé. Quand deux appareils ont enregistré la même chose au même moment, les deux sont reliés et comparés côte à côte dans un tableau façon Excel (avec l'écart). Pour chaque type de donnée, l'utilisateur choisit la source de référence pour les Bilans ; les autres restent visibles. Un rapport 📋 « Comparaison des montres » donnera les écarts moyens par appareil.
 
 **Rapports copiables.** Chaque rapport (séance, Bilans, calibration, tests H10) a trois boutons : 📋 Copier le résumé (court, pour coller à Claude), 📋 Copier tout, 💾 Fichier. Texte brut lisible, en français, avec dates et heures de La Réunion.
 
@@ -182,7 +182,7 @@ Livrer dans cet ordre, une APK testable à chaque étape. Fable 5.2 est inclus j
 4. **GPS et fantôme de course** vocal.
 5. **Activités personnalisables**, calibration par axe, 📊 Bilans, ❓ Aide complète, import COROS.
 
-**Tests que Frédéric fera sur le terrain.**
+**Tests que l'utilisateur fera sur le terrain.**
 
 - [ ] Tennis 1 h 30, téléphone dans le sac, écran éteint : 0 trou dans l'enregistrement H10.
 - [ ] Footing 45 min téléphone en poche : tracé complet, distance proche de la COROS (écart < 3 %).

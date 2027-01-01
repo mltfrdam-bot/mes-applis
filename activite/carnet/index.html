@@ -1977,7 +1977,7 @@ table.pa td.ac { color: var(--accent); }
     var u = sortList(usesOf(f)).filter(function (e) { return num(e.quantite) !== null; });
     return u.length ? u[0].quantite : (num(f.defaut) !== null ? f.defaut : 1);
   }
-  /* 🎙️ Dictée (APK) : quantité prise quand Frédéric ne la dit pas — réglée dans la fiche du favori, sinon ses valeurs du 26/11, sinon la dernière prise */
+  /* 🎙️ Dictée (APK) : quantité prise quand l'utilisateur ne la dit pas — réglée dans la fiche du favori, sinon ses valeurs du 26/11, sinon la dernière prise */
   var DEF_VOIX = [[/^eau$/, "ml", 200], [/^lait de vache/, "ml", 200], [/^baguette/, "g", 125], [/^ratatouille/, "g", 90], [/^riz\b/, "g", 90]];
   function qVoix(f) { if (!f) return 1; if (num(f.qVoix) !== null && num(f.qVoix) > 0) return num(f.qVoix); var n = normTxt(f.nom);
     for (var i = 0; i < DEF_VOIX.length; i++) if (DEF_VOIX[i][0].test(n) && f.unite === DEF_VOIX[i][1]) return DEF_VOIX[i][2];
@@ -1989,7 +1989,7 @@ table.pa td.ac { color: var(--accent); }
     return q === 1 ? "1 portion" : fr(q, 1) + " portions";
   }
   function stepOf(f) { return f.unite === "ml" ? 50 : f.unite === "g" ? 10 : 1; }
-  // Règle de Frédéric : 1re prise du matin ou avant 7 h = petit-déjeuner ; 7 h-11 h collation ;
+  // Règle de l'utilisateur : 1re prise du matin ou avant 7 h = petit-déjeuner ; 7 h-11 h collation ;
   // 11 h-14 h déjeuner ; 14 h-19 h collation ; à partir de 19 h dîner.
   function guessRepas(hhmm) {
     var p = String(hhmm || "12:00").split(":"), m = (+p[0]) * 60 + (+p[1] || 0);
@@ -2727,7 +2727,7 @@ table.pa td.ac { color: var(--accent); }
     var pick = list.filter(function (f) { return !hasCaf(f) && (!light || (num(f.lipides_g) || 0) <= 10); })
       .sort(function (a, b) { var ka = num(a.kcal) || 0, kb = num(b.kcal) || 0; return gap > 300 ? kb - ka : ka - kb; }).slice(0, 2).map(function (f) { return f.nom.toLowerCase(); });
     var s = pick.length ? (gap > 300 ? "Pour rattraper : " : "Bon moment pour : ") + pick.join(", ") + "." : "";
-    /* café : pas de rappel, Frédéric gère lui-même son horaire */
+    /* café : pas de rappel, l'utilisateur gère lui-même son horaire */
     if (light) s += " Repas du soir léger et digeste.";
     return s;
   }
@@ -3184,7 +3184,7 @@ table.pa td.ac { color: var(--accent); }
     var late = cups.filter(function (x) { var v = hm(x.e.heure); return v !== null && v > cut && x.c >= 30; });
     var adv = "", warn = false;
     if (total > CAF_MAX) { adv = "Tu dépasses 400 mg : risque de nervosité, de cœur rapide et de sommeil moins profond. Passe à l'eau pour le reste de la journée."; warn = true; }
-    else if (total > 0) adv = "Il te reste environ " + fr(CAF_MAX - total, 0) + " mg avant la limite de 400 mg."; /* pas de rappel d'horaire : Frédéric choisit lui-même l'heure de son dernier café */
+    else if (total > 0) adv = "Il te reste environ " + fr(CAF_MAX - total, 0) + " mg avant la limite de 400 mg."; /* pas de rappel d'horaire : l'utilisateur choisit lui-même l'heure de son dernier café */
     else adv = "Pas encore de caféine aujourd'hui.";
     $("#k-advice").textContent = adv; $("#k-advice").className = "eadvice" + (warn ? " warn" : "");
     var days = {};
@@ -4064,7 +4064,7 @@ table.pa td.ac { color: var(--accent); }
     return l.find(function (x) { return x.id === id; }) || (RV === "muscu" ? l[0] : null);
   }
   function U(x, n) { return x.unite[n === 1 ? 0 : 1]; }
-  /* Illustration : animation fournie par Frédéric (muscles travaillés en rouge), intégrée au fichier pour marcher sans internet */
+  /* Illustration : animation fournie par l'utilisateur (muscles travaillés en rouge), intégrée au fichier pour marcher sans internet */
   function figPompes() {
     return '<img class="gimg" src="' + POMPE_IMG + '" alt="Pompe : le corps descend en gardant le dos droit puis remonte ; pectoraux, avant des épaules et triceps en rouge" width="560" height="375">';
   }
@@ -5510,7 +5510,7 @@ table.pa td.ac { color: var(--accent); }
     return d;
   }
 
-  /* ===== Étapes de recette : lignes numérotées (Frédéric, 07/11/2026) =====
+  /* ===== Étapes de recette : lignes numérotées (l'utilisateur, 07/11/2026) =====
      Le champ #rc-etapes reste la mémoire (caché) : « 1. texte » une étape par ligne.
      Tout le reste du carnet (assistant pas à pas, réglages rapides, brouillon) continue de le lire. */
   var stSync = false;
@@ -6426,7 +6426,7 @@ table.pa td.ac { color: var(--accent); }
     try {
       for (var i = 0; i < mauvais.length; i++) {
         var f = mauvais[i], nom = f.nom, r;
-        // 20/12 : Frédéric a précisé que son « Lait amandes » était du lait de soja
+        // 20/12 : l'utilisateur a précisé que son « Lait amandes » était du lait de soja
         if (normTxt(nom) === "lait amandes" || normTxt(nom) === "lait amande") { nom = "Lait de soja"; r = cqRow(18900); } else r = cqGuess(nom);
         if (!r) continue;
         var d = cqFavData(r), avant = Math.round(num(f.kcal) || 0);
