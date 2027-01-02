@@ -23,3 +23,9 @@ const cd=[[0,.1,-.5],[.5,.1,-.5],[1,1.3,-.5],[1.2,1.3,-.6],[1.45,-.8,.3],[1.7,-.
 const rv=[[0,.1,-.5],[.5,.1,-.5],[1,-.9,-.5],[1.2,-.9,-.6],[1.45,1.2,.3],[1.7,1.2,.3],[2.3,.1,-.5],[3,.1,-.5]];
 for(const f of[24,30,60])for(const[n,g]of[['cd',cd],['rv',rv]]){const r=joue(g,f);assert.equal(r.length,1,n+f+JSON.stringify(r));assert.equal(r[0].cote,n);assert(Math.abs(r[0].t-1.325)<.08);assert(r[0].montee>.35)}
 console.log('gestes OK');
+// préparation : la main traverse en bas vers l'arrière, puis la vraie frappe. Une seule frappe, la bonne.
+const boucle=[[0,.1,-.5],[.5,1.1,-.5],[.7,0,-.7],[.95,1.2,-.9],[1.2,-.5,.1],[2,-.5,.1]];
+for(const f of[15,21,30,60]){const r=joue(boucle,f);assert.equal(r.length,1,f+JSON.stringify(r));assert(r[0].t>1&&r[0].t<1.2,String(r[0].t))}
+// coupé volontaire : part de haut, finit en bas
+for(const f of[21,60]){const r=joue([[0,.1,-.5],[.5,1.1,.3],[.8,1.1,.3],[1.05,-.7,-.6],[2,-.7,-.6]],f);assert.equal(r.length,1);assert(r[0].montee<-.3)}
+console.log('préparation ignorée OK');

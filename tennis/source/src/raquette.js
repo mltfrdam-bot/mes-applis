@@ -20,7 +20,7 @@ export class Raquette {
     if (this.w) return;
     // version en un fichier : on transmet le contenu, le fil séparé ne peut pas lire nos adresses blob
     const abs = async u => u.startsWith('blob:') ? (await fetch(u)).blob() : new URL(u, document.baseURI).href;
-    const src = await ressource('ia-raquette', './raquette.js?v=4', 'text/javascript');
+    const src = await ressource('ia-raquette', './raquette.js?v=5', 'text/javascript');
     const wasm = { wasmLoaderPath: await abs(await ressource('ia-js', './ia/vision.js', 'text/javascript')), wasmBinaryPath: await abs(await ressource('ia-wasm', './ia/vision.wasm', 'application/wasm')) };
     const modele = await abs(await ressource('ia-objets', './ia/objets.tflite', 'application/octet-stream'));
     this.w = new Worker(src);

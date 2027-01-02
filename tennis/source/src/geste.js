@@ -1,6 +1,7 @@
 // Analyse du geste à partir des points du corps (MediaPipe Pose, 33 points).
 // Repère : x positif = droite du joueur, y positif = haut, unité = longueur du buste (~0,5 m).
 export const BUSTE_M = 0.5;
+const BAS = -0.35;
 export class Geste {
   constructor({ main = 1, seuil = 3 } = {}) { this.main = main; this.seuil = seuil; this.h = []; this.buste = 0; this.dernier = -1e9; this.enCours = null; this.leve = 0; this.hautVu = -1e9; this.pos = null; }
   // pts : points normalisés 0..1 ; ratio = largeur/hauteur ; t en secondes. Renvoie une frappe ou null.
@@ -14,6 +15,7 @@ export class Geste {
     const u = this.buste, p = pts[this.main > 0 ? 16 : 15];
     const x = -(p.x - ha.x) * ratio / u * this.main, y = -(p.y - ep.y) / u;
     // position du corps dans la pièce, en mètres (estimation)
+    this.nez = pts[0].y;
     this.pos = { corps: -(ha.x - 0.5) * ratio / u * BUSTE_M, mx: x * this.main, my: y, dx: 0, dy: 1 };
     const co = pts[this.main > 0 ? 14 : 13]; // sens de l'avant-bras
     if (vis(this.main > 0 ? 14 : 13) > 0.3) { this.pos.dx = -(p.x - co.x) * ratio / u; this.pos.dy = -(p.y - co.y) / u; }
@@ -34,6 +36,8 @@ export class Geste {
       if (!fini) return null;
       // une vraie frappe traverse devant le corps ; une préparation non
       if (Math.abs(e.xf - e.x0) < 0.55) { if (vx * sens < this.seuil * 0.4) this.enCours = null; return null; }
+      // La boucle de préparation traverse aussi, mais main basse. Une frappe finit haut (ou part de haut si elle est coupée).
+      if (e.yf < BAS && e.y0 < -0.1) { if (t - e.debut > 0.4) this.enCours = null; return null; }
       this.enCours = null; this.dernier = t; this.dernierCote = e.cote;
       return { t: passage(h, e.cote === 'cd' ? 0.3 : 0.1, sens) ?? (t + a.t) / 2, cote: e.cote, vitesse: e.v, montee: Math.max(-1.5, Math.min(1.5, (e.yf - e.y0) / Math.max(0.3, Math.abs(e.xf - e.x0)))) };
     }

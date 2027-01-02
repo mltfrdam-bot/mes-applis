@@ -33,6 +33,7 @@ export class Scene {
     // balle
     this.balle = new T.Mesh(new T.SphereGeometry(0.075, 16, 12), new T.MeshLambertMaterial({ color: 0xe2ff3b, emissive: 0x778800 })); this.balle.castShadow = true; s.add(this.balle);
     this.ombre = new T.Mesh(new T.CircleGeometry(0.1, 20), new T.MeshBasicMaterial({ color: 0, transparent: true, opacity: 0.45 })); this.ombre.rotation.x = -Math.PI / 2; s.add(this.ombre);
+    this.fil = new T.Mesh(new T.BoxGeometry(0.018, 1, 0.018), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 })); this.fil.visible = false; s.add(this.fil); // relie la balle au sol
     this.trace = []; for (let i = 0; i < 10; i++) { const m = new T.Mesh(this.balle.geometry, new T.MeshBasicMaterial({ color: 0xf3ff9a, transparent: true, opacity: 0.3 * (1 - i / 10) })); m.scale.setScalar(1 - i * 0.07); s.add(m); this.trace.push(m); }
     const an = (a, b, c) => { const m = new T.Mesh(new T.RingGeometry(a, b, 40), new T.MeshBasicMaterial({ color: c, transparent: true, opacity: 0.85, side: T.DoubleSide, depthTest: false })); s.add(m); return m; };
     this.cible = an(0.13, 0.16, 0xffffff); this.cercle = an(0.96, 1, 0xffd21f);
@@ -62,17 +63,21 @@ export class Scene {
   }
   taille() { const w = innerWidth, h = innerHeight; this.r.setSize(w, h, false); this.c.aspect = w / h; this.c.fov = w > h ? 50 : 75; this.c.updateProjectionMatrix(); }
   image(p, t, dt, main) {
-    const xj = p ? p.xJ : 0; this.camX += (xj * 0.85 - this.camX) * Math.min(1, dt * 7);
+    const xj = p ? p.xJ : 0; this.camX += ((p?.mode === 'robot' ? 0 : xj * 0.85) - this.camX) * Math.min(1, dt * 7);
     this.c.position.set(this.camX, 1.95, 14.1); this.c.lookAt(this.camX * 0.55, 0.75, -2);
-    const rob = p?.mode === 'robot'; this.robot.visible = rob; this.adv.g.visible = !rob; this.balle.scale.setScalar(rob ? 1.6 : 1);
+    const rob = p?.mode === 'robot'; this.robot.visible = rob; this.adv.g.visible = !rob; 
     if (rob) this.lampe.material.color.set(p.phase === 'attente' && p.tPhase - t < 0.8 ? 0x23e05c : 0x666666);
     const b = p?.balle, v = !!b; this.balle.visible = this.ombre.visible = v;
     if (v) {
-      const q = b.pos(t); this.balle.position.copy(q); this.ombre.position.set(q.x, 0.02, q.z); this.ombre.scale.setScalar(1 + q.y * 0.5);
+      const q = b.pos(t); this.balle.position.copy(q); if (rob) { const ap = p.phase === 'versJoueur' ? Math.max(0, Math.min(1.1, (t - b.t0 - b.T) / (p.tc - b.t0 - b.T))) : 0; this.balle.scale.setScalar(1.5 + Math.max(0, 7.4 - q.z) * 0.13 + ap * 1.4); } else this.balle.scale.setScalar(1);
+      this.fil.visible = rob && q.y > 0.15; this.fil.position.set(q.x, q.y / 2, q.z); this.fil.scale.y = q.y; this.ombre.position.set(q.x, 0.02, q.z); this.ombre.scale.setScalar(1 + q.y * 0.5);
       this.trace.forEach((m, i) => { const u = t - (i + 1) * 0.014; m.visible = u > b.t0; if (m.visible) m.position.copy(b.pos(u)); });
-    } else this.trace.forEach(m => m.visible = false);
+    } else { this.fil.visible = false; this.trace.forEach(m => m.visible = false); }
     const am = v && p.phase === 'versJoueur' && p.N.aide && t < p.tc; this.cible.visible = this.cercle.visible = am;
-    if (am) { const c = p.contact, k = Math.max(0, p.tc - t); this.cible.position.set(c.x, c.y, ZJ); this.cercle.position.copy(this.cible.position); this.cercle.scale.setScalar(0.16 + k * 0.55); }
+    if (am) { const c = p.contact, k = Math.max(0, p.tc - t); this.cible.position.set(c.x, c.y, ZJ); this.cercle.position.copy(this.cible.position); this.cercle.visible = k < 1.1; this.cercle.scale.setScalar(0.16 + k * 0.5); }
+    if (am && rob) { // deux temps : rebond (orange), puis frappe (cercle)
+      const ap = t >= b.t0 + b.T, k = Math.max(0, p.tc - t) / (p.tc - b.t0 - b.T); this.cible.visible = this.cercle.visible = ap; this.cercle.scale.setScalar(0.17 + k * 0.45);
+    }
     this.sol.visible = am && rob && t < b.t0 + b.T; if (this.sol.visible) this.sol.position.set(b.bx, 0.02, b.bz);
     if (am) this.cercle.material.color.set(rob && p.tc - t < 0.13 ? 0x2fe06b : 0xffd21f);
     // adversaire

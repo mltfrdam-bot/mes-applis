@@ -170,16 +170,19 @@ function attente(t) {
   if (!ok && !force) { pretDepuis = rebours = dernierChiffre = 0; $('consigne').className = ''; consigne(corpsVu ? 'Recule un peu : je dois voir tes épaules et tes hanches.' : 'Place-toi devant la caméra, à 2 ou 3 mètres.'); }
   else if (!rebours) { pretDepuis ||= t; consigne('Parfait, ne bouge plus.'); if (t - pretDepuis > 2) { rebours = t + 3; parle('Prêt'); } }
   if (rebours) { const n = Math.ceil(rebours - t); if (n <= 0) { rebours = 0; joue(); return; } if (n !== dernierChiffre) { dernierChiffre = n; $('consigne').className = 'top'; consigne(`Ça commence dans ${n}`); son(660, 0.12, 0.35, 'sine'); } }
-  const f = Math.round(cam.fps), pres = ok && geste.buste > 0.28;
-  $('suivi').textContent = (pres ? 'Recule d’un pas, la raquette risque de sortir de l’image · ' : '') + (raq.erreur ? '' : !raq.pret ? 'Chargement de la détection de raquette…' : raqVue(t, 1.5) ? 'Raquette vue ✔' : 'Raquette pas encore vue, ce n’est pas bloquant') + (f ? ` · ${f} images/s` : '') + (f && f < 12 ? ' : trop lent, ouvre le jeu dans Chrome' : '');
+  const f = Math.round(cam.fps), pres = ok && geste.buste > 0.28, loin = ok && geste.buste < 0.16, haut = ok && geste.nez > 0.48;
+  $('suivi').textContent = (haut ? 'Incline l’appareil vers le bas : il filme trop le plafond · ' : pres ? 'Recule d’un pas, la raquette risque de sortir de l’image · ' : loin ? 'Avance d’un pas, tu es petit dans l’image · ' : '') + (raq.erreur ? '' : !raq.pret ? 'Chargement de la détection de raquette…' : raqVue(t, 1.5) ? 'Raquette vue ✔' : 'Raquette pas encore vue, ce n’est pas bloquant') + (f ? ` · ${f} images/s` : '') + (f && f < 12 ? ' : trop lent, ouvre le jeu dans Chrome' : '');
 }
 $('demarre').onclick = () => { force = true; rebours = T() + 5; };
 
 // ---------- raquette ----------
 const raqVue = (t, d = geste?.v > geste?.seuil ? 0.15 : 0.5) => raq.vue && t - raq.vue.t < d ? raq.vue : null;
+let derVue = null, angleR = 0;
 function sensRaquette(t) {
-  const v = raqVue(t), p = geste.pos;
-  scene.dir = v ? { x: -(v.bx - v.mx) / v.buste, y: -(v.by - v.my) / v.buste } : { x: p.dx, y: p.dy };
+  // la caméra donne l'angle entre la raquette et l'avant-bras ; on le garde entre deux détections, sans à-coups
+  const v = raq.vue, p = geste.pos, bras = Math.atan2(p.dy, p.dx);
+  if (v && v !== derVue && t - v.t < 0.4 && geste.v < geste.seuil) { derVue = v; const e = Math.atan2(-(v.by - v.my), -(v.bx - v.mx)) - bras, d = Math.atan2(Math.sin(e - angleR), Math.cos(e - angleR)); angleR += d * 0.4; }
+  const a = bras + angleR; scene.dir = { x: Math.cos(a), y: Math.sin(a) };
 }
 
 // ---------- enregistrement guidé ----------
@@ -245,7 +248,7 @@ function dessine(pts) {
   for (const [a, b] of OS) if ((pts[a].visibility ?? 1) > 0.4 && (pts[b].visibility ?? 1) > 0.4) { g.beginPath(); g.moveTo(pts[a].x * c.width, pts[a].y * c.height); g.lineTo(pts[b].x * c.width, pts[b].y * c.height); g.stroke(); }
   const d = opt.main > 0, m = pts[d ? 16 : 15], co = pts[d ? 14 : 13], t = T(), W = c.width, H = c.height, b = (geste?.buste || 0) * H, r = raqVue(t);
   if (b) { // vert : raquette vue ; orange pointillé : déduite de l'avant-bras
-    let ux, uy, L; if (r) { ux = r.bx - r.mx; uy = r.by - r.my; L = Math.hypot(ux, uy); } else { ux = (m.x - co.x) * W; uy = (m.y - co.y) * H; L = b * 1.3; }
+    let ux, uy, L; if (r) { ux = r.bx - r.mx; uy = r.by - r.my; L = Math.hypot(ux, uy); } else { ux = -(scene.dir?.x ?? 0); uy = -(scene.dir?.y ?? 1); L = b * 1.3; }
     const n = Math.hypot(ux, uy) || 1; ux /= n; uy /= n; L = Math.max(b * 0.5, Math.min(b * 1.6, L)); const x = m.x * W, y = m.y * H;
     g.save(); g.strokeStyle = r ? '#2fe06b' : '#ff9a2e'; if (!r) g.setLineDash([12, 12]); g.beginPath(); g.moveTo(x, y); g.lineTo(x + ux * L * 0.55, y + uy * L * 0.55); g.stroke();
     g.beginPath(); g.ellipse(x + ux * L * 0.78, y + uy * L * 0.78, L * 0.23, L * 0.18, Math.atan2(uy, ux), 0, 7); g.stroke(); g.restore();
