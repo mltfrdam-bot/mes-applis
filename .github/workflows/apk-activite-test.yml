@@ -101,6 +101,8 @@ jobs:
         run: node activite/tests/test-conges.js
       - name: Tester 🔎 la recherche par muscle
         run: node activite/tests/test-recherche-muscle.js
+      - name: Tester 🎨 les muscles en retard
+        run: node activite/tests/test-muscles-retard.js
       - name: Tester 🧍 les étirements au repos des pompes
         run: node activite/tests/test-etir-repos.js
       - name: Tester 🥇 le podium et 📖 mes exercices
