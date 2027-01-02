@@ -26,6 +26,9 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 #suivi{text-align:center;font-size:clamp(17px,2vw,28px);font-weight:600;min-height:1.4em}#consigne.top{background:#16753f;color:#fff}
 #jauge{position:absolute;left:50%;top:31vh;transform:translateX(-50%);display:flex;gap:12px;align-items:center;font-size:clamp(17px,2vw,34px);font-weight:700;text-shadow:0 2px 6px #000c}#jauge i{position:relative;width:38vw;height:clamp(16px,2.4vw,36px);border:3px solid #fff;border-radius:6px;background:linear-gradient(90deg,#d9412f,#f2a52b 30%,#22a552 42%,#22a552 58%,#f2a52b 70%,#d9412f)}#jauge b{position:absolute;top:-8px;bottom:-8px;width:8px;margin-left:-4px;background:#fff;box-shadow:0 0 0 2px #14213d;border-radius:3px}
 #jauge span{white-space:nowrap}
+#regle{position:absolute;left:50%;bottom:2vh;transform:translateX(-50%);width:min(70vw,900px);text-align:center;font-size:clamp(15px,1.7vw,28px);font-weight:600;text-shadow:0 2px 6px #000c}#regle div{position:relative;height:clamp(18px,3.4vh,38px);background:#14213dd9;border:2px solid #fff;border-radius:6px;overflow:hidden;margin-bottom:2px}
+#regle i,#regle b{position:absolute;top:0;bottom:0}#regle .bord{background:#d9412fcc}#regle .but{background:#fffc}#regle .but.ok{background:#2fe06b}#regle .mil{width:2px;margin-left:-1px;background:#fff8;left:50%}#regle b{width:10px;margin-left:-5px;background:#ffd21f;box-shadow:0 0 0 2px #14213d}
+#hud.regle #retour{bottom:12vh}#copie{width:100%;height:120px;font-size:13px}#histo button{padding:4px 12px}
 #film{width:100%;background:#000;border-radius:6px;margin-bottom:8px}#balles button{padding:4px 12px}
 #pause{position:fixed;inset:0;background:#fffc;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;font-size:clamp(22px,3.4vw,50px);font-weight:700;text-align:center;padding:20px}
 #fps{font-size:15px;text-shadow:0 1px 3px #000}#bilan li{font-size:19px;margin:6px 0}
@@ -37,8 +40,10 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 <div class="reg">
 <span>Séance</span><div class="r"><button data-o="mode:robot">Robot lance-balles</button><button data-o="mode:match">Match</button><button data-o="mode:cd">Coup droit</button><button data-o="mode:rv">Revers</button><button data-o="mode:alterne">Alterné</button><button data-o="mode:hasard">Au hasard</button></div>
 <span class="ro">Balle sur</span><div class="r ro"><button data-o="lieu:dg">Droite puis gauche</button><button data-o="lieu:milieu">Le milieu</button><button data-o="lieu:cd">Ton coup droit</button><button data-o="lieu:rv">Ton revers</button></div>
+<span class="dg">Distance des balles</span><div class="r dg"><button data-o="ecartBalle:pres">Proches</button><button data-o="ecartBalle:loin">Écartées</button><button data-o="ecartBalle:tresloin">Très écartées</button></div>
+<span class="ro">Nombre de balles</span><div class="r ro"><button data-o="balles:20">20</button><button data-o="balles:40">40</button><button data-o="balles:60">60</button></div>
 <span class="ro">Vitesse</span><div class="r ro"><button data-o="vitesse:ralenti">Ralenti</button><button data-o="vitesse:lent">Lent</button><button data-o="vitesse:normal">Normal</button></div>
-<span class="ro">Tes pas comptent</span><div class="r ro"><button data-o="depl:1">Réels</button><button data-o="depl:2">Doublés</button><button data-o="depl:3">Triplés</button></div>
+<span class="ro">Tes pas comptent</span><div class="r ro"><button data-o="depl:1">Réels</button><button data-o="depl:2">Doublés</button><button data-o="depl:3">Triplés</button><span id="besoin" style="align-self:center"></span></div>
 <label class="ro" for="filmer">Filmer la séance</label><input class="ro" id="filmer" type="checkbox" style="width:24px;height:24px">
 <span class="ma">Niveau</span><div class="r ma"><button data-o="niveau:facile">Facile</button><button data-o="niveau:moyen">Moyen</button><button data-o="niveau:avance">Avancé</button></div>
 <span class="jx">Match en</span><div class="r jx"><button data-o="jeux:1">1 jeu</button><button data-o="jeux:3">3 jeux</button><button data-o="jeux:6">6 jeux</button></div>
@@ -52,11 +57,12 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 <p>Joue sans vraie balle, avec au moins 1,5 m libre autour de toi. L'image de la caméra reste sur ton appareil.</p>
 <h2>Dernières séances</h2><div class="def"><table id="histo" class="don"></table></div></div></div>
 <div id="place" class="pan" hidden><div style="width:100%"><div id="consigne" role="status"></div><p id="suivi"></p><p style="text-align:center"><button id="demarre" class="fort">Commencer</button> <button id="annule">Retour au menu</button></p></div></div>
-<div id="hud" hidden><table id="score"></table><div id="haut"><span id="fps"></span><button id="bpause">Pause</button></div><div id="msg"></div><div id="pas"></div><div id="jauge" hidden><span>Trop tôt</span><i><b></b></i><span>Trop tard</span></div><div id="retour"></div></div>
+<div id="hud" hidden><table id="score"></table><div id="haut"><span id="fps"></span><button id="bpause">Pause</button></div><div id="msg"></div><div id="pas"></div><div id="jauge" hidden><span>Trop tôt</span><i><b></b></i><span>Trop tard</span></div><div id="retour"></div><div id="regle" hidden><div><i class="bord"></i><i class="bord"></i><i class="but"></i><i class="but"></i><i class="mil"></i><b></b></div><span></span></div></div>
 <div id="pause" hidden><div id="ptxt"></div><div class="r"><button id="reprise">Reprendre</button><button id="quitte">Menu</button></div></div>
-<div id="bilan" class="pan" hidden><div class="carte"><h1 id="titre"></h1><div class="def"><table id="detail" class="don"></table></div><ul id="conseils"></ul>
-<div class="r"><button id="rejoue" class="fort">Jouer</button><button id="copier"></button><button id="fichier">Télécharger l'enregistrement</button><button id="versmenu">Menu</button></div><p>Tu peux aussi lever la main au-dessus de la tête pour jouer.</p>
+<div id="bilan" class="pan" hidden><div class="carte"><h1 id="titre"></h1>
+<div class="r" style="margin-bottom:12px"><button id="copier"></button><button id="fichier">Télécharger l'enregistrement</button><button id="rejoue" class="fort">Rejouer</button><button id="versmenu">Menu</button></div><textarea id="copie" readonly hidden aria-label="Texte à copier"></textarea>
+<div class="def"><table id="detail" class="don"></table></div><ul id="conseils"></ul>
 <div id="revoir" hidden><h2>Revoir la séance</h2><video id="film" controls playsinline></video><div class="r"><button data-v="0.25">Très lent</button><button data-v="0.5">Lent</button><button data-v="1">Normal</button><button id="sauve">Télécharger la vidéo</button></div><p>La vidéo reste sur ton appareil tant que tu ne l'envoies pas.</p></div>
 <div class="def"><table id="balles" class="don"></table></div>
 </div></div>
-<script src="app.js?v=mye5nan2"></script></body></html>
+<script src="app.js?v=myebvcaf"></script></body></html>

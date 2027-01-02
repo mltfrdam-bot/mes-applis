@@ -20,3 +20,4 @@ console.log('robot OK');
   const l = [], m = new Montre((e, d) => l.push([e, d])), n = Date.now(), T = performance.now() / 1000; // montre en avance de 3 s ; envois de 400 puis 100 ms
   m.recoit({ env: n + 3000, ev: [{ k: 'pret', t: n + 2900 }] }, n + 400); m.recoit({ env: n + 8000, ev: [{ k: 'coup', t: n + 7500, c: 'R', pic: 900 }] }, n + 5100);
   assert.equal(l[1][1].cote, 'rv'); assert(Math.abs(l[1][1].t - T - 4.6) < 0.05, String(l[1][1].t - T)); console.log('montre OK'); }
+for (const [e, x] of [['pres', 0.8], ['loin', 1.6], ['tresloin', 2.4]]) { const q = new Partie({ mode: 'robot', lieu: 'dg', ecartBalle: e }); q.tick(0); q.tick(2); assert(Math.abs(q.zones[0] - x) < 0.01, e + q.zones); }

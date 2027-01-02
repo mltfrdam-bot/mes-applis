@@ -42,10 +42,11 @@ export function ralentit(s, k) {
   const t0 = s.t0; return { ...s, T: s.T / k, T2: s.T2 / k, tn: s.tn / k, pos: t => s.pos(t0 + (t - t0) * k), tPlan: z => t0 + (s.tPlan(z) - t0) / k };
 }
 export const VITESSES = { ralenti: 0.6, lent: 0.8, normal: 1 }, ZR = -7;
+export const ECARTS = { pres: 1.6, loin: 2.4, tresloin: 3.2 }; // droite puis gauche : distance de la balle au milieu (m)
 
 export class Partie {
-  constructor({ niveau = 'moyen', mode = 'match', jeux = 3, main = 1, retard = { cd: 0.1, rv: 0.1 }, balles = 20, echelle = null, lieu = 'milieu', vitesse = 'lent', depl = 2, autoRetard = false, rnd = Math.random, evt = () => {} }) {
-    Object.assign(this, { mode, jeux, main, retard, balles, echelle, lieu, vitesse, autoRetard, rnd, evt });
+  constructor({ niveau = 'moyen', mode = 'match', jeux = 3, main = 1, retard = { cd: 0.1, rv: 0.1 }, balles = 20, echelle = null, lieu = 'milieu', vitesse = 'lent', depl = 2, ecartBalle = 'pres', autoRetard = false, rnd = Math.random, evt = () => {} }) {
+    Object.assign(this, { mode, jeux, main, retard, balles, echelle, lieu, vitesse, ecartBalle, autoRetard, rnd, evt });
     this.cle = niveau; this.N = { ...NIVEAUX[niveau] };
     if (mode === 'reglage') Object.assign(this.N, { vol: [1.4, 1.4], fenetre: 0.75, pas: 0, gain: 0, effets: 0, large: 1, aide: true });
     if (mode === 'robot') Object.assign(this.N, { fenetre: 0.5, pas: 0, gain: 0.5, effets: 0, aide: true });
@@ -89,7 +90,7 @@ export class Partie {
   // robot : toujours exactement la même balle
   lance(t) {
     this.cote = this.choixCote(); this.st.lances++; this.hors = null; this.besoin = 0;
-    const s = this.signe(this.cote), cx = this.lieu === 'milieu' ? 0 : s * (this.lieu === 'dg' ? 2 : 1) * PORTEE, bz = 7.4, k = (bz - ZR) / (ZJ - ZR);
+    const s = this.signe(this.cote), cx = this.lieu === 'milieu' ? 0 : s * (this.lieu === 'dg' ? ECARTS[this.ecartBalle] : PORTEE), bz = 7.4, k = (bz - ZR) / (ZJ - ZR);
     this.balle = ralentit(trajectoire({ x: 0, y: 1, z: ZR }, cx * k, bz, 1.15, 'plat', t), VITESSES[this.vitesse]);
     this.tc = this.balle.tPlan(ZJ); this.contact = this.balle.pos(this.tc);
     this.zones = this.lieu === 'milieu' ? [-PORTEE, PORTEE] : [this.contact.x - s * PORTEE]; // où se placer
