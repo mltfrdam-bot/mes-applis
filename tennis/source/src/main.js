@@ -1,0 +1,165 @@
+import { Partie, NIVEAUX, conseils, mediane } from './partie.js';
+import { Geste, BUSTE_M } from './geste.js';
+import { Scene } from './scene.js';
+import { Camera, chargeIA } from './camera.js';
+const $ = id => document.getElementById(id);
+const lis = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const ecris = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
+const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
+const opt = Object.assign({ niveau: 'moyen', mode: 'match', main: 1, cam: 'avant', jeux: 3, seuil: 5, voix: true, retard: null }, lis('tennis-tv-opt', {}));
+const scene = new Scene($('jeu')), cam = new Camera($('video'));
+let partie = null, geste = null, ecran = 'menu', pause = null, ref = null, sansCam = false, absent = 0, pretDepuis = 0, debut = 0, depl = 0, dernX = null, derTemps = 0, bloqueLeve = false;
+const T = () => performance.now() / 1000;
+const MODES = { match: 'Match', cd: 'Coup droit', rv: 'Revers', alterne: 'Alterné', hasard: 'Au hasard', reglage: 'Réglage du retard' };
+
+// ---------- son ----------
+let ac; const son = (f, d, v, type = 'triangle', bruit = 0) => {
+  if (!ac) return; const t = ac.currentTime, g = ac.createGain(); g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(0.001, t + d); g.connect(ac.destination);
+  const o = ac.createOscillator(); o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f * 0.5, t + d); o.connect(g); o.start(t); o.stop(t + d);
+  if (bruit) { const n = ac.sampleRate * d | 0, b = ac.createBuffer(1, n, ac.sampleRate), x = b.getChannelData(0); for (let i = 0; i < n; i++) x[i] = (Math.random() * 2 - 1) * (1 - i / n) * bruit; const s = ac.createBufferSource(); s.buffer = b; s.connect(g); s.start(); }
+};
+const dit = s => { if (!opt.voix || !window.speechSynthesis) return; speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(s); u.lang = 'fr-FR'; u.rate = 1.1; speechSynthesis.speak(u); };
+
+// ---------- menus ----------
+function montre(e) { ecran = e; for (const n of ['menu', 'place', 'bilan']) $(n).hidden = n !== e; $('hud').hidden = e !== 'jeu'; $('vue').hidden = sansCam || e === 'menu' || e === 'bilan'; $('vue').className = e; $('pause').hidden = true; }
+function choix() {
+  document.querySelectorAll('[data-o]').forEach(b => { const [k, v] = b.dataset.o.split(':'); b.classList.toggle('on', String(opt[k]) === v); });
+  $('seuil').value = 13 - opt.seuil; $('voix').checked = opt.voix;
+  $('retard').textContent = opt.retard ? `Retard réglé : coup droit ${Math.round(opt.retard.cd * 1000)} ms, revers ${Math.round(opt.retard.rv * 1000)} ms.` : 'Retard pas encore réglé. Commence par là la première fois.';
+  const h = lis('tennis-tv-seances', []).slice(-10).reverse();
+  $('histo').innerHTML = h.length ? '<tr><th>Date</th><th>Séance</th><th>Résultat</th><th>Coup droit</th><th>Revers</th><th>Échange</th></tr>' + h.map(s => `<tr><td>${new Date(s.debut).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</td><td>${MODES[s.mode]}, ${NIVEAUX[s.niveau].nom.toLowerCase()}</td><td>${s.score || '-'}</td><td>${pc(s.cd)}</td><td>${pc(s.rv)}</td><td>${s.echange_max || '-'}</td></tr>`).join('') : '<tr><td>Aucune séance pour le moment.</td></tr>';
+}
+const pc = s => s.n ? `${s.ok}/${s.n} (${Math.round(s.ok / s.n * 100)} %)` : '-';
+document.addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (!b) return; const [k, v] = b.dataset.o.split(':'); opt[k] = isNaN(v) ? v : +v; ecris('tennis-tv-opt', opt); choix(); });
+$('seuil').oninput = e => { opt.seuil = 13 - e.target.value; ecris('tennis-tv-opt', opt); };
+$('voix').onchange = e => { opt.voix = e.target.checked; ecris('tennis-tv-opt', opt); };
+async function cameras() { try { const l = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label); if (l.length < 2 || mobile) return; $('cams').innerHTML = l.map(d => `<button data-o="cam:${d.deviceId}">${d.label.replace(/[<>&]/g, '')}</button>`).join(''); choix(); } catch {} }
+
+// ---------- lancement ----------
+let modeCourant = 'match', verrou;
+async function prepare(mode, sans) {
+  modeCourant = mode; sansCam = sans; ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+  try { await document.documentElement.requestFullscreen?.(); if (mobile) await screen.orientation?.lock?.('landscape'); } catch {}
+  try { verrou = await navigator.wakeLock?.request('screen'); } catch {}
+  geste = new Geste({ main: opt.main, seuil: opt.seuil }); scene.main = null; partie = null;
+  if (sans) return joue();
+  montre('place'); pretDepuis = 0; bloqueLeve = true;
+  try {
+    consigne("Chargement de l'analyse du mouvement…"); const ia = chargeIA(); await cam.ouvre(opt.cam).catch(e => { throw { cam: e }; }); cameras(); await ia;
+  } catch (e) {
+    console.error(e); const n = e.cam?.name;
+    consigne(!navigator.mediaDevices ? "La caméra est bloquée ici : ouvre le jeu depuis une adresse https ou directement sur l'ordinateur." : n === 'NotAllowedError' ? "Caméra refusée : autorise-la dans la barre d'adresse, puis recommence." : e.cam ? 'Caméra introuvable ou déjà utilisée par une autre appli.' : "L'analyse du mouvement n'a pas pu démarrer sur cet appareil.");
+  }
+}
+const consigne = s => { if ($('consigne').textContent !== s) $('consigne').textContent = s; };
+function joue() {
+  montre('jeu'); pause = null; absent = 0; depl = 0; dernX = null; debut = Date.now(); ref = geste?.pos?.corps ?? 0; bloqueLeve = true;
+  const ret = sansCam ? { cd: 0, rv: 0 } : opt.retard || { cd: 0.12, rv: 0.12 };
+  partie = new Partie({ niveau: opt.niveau, mode: modeCourant, jeux: opt.jeux, main: opt.main, retard: { ...ret }, balles: modeCourant === 'reglage' ? 14 : 20, evt: evenement });
+  message(modeCourant === 'reglage' ? 'Frappe quand la balle est dans le cercle' : MODES[modeCourant], 2); $('retour').textContent = ''; score();
+}
+cam.quand = (pts, ratio, t) => {
+  dessine(pts); if (!geste) return;
+  if (!pts) { geste.leve = 0; if (ecran === 'place') { pretDepuis = 0; consigne('Place-toi devant la caméra, à 2 ou 3 mètres.'); } geste.complet = false; return; }
+  const g = geste.ajoute(pts, ratio, t), maint = T(), leve = geste.leve && t - geste.leve > 0.8;
+  if (!geste.leve) bloqueLeve = false;
+  if (ecran === 'place') {
+    if (!geste.complet) { pretDepuis = 0; consigne('Recule un peu : je dois voir tes épaules et tes hanches.'); }
+    else { pretDepuis ||= maint; consigne('Parfait. Lève la main pour commencer.'); if (leve && !bloqueLeve && maint - pretDepuis > 0.7) joue(); }
+  } else if (ecran === 'bilan') { if (leve && !bloqueLeve) { geste.leve = 0; joue(); } }
+  else if (ecran === 'jeu' && geste.complet) {
+    absent = 0; scene.main = geste.pos;
+    if (pause) { if (pause.auto || (leve && !bloqueLeve)) reprend(); return; }
+    const c = geste.pos.corps; partie.pas = (c - ref) / 0.5;
+    if (dernX === null) dernX = c; else if (Math.abs(c - dernX) > 0.08) { depl += Math.abs(c - dernX); dernX = c; }
+    // recentrage lent entre les points
+    if (partie.phase === 'attente') ref += (c - ref) * 0.03;
+    if (g) partie.frappe(g, maint);
+  }
+};
+function metPause(auto) { if (pause || ecran !== 'jeu' || partie.fini) return; pause = { t: T(), auto }; bloqueLeve = true; $('pause').hidden = false; $('ptxt').textContent = auto ? 'Je ne te vois plus. Reviens devant la caméra pour reprendre.' : 'Pause. Lève la main pour reprendre.'; }
+function reprend() { const d = T() - pause.t; pause = null; $('pause').hidden = true; partie.decale(d); scene.advCoup += d; rebond += d; }
+
+// ---------- déroulé ----------
+let rebond = 1e18, msgFin = 0;
+function message(s, d = 1.6) { $('msg').textContent = s; msgFin = T() + d; }
+const ACC = { lift: 'liftée', slice: 'coupée', plat: 'à plat' };
+function evenement(e, d) {
+  const t = T();
+  if (e === 'frappeAdv') { son(210, 0.12, 0.25, 'triangle', 0.5); scene.advCoup = t - 0.15; prevoitRebond(); }
+  else if (e === 'frappeJoueur') {
+    son(160 + d.q * 90, 0.16, 0.6, 'triangle', 0.9); prevoitRebond();
+    const f = partie.N.fenetre, tps = Math.abs(d.dt) < f * 0.3 ? 'bon timing' : d.dt < 0 ? 'un peu tôt' : 'un peu tard';
+    $('retour').textContent = [d.cote === 'cd' ? 'Coup droit' : 'Revers', ACC[d.effet], tps, `≈ ${Math.round(d.kmh)} km/h`].join(' · ') + (!d.bonCote ? ` · il fallait un ${d.attendu === 'cd' ? 'coup droit' : 'revers'}` : d.ecart > 0.9 && partie.N.gain ? ' · trop loin de la balle' : '');
+    if (modeCourant === 'reglage') message(`${partie.st.cd.n + partie.st.rv.n} / ${partie.balles}`);
+  } else if (e === 'rate') $('retour').textContent = d.tropTot ? 'Geste trop tôt' : 'Pas touchée';
+  else if (e === 'point') {
+    rebond = 1e18; if (!d.muet) message(d.jeu ? (d.qui ? "Jeu pour l'adversaire" : 'Jeu pour toi !') : d.texte, 2);
+    if (modeCourant === 'match') { const [a, b] = partie.score(), q = { '0': 'zéro', 'Av.': 'avantage' }; dit(d.jeu ? (d.qui ? 'Jeu adversaire' : 'Jeu, bien joué') : a === 'Av.' ? 'Avantage pour toi' : b === 'Av.' ? 'Avantage adversaire' : a === b ? (a === '40' ? 'Égalité' : `${q[a] || a} partout`) : `${q[a] || a}, ${q[b] || b}`); }
+    score();
+  } else if (e === 'fin') setTimeout(bilan, 1800);
+}
+const prevoitRebond = () => queueMicrotask(() => { const b = partie.balle; rebond = b && !b.filet ? b.t0 + b.T : 1e18; });
+function score() {
+  const p = partie, [a, b] = p.score();
+  $('score').innerHTML = p.mode === 'match' ? `<tr><td>Toi</td><td>${p.jx[0]}</td><td class="p">${a}</td></tr><tr><td>Adversaire</td><td>${p.jx[1]}</td><td class="p">${b}</td></tr>`
+    : `<tr><td>${MODES[p.mode]}</td><td class="p">${p.st.cd.ok + p.st.rv.ok} / ${p.st.cd.n + p.st.rv.n}</td></tr>`;
+}
+let seance;
+function bilan() {
+  if (!partie?.fini || ecran !== 'jeu') return;
+  const p = partie, s = p.st; bloqueLeve = true;
+  if (p.mode === 'reglage') {
+    const a = p.ecarts.cd, b = p.ecarts.rv, ok = a.length >= 3 && b.length >= 3, r = l => Math.max(-0.1, Math.min(0.6, mediane(l)));
+    if (ok) { opt.retard = { cd: r(a), rv: r(b) }; ecris('tennis-tv-opt', opt); }
+    $('titre').textContent = ok ? 'Réglage terminé' : 'Réglage à refaire';
+    $('detail').innerHTML = ok ? '' : ''; $('conseils').innerHTML = `<li>${ok ? 'Le jeu est calé sur tes gestes et ta TV. Refais ce réglage si tu changes de TV, de câble ou de caméra.' : `Je n'ai reconnu que ${a.length} coups droits et ${b.length} revers. Fais des gestes amples, avec plus de lumière, ou augmente la sensibilité dans le menu.`}</li>`;
+    $('copier').hidden = true; if (ok) modeCourant = opt.mode; montre('bilan'); return;
+  }
+  const c = x => ({ n: x.n, ok: x.ok, lift: x.lift, slice: x.slice, plat: x.plat });
+  // format prévu pour le Journal d'activité
+  seance = { v: 1, appli: 'tennis-tv', act: 'Tennis TV', debut: new Date(debut).toISOString(), duree_s: Math.round((Date.now() - debut) / 1000), mode: p.mode, niveau: p.cle, score: p.mode === 'match' ? p.jx.join('-') : '', cd: c(s.cd), rv: c(s.rv), echange_max: p.mode === 'match' ? s.echangeMax : 0, depl_m: Math.round(depl) };
+  if (!sansCam) ecris('tennis-tv-seances', [...lis('tennis-tv-seances', []), seance]);
+  $('titre').textContent = p.mode === 'match' ? `${p.fini === 'gagne' ? 'Gagné' : 'Perdu'} ${p.jx.join(' - ')}` : 'Série terminée';
+  const l = (n, f) => `<tr><td>${n}</td><td>${f(s.cd)}</td><td>${f(s.rv)}</td></tr>`;
+  const te = x => { const m = mediane(x.dt); return m === null ? '-' : Math.abs(m) < 0.03 ? 'juste' : `${Math.round(Math.abs(m) * 1000)} ms ${m < 0 ? 'trop tôt' : 'en retard'}`; };
+  $('detail').innerHTML = '<tr><th></th><th>Coup droit</th><th>Revers</th></tr>' + l('Réussite', pc) + l('Balles manquées', x => x.rates) + l('Liftées / à plat / coupées', x => `${x.lift} / ${x.plat} / ${x.slice}`) + l('Timing habituel', te)
+    + `<tr><td>Durée</td><td colspan="2">${Math.floor(seance.duree_s / 60)} min ${seance.duree_s % 60} s</td></tr>` + (seance.echange_max ? `<tr><td>Plus long échange</td><td colspan="2">${seance.echange_max} de tes frappes</td></tr>` : '') + (sansCam ? '' : `<tr><td>Déplacements latéraux</td><td colspan="2">environ ${seance.depl_m} m</td></tr>`);
+  $('conseils').innerHTML = conseils(s, p.cle).map(x => `<li>${x}</li>`).join(''); $('copier').hidden = false; $('copier').textContent = '📋 Copier la séance'; montre('bilan');
+}
+function menu() { cam.ferme(); verrou?.release?.(); partie = null; pause = null; sansCam = false; choix(); montre('menu'); if (document.fullscreenElement) document.exitFullscreen(); }
+$('go').onclick = () => prepare(opt.mode, false); $('regler').onclick = () => prepare('reglage', false); $('essai').onclick = () => prepare(opt.mode, true);
+$('rejoue').onclick = joue; $('versmenu').onclick = $('annule').onclick = $('quitte').onclick = menu; $('bpause').onclick = () => metPause(false); $('reprise').onclick = () => pause && reprend();
+$('copier').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(seance)); $('copier').textContent = 'Copié'; } catch { $('copier').textContent = 'Copie impossible ici'; } };
+addEventListener('keydown', e => {
+  if (ecran !== 'jeu' || e.repeat) return; if (e.code === 'Space') { e.preventDefault(); return pause ? reprend() : metPause(false); }
+  const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!k || !sansCam || pause) return;
+  const c = k === opt.main ? 'cd' : 'rv'; frappeTouche(c, k);
+});
+function frappeTouche(c, k) { scene.elan = T(); scene.elanS = k; partie.pas = partie.N.gain ? partie.besoin / partie.N.gain : 0; partie.frappe({ t: T(), cote: c, vitesse: 10, montee: 0.6 }, T()); }
+$('jeu').addEventListener('pointerdown', e => { if (sansCam && partie && !pause && ecran === 'jeu') { const k = e.clientX > innerWidth / 2 ? 1 : -1; frappeTouche(k === opt.main ? 'cd' : 'rv', k); } });
+addEventListener('resize', () => scene.taille());
+document.addEventListener('visibilitychange', async () => { if (document.hidden) metPause(false); else if (ecran !== 'menu') try { verrou = await navigator.wakeLock?.request('screen'); } catch {} });
+
+// ---------- images ----------
+const OS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+function dessine(pts) {
+  const c = $('points'), g = c.getContext('2d'), v = $('video'); if (c.width !== v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; }
+  g.clearRect(0, 0, c.width, c.height); if (!pts) return; g.lineWidth = 6; g.lineCap = 'round'; g.strokeStyle = '#ffd21f';
+  for (const [a, b] of OS) if ((pts[a].visibility ?? 1) > 0.4 && (pts[b].visibility ?? 1) > 0.4) { g.beginPath(); g.moveTo(pts[a].x * c.width, pts[a].y * c.height); g.lineTo(pts[b].x * c.width, pts[b].y * c.height); g.stroke(); }
+  const m = pts[opt.main > 0 ? 16 : 15]; g.fillStyle = '#e5342c'; g.beginPath(); g.arc(m.x * c.width, m.y * c.height, 12, 0, 7); g.fill();
+}
+function boucle() {
+  requestAnimationFrame(boucle); const t = T(), dt = Math.min(0.1, t - derTemps); derTemps = t;
+  if (ecran === 'jeu' && partie) {
+    if (!sansCam && !pause && !geste.complet) { absent += dt; if (absent > 2.5) metPause(true); }
+    if (!pause) {
+      partie.tick(t); if (t >= rebond) { rebond = 1e18; son(95, 0.1, 0.35, 'sine', 0.25); }
+      const b = partie.phase === 'versJoueur' && partie.N.gain ? partie.besoin : 0; $('pas').textContent = Math.abs(b) > 0.45 ? (b > 0 ? 'Un pas à droite ▶' : '◀ Un pas à gauche') : '';
+    }
+    if (t > msgFin) $('msg').textContent = ''; $('fps').textContent = sansCam ? '' : `${Math.round(cam.fps)} images/s`;
+  }
+  scene.image(partie, pause ? pause.t : t, dt, opt.main);
+}
+window.__tennis = { get partie() { return partie; }, get geste() { return geste; }, cam, opt };
+choix(); montre('menu'); boucle();
