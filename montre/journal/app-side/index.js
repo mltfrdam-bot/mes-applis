@@ -17,6 +17,7 @@ AppSideService(
     onDestroy() {},
     onRequest(req, res) {
       if (req.method === 'notes') this.appel('post', '/montre', { notes: req.params.notes }, 0, [], res)
+      else if (req.method === 'jeu') this.appel('post', '/jeu', req.params, 0, [], res)   // 🎮 1.8.0 : jeu Tennis TV
       else if (req.method === 'favoris') this.appel('get', '/favoris', null, 0, [], res)
       else if (req.method === 'reps') this.appel('post', '/reps', req.params, 0, [], res)   // 🏋️ 2.3.0 : comptage au poignet
       else if (req.method === 'coups') this.appel('get', '/coups', null, 0, [], res)   // 🎾 2.2.0 : modele des gestes

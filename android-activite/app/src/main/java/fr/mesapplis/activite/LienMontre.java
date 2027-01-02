@@ -64,14 +64,18 @@ public class LienMontre {
         }
         String[] lignes = tete.toString("UTF-8").split("\r?\n");
         String ligne1 = lignes.length > 0 ? lignes[0] : "";
-        int longueur = 0;
+        int longueur = 0; String origine = "";
+        for (String l : lignes) if (l.toLowerCase().startsWith("origin:")) origine = l.substring(7).trim();
         for (String l : lignes) if (l.toLowerCase().startsWith("content-length:")) { try { longueur = Integer.parseInt(l.substring(15).trim()); } catch (Exception ignored) {} }
         longueur = Math.max(0, Math.min(longueur, 400000));   // ⌚ 1.3.0 : une sortie de la montre (2 h ≈ 15 ko)
         byte[] buf = new byte[longueur]; int lu = 0;
         while (lu < longueur) { int n = in.read(buf, lu, longueur - lu); if (n < 0) break; lu += n; }
         String corps = new String(buf, 0, lu, StandardCharsets.UTF_8).trim();
         String rep;
-        if (ligne1.startsWith("POST /montre") && (corps.contains("\"type\":\"coup\"") || corps.contains("\"type\":\"coupL\""))) {   // 🎾 enregistreur de coups : gros paquets, gardés à part
+        if (JeuTv.pourJeu(ligne1)) {   // 🎮 jeu Tennis TV : coups de la montre, en mémoire seulement
+            if (ligne1.startsWith("POST")) { String m; try { m = new org.json.JSONObject(corps).toString(); } catch (Exception e) { m = null; } rep = m == null ? "{\"ok\":false}" : JeuTv.recevoir(m, System.currentTimeMillis()); }
+            else rep = ligne1.startsWith("GET") ? JeuTv.lire(JeuTv.depuis(ligne1), 5000) : "{}";
+        } else if (ligne1.startsWith("POST /montre") && (corps.contains("\"type\":\"coup\"") || corps.contains("\"type\":\"coupL\""))) {   // 🎾 enregistreur de coups : gros paquets, gardés à part
             rep = EnregCoups.recevoir(app, corps);
             if (corps.contains("\"type\":\"coupL\"")) { ServiceSeance.montreContact(EnregCoups.plusRecente(corps)); ServiceSeance.montreDelaiCourt(corps.contains("\"mini\":1")); if (EnregCoups.finie(corps)) ServiceSeance.montreFinie(); }   // ⌚ essai 135 : la montre compte dans cette séance
         } else if (ligne1.startsWith("POST /montre")) {
@@ -109,7 +113,7 @@ public class LienMontre {
         }
         byte[] b = rep.getBytes(StandardCharsets.UTF_8);
         OutputStream out = s.getOutputStream();
-        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + b.length + "\r\nConnection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(("HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\nContent-Length: " + b.length + "\r\n" + JeuTv.entetes(ligne1, origine) + "Connection: close\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.write(b);
         out.flush();
     }

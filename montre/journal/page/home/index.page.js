@@ -1,4 +1,4 @@
-// ⌚ Mini-appli « Journal » 1.7.0 (02/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.8.0 (02/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
@@ -17,6 +17,7 @@
 //    1.6.0 : ecran allume, retour tout seul et coupures pour TOUS les sports (muscu, pompes et tennis aussi ; avant, la muscu s'eteignait
 //    apres 10 minutes). Cause de chaque coupure, numero de version a l'accueil et dans le rapport, glissement du doigt ignore pendant un sport.
 //    1.7.0 : tout ce que faisait « Noter » : eau 10/15/20 cl, favoris du carnet (Manger), poids et tension (Sante), score du tennis, cacahuetes.
+//    1.8.0 : page « Jeu TV » pour le jeu Tennis TV : chaque coup part tout de suite, et « pret » quand le bras est a l'horizontale. Rien n'est garde.
 //  - Boire : pendant un sport, eau, erable, raisins 5 par 5, cacahuetes 3 par 3 ; hors sport, eau 10/15/20 cl. Une prise peut etre annulee.
 // Une seance lancee sur le telephone ouvre la bonne page toute seule (une fois). Textes sans accents (police de la montre).
 // Les calculs sont dans utils/ : copies identiques de montre/velo-essai/utils (egalite testee par activite/tests/test-montre-journal.js).
@@ -31,6 +32,8 @@ import { LocalStorage } from '@zos/storage'
 import * as CO from '../../utils/coups'
 import * as MU from '../../utils/muscu'
 import * as SC from '../../utils/score'
+import * as RE from '../../utils/reconnaitre'
+import * as PR from '../../utils/pret'
 
 const VERT = 0x2e7d32, GRIS = 0x37474f, ROUGE = 0xc62828, BLEU = 0x1565c0, ORANGE = 0xb45f00, VIOLET = 0x6a1b9a, BRUN = 0x795548, SARCELLE = 0x00695c
 const REPRISE = 4 * 3600e3, GORGEE = 50
@@ -52,13 +55,15 @@ let rep = null, R = null, repVal = null, repOrdre = 0, repMsg = '', repEnvoi = f
 // ressenti : memes choix que sur le telephone (N.DIFF et N.RESSENTI dans activite/noyau.js)
 const DIFFS = ['Tres facile', 'Facile', 'Moyen', 'Difficile', 'Tres difficile'], EFFORTS = ['Tres facile', 'Facile', 'Moyen', 'Dur', 'A fond'], TEINTES = [0x2e7d32, 0x558b2f, 0x8a6d00, 0xb45f00, 0xc62828]
 let choixMs = 0
+// 🎮 jeu Tennis TV : { re, pr, der, n, dit, quand, att : messages a envoyer, enc, encMs, no, ko }
+let jeu = null
 // fantome, boisson
 let signe = 0, dernierePrise = null, boireMs = 0
 let acc = null, gyro = null
 // cardio : cT = derniere mesure de la ceinture, mT = du capteur de la montre (heure de la montre)
 const FC_VIEUX = 15000, FC_COUL = [0x8fb3e0, 0x6fd08a, 0xf0c54d, 0xff944a, 0xff6050]
 let coeur = null, cV = 0, cT = 0, mV = 0, mT = 0, fcMax = 185
-const VERSION = '1.7.0'
+const VERSION = '1.8.0'
 // seance suivie (« course » : tous les sports depuis 1.6.0) : { debut, act, vu : dernier mot du telephone, der : page vue vivante, pause, n, l : coupures }
 const COURSES = ['footing', 'marche', 'salon'], COUPURE = 5000, PERDU = 30 * 60000
 let toucheMs = 0      // dernier bouton de la montre touche
@@ -129,6 +134,7 @@ function surMesure() {
   try { a = acc ? acc.getCurrent() : null; g = gyro ? gyro.getCurrent() : null } catch (e) {}
   if (ten) { const x = CO.mesure(ten, t, a, g); if (x && ((pas && pas.dep) || ter)) { ten.tot[x.code]--; ten.cours.pop() } else if (x && app && app.l.length < VRAIS[app.c][2]) { app.l.push([Math.round(x.t), x.pic].concat(x.v)); vibrer(50) } }   // pendant l'apprentissage des pas, un geste du bras n'est pas un coup
   else if (rep) MU.mesure(rep, t, a, g)
+  else if (jeu && page) page.jeuMesure(t, a, g)
   if (page && t - battu > 1500) page.battre()      // ecran eteint : si la montre arrete le minuteur, les mesures prennent le relais
 }
 function surAcc() { if (!gyro) surMesure() }
@@ -171,7 +177,7 @@ Page(
       try {
         page = this; ecran = 'accueil'; cle = ''; retourAnnuler()
         try { geste.onKey({ callback: () => { toucheMs = Date.now(); return false } }) } catch (e) {}                                    // on note l'heure, le bouton marche comme d'habitude
-        try { geste.onGesture({ callback: () => !!course && ecran !== 'accueil' }) } catch (e) {}      // pendant un sport, glisser le doigt (ou la manche) ne ferme plus la page
+        try { geste.onGesture({ callback: () => (!!course || !!jeu) && ecran !== 'accueil' }) } catch (e) {}      // pendant un sport, glisser le doigt (ou la manche) ne ferme plus la page
         const g = lire('ten', null); course = lire('course', null)
         if (g && Date.now() - g.der < REPRISE) { ten = CO.reprendre(g, Date.now(), modele); ten.enPause = false; if (course) courseVivante(Date.now()); capteursOui(); lumiere('allume'); ecran = 'tennis' }
         else {
@@ -189,7 +195,7 @@ Page(
     onPause() { this.finirChoix(); if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } if (course && !course.pause) { courseDepart('p'); course.pause = Date.now(); courseEcrire(course.pause) } },
     onDestroy() {
       if (minuteur) { clearInterval(minuteur); minuteur = null }
-      this.testsSauver(); this.finirChoix()
+      this.testsSauver(); this.finirChoix(); jeu = null
       if (ten) { this.garderTen(); ten = null } pas = null
       if (rep) this.repFin()
       capteursNon(); coeurNon(); page = null
@@ -212,6 +218,7 @@ Page(
       if (ter) this.terTic(now)
       if (app && app.l.length >= VRAIS[app.c][2]) this.appFin()
       if (modRelire.length && now >= modRelire[0]) { modRelire.shift(); this.modele() }
+      if (jeu) { this.jeuEnvoyer(now); if (now - lumiereMs >= 240000) lumiere('allume') }
       if (rep) { if (rep.actif) MU.paquet(rep, now, false); this.repLive() } else this.repVider()
       this.envoyer(now)
       if (now - demMs >= (rep ? 900 : 2900)) this.demander(now)
@@ -234,6 +241,7 @@ Page(
     recevoir(r) {
       if (r.test) return                                 // 🧪 Test montre : c'est pour la page dans le sport Zepp
       const now = Date.now(), tennis = !!r.seance && r.act === 'tennis'
+      if (jeu && r.seance) this.jeuFin()                 // une vraie seance passe avant le jeu
       etat = r; if (r.reps) { r.reps.lu = now }
       if (r.fcMax > 100) fcMax = r.fcMax
       if (r.fc > 30 && r.fcAge >= 0) { cV = r.fc; cT = now - r.fcAge }
@@ -298,7 +306,7 @@ Page(
       const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb + this.repDemande() : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise + '/' + this.boireSport() : '', no, ecran === 'pas' ? (pas ? pas.i : 'non') : '', ecran === 'terrain' ? (ter ? ter.i + '/' + !!ter.top + '/' + ter.faits.length : 'non') : '', ecran === 'coups' ? (app ? app.c : 'non') : ''].join('|')
       if (c === cle) return
       cle = c; vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {}
-      if (!ten && !rep) { const m = course ? 'allume' : ecran === 'fantome' ? 'veille' : ecran === 'mesure' ? 'mesure' : ''; if (m !== ecranMode) lumiere(m) }
+      if (!ten && !rep) { const m = course || jeu ? 'allume' : ecran === 'fantome' ? 'veille' : ecran === 'mesure' ? 'mesure' : ''; if (m !== ecranMode) lumiere(m) }
       this['v_' + ecran]()
     },
     maj() { const f = this['m_' + ecran]; if (f && vue.length) f.call(this, Date.now()) },
@@ -309,11 +317,42 @@ Page(
       B(62, 104, 172, 88, 32, VERT, ten ? 'Tennis\nen cours' : 'Tennis', () => this.versTennis()); B(246, 104, 172, 88, 32, ORANGE, 'Muscu', () => this.aller('muscu'))
       B(62, 198, 172, 88, 32, VIOLET, 'Fantome', () => this.aller('fantome')); B(246, 198, 172, 88, 32, BLEU, 'Boire', () => this.aller('boire'))
       B(62, 292, 172, 88, 32, BRUN, 'Manger', () => { pageFav = 0; this.carnet(); this.aller('manger') }); B(246, 292, 172, 88, 32, SARCELLE, 'Sante', () => { this.carnet(); this.aller('sante') })
-      w.att = T(110, 388, 260, 30, 22, 0x9e9e9e, ''); T(140, 420, 200, 28, 20, 0x9e9e9e, 'Version ' + VERSION)
+      B(140, 386, 200, 46, 26, VERT, 'Jeu TV', () => this.jeuDebut())
+      w.att = T(130, 433, 220, 22, 18, 0x9e9e9e, ''); T(165, 454, 150, 20, 16, 0x9e9e9e, 'Version ' + VERSION)
     },
     m_accueil() {
       dire(w.lien, this.lien()); teinte(w.lien, ko >= 2 ? 0xffb300 : vuTel ? 0x81c784 : 0x9e9e9e)
       dire(w.aide, ko >= 2 ? 'Ouvre Zepp et le Journal' : ''); const n = this.enAttente(); dire(w.att, n ? n + ' en attente' : '')
+    },
+
+    /* ---------- 🎮 jeu Tennis TV : rien n'est garde, un coup trop vieux est jete ---------- */
+    jeuDebut() { if (ten || rep || course) { this.aller(ten ? 'tennis' : rep ? 'muscu' : 'fantome'); return } jeu = { re: RE.nouveau(modele), pr: PR.nouveau(), der: 0, n: 0, dit: '', quand: 0, att: [], enc: false, encMs: 0, no: 0, ko: 0 }; capteursOui(); this.aller('jeu') },
+    jeuFin() { jeu = null; capteursNon(); if (ecran === 'jeu') this.aller('accueil') },
+    jeuMesure(t, a, g) {
+      if (t - jeu.der < 15) return
+      jeu.der = t
+      const c = RE.mesure(jeu.re, t, a, g)
+      if (c) { jeu.n++; jeu.dit = { D: 'Coup droit', R: 'Revers', S: 'Service', A: 'Autre geste' }[c.code]; jeu.quand = t; jeu.att.push({ k: 'coup', t: c.t, c: c.code, pic: c.pic, sur: c.sur }) }
+      const p = PR.mesure(jeu.pr, t, a, g)
+      if (p) { jeu.dit = 'Pret'; jeu.quand = t; jeu.att.push({ k: 'pret', t }); vibrer(60) }
+      if (c || p) { this.jeuEnvoyer(t); this.maj() }
+    },
+    jeuEnvoyer(now) {
+      const j = jeu; j.att = j.att.filter((x) => now - x.t < 6000)
+      if (!j.att.length || (j.enc && now - j.encMs < 3000)) return
+      j.enc = true; j.encMs = now; const no = ++j.no, ev = j.att; j.att = []
+      const fini = (bon) => { if (no !== j.no) return; j.enc = false; j.ko = bon ? 0 : j.ko + 1; if (jeu === j) { this.maj(); if (j.att.length) this.jeuEnvoyer(Date.now()) } }
+      try { this.request({ method: 'jeu', params: { env: Date.now(), ev } }).then((r) => fini(!!(r && r.ok))).catch(() => fini(false)) } catch (e) { fini(false) }
+    },
+    v_jeu() {
+      T(130, 40, 220, 40, 30, 0x9e9e9e, 'Jeu TV'); w.dit = T(40, 96, 400, 90, 52, 0xffffff, ''); w.nb = T(60, 190, 360, 50, 34, 0xffd54f, ''); w.info = T(60, 246, 360, 70, 24, 0x9e9e9e, '', true)
+      B(140, 334, 200, 80, 34, 0x8e2424, 'Arreter', () => this.jeuFin())
+    },
+    m_jeu(now) {
+      if (!jeu) return
+      dire(w.dit, jeu.dit && now - jeu.quand < 4000 ? jeu.dit : 'Bras en place'); dire(w.nb, jeu.n + (jeu.n > 1 ? ' coups' : ' coup'))
+      const mal = !gyro || !acc ? 'Capteurs refuses' : jeu.ko || ko >= 2 ? 'Telephone absent. Ouvre Zepp et le Journal' : ''
+      dire(w.info, mal || 'Avant-bras a l\'horizontale, immobile, pour demarrer'); teinte(w.info, mal ? 0xffb300 : 0x9e9e9e)
     },
 
     /* ---------- 🎾 tennis ---------- */

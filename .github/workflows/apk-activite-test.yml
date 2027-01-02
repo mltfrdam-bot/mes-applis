@@ -89,6 +89,8 @@ jobs:
         run: node activite/tests/test-tennis-ext.js
       - name: Tester ⌚ la mini-appli Journal de la montre (fausse montre)
         run: node activite/tests/test-montre-journal.js
+      - name: Tester 🎮 le lien avec le jeu Tennis TV
+        run: node activite/tests/test-jeu-tv.js
       - name: Tester 💬 le ressenti noté sur la montre
         run: node activite/tests/test-ressenti-montre.js
       - name: Tester 📐 le test Terrain et 🎾 l'apprentissage avec de vraies balles
