@@ -52,17 +52,17 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 <label for="seuil">Sensibilité</label><input id="seuil" type="range" min="4" max="11" step="0.5">
 <label for="voix">Score à voix haute</label><input id="voix" type="checkbox" style="width:24px;height:24px">
 </div>
-<div class="r" style="margin-top:20px"><button id="go" class="fort">Jouer</button><button id="enreg">Enregistrer mes coups</button><button id="regler">Régler le retard</button><button id="essai">Essayer sans caméra</button></div>
+<div class="r" style="margin-top:20px"><button id="go" class="fort">Jouer</button><button id="enreg">Enregistrer mes coups</button><button id="regler">Régler le retard</button><button id="marques">Placer mes marques</button><button id="essai">Essayer sans caméra</button></div>
 <p id="retard"></p><p id="montre"><button id="bmontre">Utiliser ma montre</button> <span id="emontre"></span></p><p>Sans caméra : touche ← ou →, ou touche le côté gauche ou droit de l'écran.</p>
 <p>Joue sans vraie balle, avec au moins 1,5 m libre autour de toi. L'image de la caméra reste sur ton appareil.</p>
 <h2>Dernières séances</h2><div class="def"><table id="histo" class="don"></table></div></div></div>
-<div id="place" class="pan" hidden><div style="width:100%"><div id="consigne" role="status"></div><p id="suivi"></p><p style="text-align:center"><button id="demarre" class="fort">Commencer</button> <button id="annule">Retour au menu</button></p></div></div>
+<div id="place" class="pan" hidden><div style="width:100%"><div id="consigne" role="status"></div><p id="suivi"></p><p style="text-align:center"><button id="demarre" class="fort">Commencer</button> <button id="msaute" hidden>Je ne peux pas reculer plus</button> <button id="annule">Retour au menu</button></p></div></div>
 <div id="hud" hidden><table id="score"></table><div id="haut"><span id="fps"></span><button id="bpause">Pause</button></div><div id="msg"></div><div id="pas"></div><div id="jauge" hidden><span>Trop tôt</span><i><b></b></i><span>Trop tard</span></div><div id="retour"></div><div id="regle" hidden><div><i class="bord"></i><i class="bord"></i><i class="but"></i><i class="but"></i><i class="mil"></i><b></b></div><span></span></div></div>
 <div id="pause" hidden><div id="ptxt"></div><div class="r"><button id="reprise">Reprendre</button><button id="quitte">Menu</button></div></div>
 <div id="bilan" class="pan" hidden><div class="carte"><h1 id="titre"></h1>
 <div class="r" style="margin-bottom:12px"><button id="copier"></button><button id="fichier">Télécharger l'enregistrement</button><button id="rejoue" class="fort">Rejouer</button><button id="versmenu">Menu</button></div><textarea id="copie" readonly hidden aria-label="Texte à copier"></textarea>
-<div class="def"><table id="detail" class="don"></table></div><ul id="conseils"></ul>
+<div class="def"><table id="detail" class="don"></table></div><div id="mesure" hidden><h2>Vérifier avec un mètre</h2><p>Mesure au sol entre la marque du centre et celle de droite.</p><div class="r" style="align-items:center"><input id="reel" type="number" inputmode="numeric" min="10" max="400" aria-label="Distance mesurée en centimètres" style="font:inherit;width:6em;min-height:44px;padding:8px;border:1px solid #aab4c3;border-radius:7px"> cm <button id="corrige">Enregistrer la mesure</button></div><p id="mdit" role="status"></p></div><ul id="conseils"></ul>
 <div id="revoir" hidden><h2>Revoir la séance</h2><video id="film" controls playsinline></video><div class="r"><button data-v="0.25">Très lent</button><button data-v="0.5">Lent</button><button data-v="1">Normal</button><button id="sauve">Télécharger la vidéo</button></div><p>La vidéo reste sur ton appareil tant que tu ne l'envoies pas.</p></div>
 <div class="def"><table id="balles" class="don"></table></div>
 </div></div>
-<script src="app.js?v=myebvcaf"></script></body></html>
+<script src="app.js?v=myecl3zj"></script></body></html>

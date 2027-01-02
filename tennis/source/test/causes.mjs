@@ -21,3 +21,10 @@ console.log('robot OK');
   m.recoit({ env: n + 3000, ev: [{ k: 'pret', t: n + 2900 }] }, n + 400); m.recoit({ env: n + 8000, ev: [{ k: 'coup', t: n + 7500, c: 'R', pic: 900 }] }, n + 5100);
   assert.equal(l[1][1].cote, 'rv'); assert(Math.abs(l[1][1].t - T - 4.6) < 0.05, String(l[1][1].t - T)); console.log('montre OK'); }
 for (const [e, x] of [['pres', 0.8], ['loin', 1.6], ['tresloin', 2.4]]) { const q = new Partie({ mode: 'robot', lieu: 'dg', ecartBalle: e }); q.tick(0); q.tick(2); assert(Math.abs(q.zones[0] - x) < 0.01, e + q.zones); }
+// marques au sol : un joueur qui obéit à la consigne, puis trop peu de place
+{ const { Marques } = await import('../src/marques.js');
+  const joue = (but, place, passe) => { const dits = [], evs = [], m = new Marques({ but, dit: s => dits.push(s), evt: e => evs.push(e) }); let x = 0.3, p = 0.5, t = 0;
+    for (; t < 200 && m.etape !== 'fin'; t += 1 / 13) { if (m.etape === 'recul') { p = Math.min(place, p + 0.02); if (passe && t > 10) m.passe(t); } const c = m.etape === 'centre' ? 0 : m.etape === 'cible' ? m.ref + m.cible[1] : x; x += Math.max(-0.04, Math.min(0.04, c - x)); m.ajoute(x + Math.sin(t * 9) * 0.01, p, t); }
+    return { m, dits, evs, t }; };
+  const a = joue(0.8, 1.3); assert.deepEqual(Object.keys(a.m.marques), ['centre', 'droite', 'gauche', 'max droite', 'max gauche']); assert(Math.abs(a.m.marques.droite - 0.8) < 0.07 && Math.abs(a.m.marques.gauche + 0.8) < 0.07 && a.m.marques['max droite'] < 1.3, JSON.stringify(a.m.marques)); assert.equal(a.evs.at(-1), 'fin');
+  const b = joue(1.2, 0.7, true); assert(b.m.court && b.m.marques.droite < 0.7 && Object.keys(b.m.marques).length === 3, JSON.stringify(b.m.marques)); assert(!/NaN|undefined/.test(a.dits.join() + b.dits.join())); console.log('marques OK', Math.round(a.t) + ' s'); }
