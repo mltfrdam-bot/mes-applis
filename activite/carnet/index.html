@@ -1250,6 +1250,7 @@ table.pa td.ac { color: var(--accent); }
         <div class="qtitle"><div><div class="qmode" id="q-mode">Nouvelle prise</div><h3 id="q-nom"></h3></div><button type="button" class="qclose" id="q-close">Fermer</button></div>
         <span class="sub qcalc" id="q-note"></span>
         <div id="q-cuis"></div>
+        <div id="q-cc"></div>
         <div class="qrow" id="q-qrow">
           <button type="button" class="step" id="q-moins" aria-label="Diminuer">−</button>
           <div class="qqty"><input id="q-qty" type="number" inputmode="decimal" min="0" aria-label="Quantité"><span id="q-unit"></span></div>
@@ -1982,6 +1983,32 @@ table.pa td.ac { color: var(--accent); }
   function qVoix(f) { if (!f) return 1; if (num(f.qVoix) !== null && num(f.qVoix) > 0) return num(f.qVoix); var n = normTxt(f.nom);
     for (var i = 0; i < DEF_VOIX.length; i++) if (DEF_VOIX[i][0].test(n) && f.unite === DEF_VOIX[i][1]) return DEF_VOIX[i][2];
     return lastQty(f); }
+  /* cru-cuit:debut — copie identique dans activite/noyau.js et activite/carnet/index.html (égalité testée) */
+  /* x = poids cuit ÷ poids cru. Riz : 87 g cru = 200 g cuit ; pâtes et lentilles : table Ciqual. */
+  var CRU_CUIT = [{ re: /\briz\b/, non: /lait|galette|souffl|farine|cantonais|vinaigre|gateau|creme/, x: 200 / 87 }, { re: /\bpates?\b|spaghetti|macaroni|coquillette|penne|tagliatelle|nouille|vermicelle/, non: /pate (a|de)\b|farine|bolognaise|carbonara|fromage/, x: 2.2 }, { re: /lentille/, non: /farine|soupe|salade/, x: 2.6 }];
+  /* { etat: "CRU", "CUIT" ou "" (inconnu), x } ; null = pas concerné. k100 = kcal pour 100 g, si le nom ne dit rien. */
+  function ccInfo(nom, unite, k100) { if (unite !== "g") return null; var n = String(nom || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""), i, c;
+    for (i = 0; i < CRU_CUIT.length; i++) { c = CRU_CUIT[i]; if (c.re.test(n) && !c.non.test(n)) return { x: c.x, etat: /\bcuite?s?\b/.test(n) ? "CUIT" : /\bcrue?s?\b|\bsec(he)?s?\b/.test(n) ? "CRU" : k100 >= 250 ? "CRU" : k100 >= 70 && k100 <= 210 ? "CUIT" : "" }; } return null; }
+  function ccConvertir(q, de, vers, x) { return de === vers ? q : Math.round(vers === "CUIT" ? q * x : q / x); }
+  function ccDemander(info, q, habitude) { return !!(info && info.etat && habitude > 0 && q >= 2 * habitude); }
+  /* cru-cuit:fin */
+  /* ⚖️ état du favori (nom, puis kcal pour 100 g, puis choix gardé dans la fiche) et portion habituelle (milieu de ses 15 dernières prises) */
+  function ccFav(f) { if (!f) return null; var k = num(f.kcal) !== null && num(f.par) ? num(f.kcal) / num(f.par) * 100 : 0, i = ccInfo(f.nom, f.unite, k); if (i && (f.cc === "CRU" || f.cc === "CUIT")) i.etat = f.cc; return i; }
+  function ccHab(f) { var l = sortList(usesOf(f)).filter(function (e) { return num(e.quantite) > 0; }).slice(0, 15).map(function (e) { return num(e.quantite); }).sort(function (a, b) { return a - b; }); return l.length >= 2 ? l[Math.floor((l.length - 1) / 2)] : qVoix(f); }
+  /* une seule question, un seul appui ; rend la quantité à noter (convertie si besoin) ou null */
+  function ccQuestion(f, q) { var i = ccFav(f); if (!ccDemander(i, q, ccHab(f))) return Promise.resolve(q);
+    return new Promise(function (ok) { var w = h("div", "qback"), b = h("div"); w.style.cssText = "display:flex;align-items:center;justify-content:center;z-index:90;padding:16px"; b.style.cssText = "background:var(--surface,#fff);color:var(--ink);border-radius:14px;padding:16px;width:100%;max-width:360px";
+      w.id = "cc-q"; function fin(v) { w.remove(); ok(v); } var t = h("p", null, "⚖️ " + f.nom + " " + fmtQty(f, q) + " : pesé cru ou cuit ?"); t.style.cssText = "font-size:18px;font-weight:700;margin:0 0 12px"; b.appendChild(t);
+      ["CRU", "CUIT"].forEach(function (e) { var v = ccConvertir(q, e, i.etat, i.x), x = h("button", "btn", e + (e === i.etat ? "" : "  =  " + v + " g " + i.etat.toLowerCase() + "s")); x.type = "button"; x.style.cssText = "display:block;width:100%;font-size:20px;font-weight:700;min-height:56px;margin:0 0 8px"; x.addEventListener("click", function () { fin(v); }); b.appendChild(x); });
+      var a = h("button", "qclose", "Annuler"); a.type = "button"; a.addEventListener("click", function () { fin(null); }); b.appendChild(a); w.appendChild(b); document.body.appendChild(w); }); }
+  /* dans la fiche : CRU ou CUIT en gros, et le bouton pour convertir */
+  function ccFiche() { var z = $("#q-cc"); z.replaceChildren(); var i = sel && ccFav(sel), f = sel; if (!i) return;
+    function bt(txt, cb) { var b = h("button", "btn", txt); b.type = "button"; b.style.cssText = "font-size:16px;min-height:44px;margin:4px 6px 4px 0"; b.addEventListener("click", cb); z.appendChild(b); }
+    var t = h("p", null, i.etat ? "⚖️ Poids " + i.etat : "⚖️ Ces valeurs sont pour :"); t.style.cssText = "font-size:24px;font-weight:800;margin:4px 0"; z.appendChild(t);
+    if (!i.etat) { ["CRU", "CUIT"].forEach(function (e) { bt(e, async function () { await patchFav({ cc: e }, f.nom + " : " + e + "."); ccFiche(); }); }); return; }
+    var de = i.etat === "CRU" ? "CUIT" : "CRU", info = h("p", "qcalc", "87 g de riz cru = 200 g cuit."); if (!/riz/i.test(f.nom)) info.textContent = "100 g cru ≈ " + Math.round(100 * i.x) + " g cuit.";
+    bt("J'ai pesé " + de + " : convertir", function () { var q = qVal(); if (q === null) return; var v = ccConvertir(q, de, i.etat, i.x); $("#q-qty").value = v; updCalc(); info.textContent = q + " g " + de.toLowerCase() + " = " + v + " g " + i.etat.toLowerCase() + "."; CCSUR = v; }); z.appendChild(info); }
+  var CCSUR = null;   // quantité déjà convertie : ne plus demander
   function unitLabel(f) { return f.unite === "portion" ? "portion" : f.unite; }
   function fmtQty(f, q) {
     if (f.unite === "ml") return q >= 10 && q % 10 === 0 ? fr(q / 10, 0) + " cl" : fr(q, 0) + " ml";
@@ -2033,7 +2060,7 @@ table.pa td.ac { color: var(--accent); }
   async function quickAdd(f, btn, qWanted, tWanted, onUndo) {
     if (!db) return null;
     var added = null;
-    var q = num(qWanted) !== null ? qWanted : lastQty(f), t = /^\d\d:\d\d$/.test(tWanted || "") ? tWanted : nowHM();
+    var q = await ccQuestion(f, num(qWanted) !== null ? qWanted : lastQty(f)); if (q === null) return null; var t = /^\d\d:\d\d$/.test(tWanted || "") ? tWanted : nowHM();
     delete pend[f.id];
     var doc = Object.assign({ date: todayStr(), heure: t, repas: repasFor(f, t), description: descFor(f, q), fav: f.id, quantite: q, unite: f.unite }, calcFor(f, q));
     if (f.note) doc.note = f.note;
@@ -2210,7 +2237,7 @@ table.pa td.ac { color: var(--accent); }
       c.type = "button";
       c.setAttribute("aria-pressed", sel && sel.id === f.id ? "true" : "false");
       var qn = pendQty(f), qs = h("small", null, fmtQty(f, qn));
-      c.appendChild(qs);
+      c.appendChild(qs); var ccx = ccFav(f); if (ccx && ccx.etat) { var ccb = h("small", null, ccx.etat); ccb.style.cssText = "font-weight:800;margin-left:5px"; c.appendChild(ccb); }
       // toucher le nom = ajout direct à la quantité affichée ; appui long = panneau
       c.setAttribute("aria-label", "Ajouter " + f.nom + " " + fmtQty(f, qn) + " (appui long pour modifier)");
       var lp = null, longDone = false;
@@ -2368,6 +2395,7 @@ table.pa td.ac { color: var(--accent); }
     if (f) { $("#q-fam").value = famOf(f); $("#q-hide").textContent = f.cache ? "Réafficher dans l'ajout rapide" : "Masquer de l'ajout rapide"; }
     if (f) { var tp = priceAt(f, e ? e.date : todayStr()); $("#q-prix").value = tp !== null ? tp : ""; $("#q-prix").disabled = !!e; $("#q-prixu").textContent = prixUnit(f) + (e && tp !== null ? " (tarif de ce jour-là)" : ""); }
     $("#qpanel").hidden = false; $("#qback").hidden = false;
+    CCSUR = null; ccFiche();
     updCalc();
     renderQuick();
     say("alimentation", "");
@@ -2532,7 +2560,7 @@ table.pa td.ac { color: var(--accent); }
       if (!sel) return;
       var q = qVal();
       if (q === null) { say("alimentation", "Indique une quantité.", true); return; }
-      var f = sel, btn = $("#q-add");
+      var f = sel, btn = $("#q-add"); if (CCSUR !== q) { q = await ccQuestion(f, q); if (q === null) return; }
       var doc = Object.assign({
         date: $("#q-jour").value || todayStr(),
         heure: $("#q-heure").value || nowHM(),
@@ -8379,13 +8407,13 @@ table.pa td.ac { color: var(--accent); }
       var dl = (pains || []).map(function (p) { var ep = episodesOf(p), der = ep[ep.length - 1] || {}; return { id: p.id, zone: p.zone, intensite: p.intensite || "", cause: p.cause || "", debut: p.debut || der.debut || "", fin: der.fin || p.fin || null, note: p.note || "", suivi: (p.suivi || []).filter(function (x) { return x.date >= lim; }) }; });
       /* ⚡ essai 60 : favoris les plus utilisés (60 derniers jours) pour les boutons rapides de l'accueil du Journal */
       var lim60 = new Date(Date.now() - 60 * 864e5).toISOString().slice(0, 10), cpt = {}; (state.alimentation || []).forEach(function (e) { if (e && e.fav && e.date >= lim60) cpt[e.fav] = (cpt[e.fav] || 0) + 1; });
-      var ftop = (favs || []).filter(function (x) { return x && x.nom && !(fe && x.id === fe.id); }).map(function (x) { var q = qVoix(x); return { id: x.id, nom: x.nom, u: x.unite || "portion", q: q, lib: descFor(x, q), n: cpt[x.id] || 0, v: cpt[x.id] > 1 && num(x.kcal) !== null ? (function (c) { return [c.kcal, c.glucides_g, c.proteines_g, c.lipides_g].map(function (y) { return num(y) || 0; }); })(calcFor(x, q)) : undefined }; })
+      var ftop = (favs || []).filter(function (x) { return x && x.nom && !(fe && x.id === fe.id); }).map(function (x) { var q = qVoix(x); var cc = ccFav(x); return { id: x.id, nom: x.nom, u: x.unite || "portion", q: q, lib: descFor(x, q), cc: cc && cc.etat ? [cc.etat, cc.x, ccHab(x)] : undefined, n: cpt[x.id] || 0, v: cpt[x.id] > 1 && num(x.kcal) !== null ? (function (c) { return [c.kcal, c.glucides_g, c.proteines_g, c.lipides_g].map(function (y) { return num(y) || 0; }); })(calcFor(x, q)) : undefined }; })
         .sort(function (a, b) { return b.n - a.n || a.nom.localeCompare(b.nom, "fr"); });
       /* ⛽ essai 76 : glucides et protéines des repas (avec l'heure), pour les réserves estimées du Journal ; essai 93 : 11 jours (moyenne des 7 jours complets d'avant pour une journée aux repas pas tous notés) */
       /* 🍽️ 01/01/2027 : 30 jours, avec kcal (k), lipides (l) et eau (e, ml), pour le bilan des calories de la veille */
       var lim3 = j[j.length - 1].date, nut = (state.alimentation || []).filter(function (e) { return e && e.date >= lim3 && ((num(e.glucides_g) || 0) > 0 || (num(e.proteines_g) || 0) > 0 || (num(e.kcal) || 0) > 0 || (num(e.boisson_ml) || 0) > 0); })
         .map(function (e) { return { d: e.date, h: String(e.heure || "").slice(0, 5), g: Math.round((num(e.glucides_g) || 0) * 10) / 10, p: Math.round((num(e.proteines_g) || 0) * 10) / 10, k: Math.round(num(e.kcal) || 0), l: Math.round((num(e.lipides_g) || 0) * 10) / 10, e: Math.round(num(e.boisson_ml) || 0) }; });
-      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl, alim: alim, alimJour: td, favs: ftop, nut: nut, profil: { taille: num(profil && profil.taille_cm), age: num(profil && profil.age), sexe: (profil && profil.sexe) || "h", poids: num(profil && profil.poids_kg) } });
+      var t = JSON.stringify({ jours: j, sante: sa, douleurs: dl, alim: alim, alimJour: td, favs: ftop, nut: nut, ccq: (state.alimentation || []).filter(function (e) { return e && e.cc === "?" && e.date >= j[Math.min(1, j.length - 1)].date; }).map(function (e) { var f = favFor(e), i = ccFav(f); return i && i.etat ? { id: e.id, nom: f.nom, h: String(e.heure || ""), q: num(e.quantite), etat: i.etat, x: i.x } : null; }).filter(Boolean), profil: { taille: num(profil && profil.taille_cm), age: num(profil && profil.age), sexe: (profil && profil.sexe) || "h", poids: num(profil && profil.poids_kg) } });
       if (t !== dernierSante) { dernierSante = t; A.santeEtat(t); } } catch (e) {} }
     async function rangerSante(x) { var d = x.date, h = x.t;
       if (x.type === "tension") { var ref = db.collection("sante").doc(dayId(d)), snap = await ref.get(), cur = snap.exists ? Object.assign({}, snap.data()) : { date: d };
@@ -8449,12 +8477,16 @@ table.pa td.ac { color: var(--accent); }
             if (ty === "suppr") {   /* ↩ essai 104 : prise annulée sur la montre après avoir été rangée */
               var asup = (state.alimentation || []).filter(function (e) { return e && e.apk === x.ref; });
               for (var s2 = 0; s2 < asup.length; s2++) { try { await db.collection("alimentation").doc(asup[s2].id).delete(); n++; } catch (e) {} } continue; }
+            if (ty === "cuit") {   /* ⚖️ réponse « cru ou cuit ? » donnée dans le Journal */
+              var ec = (state.alimentation || []).find(function (e) { return e && e.id === x.ref && e.cc === "?"; }), fc = ec && favFor(ec), ic = fc && ccFav(fc); if (!ic || !ic.etat) continue;
+              var qc = ccConvertir(num(ec.quantite), x.etat, ic.etat, ic.x), uc = Object.assign({}, ec); delete uc.id; if (qc !== num(ec.quantite)) { ["kcal", "glucides_g", "proteines_g", "lipides_g"].forEach(function (k) { delete uc[k]; }); Object.assign(uc, calcFor(fc, qc), { quantite: qc, description: descFor(fc, qc), note: (ec.note ? ec.note + " · " : "") + ec.quantite + " g " + x.etat.toLowerCase() + " convertis" }); } uc.cc = x.etat; uc.saisi = Date.now();
+              try { await db.collection("alimentation").doc(ec.id).set(uc); } catch (e) { faits.pop(); gardes.push(x); } continue; }
             if (ty === "tension" || ty === "douleur" || ty === "tensionModif" || ty === "tensionSuppr" || ty === "poids" || ty === "poidsSuppr" || ty === "sommeil" || ty === "sieste") { try { await rangerSante(x); } catch (e) {} continue; }
             if (ty === "fav") { var fv = (favs || []).find(function (z) { return z.id === x.fid; }) || (favs || []).find(function (z) { return normTxt(z.nom) === normTxt(x.nom || ""); }), qv = Number(x.q) || 0;
               if (!(qv > 0)) continue;
               if (!fv) { faits.pop(); gardes.push(x); if (!favInconnuVu[x.ts]) { favInconnuVu[x.ts] = 1; toast("⚠️ Favori de la montre pas trouvé dans le carnet : « " + (x.nom || "?") + " ». Gardé en attente.", null, true); } continue; }
               var dv = Object.assign({ date: x.date, heure: x.t, repas: repasFor(fv, x.t), description: descFor(fv, qv), fav: fv.id, quantite: qv, unite: fv.unite }, calcFor(fv, qv));
-              dv.saisi = Date.now(); dv.apk = x.ts || null; dv.note = x.note || "Noté à la voix"; if (x.vts) { dv.voix = x.vts; dv.voixQ = qv; }
+              dv.saisi = Date.now(); dv.apk = x.ts || null; dv.note = x.note || "Noté à la voix"; if (x.note !== "Accueil du Journal" && ccDemander(ccFav(fv), qv, ccHab(fv))) dv.cc = "?"; if (x.vts) { dv.voix = x.vts; dv.voixQ = qv; }
               await db.collection("alimentation").doc("n" + Date.now().toString(36) + i + Math.random().toString(36).slice(2, 5)).set(dv); n++; nv++; continue; }
             var ff = ty === "eau" ? f : await favApk(ty), q = ff && ff.unite === "g" ? Math.round((Number(x.g) || 0) * 10) / 10 : Math.round(Number(x.ml) || 0); if (!(q > 0)) continue;
             var doc = ff ? Object.assign({ date: x.date, heure: x.t, repas: ty === "eau" ? repasFor(ff, x.t) : (ff.repas || "Pendant l'effort"), description: descFor(ff, q) + (x.n ? " (" + x.n + ")" : ""), fav: ff.id, quantite: q, unite: ff.unite }, calcFor(ff, q)) : { date: x.date, heure: x.t, repas: "Boisson", description: "Eau " + (q / 10) + " cl", boisson_ml: q, kcal: 0 };
