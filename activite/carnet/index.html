@@ -2589,8 +2589,13 @@ table.pa td.ac { color: var(--accent); }
     if (!w || !t || !a) return null;
     return 10 * w + 6.25 * t - 5 * a + (profil.sexe === "f" ? -161 : 5);
   }
+  /* 🏖️ congés et « travailles-tu ? » répondus dans le Journal : {jour: [type, choisi]} */
+  function travailJournal() { try { return JSON.parse(localStorage.getItem("travail-jours") || "{}") || {}; } catch (e) { return {}; } }
   function dayType(d) {
+    var tj = travailJournal()[d];
+    if (tj && tj[1]) return tj[0] === "repos" && journees[d] === "leger" ? "leger" : tj[0];
     if (journees[d]) return journees[d];
+    if (tj) return tj[0];
     var wd = parseDate(d).getDay();
     return (wd === 0 || wd === 6) ? "repos" : "physique";
   }
@@ -3258,7 +3263,10 @@ table.pa td.ac { color: var(--accent); }
       b.addEventListener("click", async function () {
         if (!db) return;
         var d = todayStr();
-        journees[d] = b.dataset.t; renderEnergy();
+        journees[d] = b.dataset.t;
+        /* le Journal garde la même réponse : le dernier choix gagne */
+        try { var tj = travailJournal(), q = JSON.parse(localStorage.getItem("travail-carnet") || "[]"); tj[d] = [b.dataset.t === "physique" ? "physique" : "repos", 1]; q.push({ d: d, r: b.dataset.t === "physique" ? "chantier" : "normal", t: Date.now() }); localStorage.setItem("travail-jours", JSON.stringify(tj)); localStorage.setItem("travail-carnet", JSON.stringify(q)); } catch (e) {}
+        renderEnergy();
         try { await db.collection("journees").doc(d.replace(/-/g, "")).set({ date: d, type: b.dataset.t }); }
         catch (err) { say("alimentation", errText(err), true); }
       });
