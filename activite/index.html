@@ -79,7 +79,7 @@
   .jauge { display: grid; grid-template-columns: 126px minmax(0, 1fr); gap: 10px; align-items: center; text-align: left; background: #fff; border: 2px solid #d9dce1; padding: 8px 10px; border-radius: 14px; width: 100%; } .jauge svg { width: 100%; display: block; } .jauge b { font-size: 19px; } .jauge small { display: block; color: #5b6470; font-size: 14px; font-weight: 500; }
   .champ { font: inherit; font-size: 17px; width: 100%; min-height: 48px; padding: 6px 12px; border: 2px solid #8a929c; border-radius: 12px; background: #fff; color: #1b1f23; user-select: text; -webkit-user-select: text; }
   .listeExo td { vertical-align: middle; font-size: 15px; } .listeExo .cv { width: 78px; padding: 2px; } .listeExo .gris { font-size: 13px; } .listeExo .n { white-space: nowrap; }
-  .vign { display: grid; place-items: center; width: 74px; height: 74px; font-size: 30px; } .vign.im { background: url(avatar/vignettes.jpg) 0 0 / 700% 900% no-repeat; }
+  .vign { display: grid; place-items: center; width: 74px; height: 74px; font-size: 30px; } .vign.im { background: url(avatar/vignettes.jpg) 0 0 / 700% 1000% no-repeat; }
   .podium { display: grid; grid-template-columns: 1fr 1.15fr 1fr; align-items: end; gap: 4px; background: #fff; border: 1px solid #d9dce1; border-radius: 14px; padding: 14px 8px 0; margin: 8px 0 4px; } .podium div { text-align: center; } .podium b { display: block; font-size: 21px; line-height: 1.15; } .podium small { display: block; font-size: 13px; color: #5b6470; margin-bottom: 6px; } .podium i { font-style: normal; font-weight: 900; font-size: 26px; display: grid; place-items: center; border-radius: 8px 8px 0 0; }
   .podium .p1 i { background: #e8b923; height: 92px; } .podium .p2 i { background: #c3c9d1; height: 62px; } .podium .p3 i { background: #d59a63; height: 42px; } .podium .rien { color: #5b6470; } .podium .rien i { opacity: .35; }
   details.seance { background: #fff; border: 1px solid #d9dce1; border-radius: 14px; flex: 0 0 auto; } .seance summary { padding: 14px 12px; min-height: 52px; font-size: 17px; font-weight: 800; cursor: pointer; } .seance summary small { font-weight: 500; color: #5b6470; } .seance > div { padding: 0 8px 10px; display: flex; flex-direction: column; gap: 8px; }
@@ -488,7 +488,7 @@ const sousOnglets = (l, cur, act) => '<div class="sousO">' + l.map(x => '<button
 const htmlSousSport = () => sousOnglets([["demarrer", "▶ Démarrer"], ["exercices", "📖 Exercices"], ["seances", "📋 Séances"]], SPORT, "sportOnglet");
 const htmlSousBilans = (cur) => sousOnglets([["bilans", "Forme"], ["sante", "Santé"], ["nuits", "Nuits"], ["amazfit", "Montres"]], cur, "onglet");
 /* les exercices et séances ajoutés par l'appli sont posés une seule fois, avant le premier affichage */
-function muscuPrete() { const s = [N.muscuSeancesMaj(BASE), N.muscuExosMaj(BASE), N.muscuDoublons(BASE), N.muscuConsignes(BASE)]; if (s.some(Boolean)) sauver(); }
+function muscuPrete() { const s = [N.muscuSeancesMaj(BASE), N.muscuExosMaj(BASE), N.muscuDoublons(BASE), N.muscuConsignes(BASE), N.releveJambes(BASE)]; if (s.some(Boolean)) sauver(); }
 function vueSport() { titre("Sport", N.jourCourt(Date.now())); if (SPORT === "exercices") { vueExercices(); return; } if (SPORT === "seances") { vueSeances(); return; }
   const der = N.derniereParAct(N.lignesHistorique(BASE)), cur = actCourante(), S0 = Pont.santeLire(); ALIM_SIG = alimSig();
   $("#vue").innerHTML = htmlSousSport() + '<div class="tuiles">' + N.actsVisibles(BASE).map(a => { const i = N.actInfo(a);
@@ -497,7 +497,7 @@ function vueSport() { titre("Sport", N.jourCourt(Date.now())); if (SPORT === "ex
     (cur === "salon" && !S.enr ? '<div class="ligne"><button class="sec" data-do="salonRegler">📏 Longueur du tour : <span class="salTour">' + salonTxt() + '</span></button></div>' : "") +
     (cur === "tennis" ? '<div class="ligne"><button class="sec" data-do="coupsOuvrir">🎾 Enregistreur de coups</button></div>' : "") + (S0.nut ? '<div class="ligne"><button class="sec" data-do="reservesOuvrir">⛽ Réserves ~' + N.reservesBilan(BASE, S0, Date.now()).pct + ' %</button></div>' : "") + htmlMaterielAccueil(); }
 /* petite image de l'avatar : avatar/vignettes.jpg, 7 par ligne, dans l'ordre de AVATAR_EXOS */
-const VIGN_L = 9;
+const VIGN_L = 10;
 function vignette(nom) { const a = N.exoAvatar(nom), i = a ? AVATAR_EXOS.indexOf(a) : -1; return i < 0 ? '<span class="vign">' + iconeExo(nom) + '</span>' : '<span class="vign im" style="background-position:' + (i % 7 / 6 * 100) + '% ' + (Math.floor(i / 7) / (VIGN_L - 1) * 100) + '%"></span>'; }
 function exoMieux(nom) { const P = N.podium(BASE, nom), c = P.classements[0]; if (P.etir) return P.n ? "<b>" + P.etir.jours7 + "</b> j / 7" : "–"; return c ? "🥇 <b>" + esc(c.l[0].txt) + "</b>" : "–"; }
 const ligneExo = (x) => '<tr class="ligneH" data-do="exoFiche" data-n="' + esc(x.nom) + '"><td class="cv">' + vignette(x.nom) + '</td><td><b>' + esc(x.nom) + '</b><br><span class="gris">' + esc(x.muscles) + '</span></td><td class="n">' + x.mieux + '</td></tr>';
@@ -2225,8 +2225,8 @@ const AVATAR_EXOS = ["Squat barre", "Développé couché", "Tirage vertical", "F
   "Pompes inclinées", "Squats", "Squat sumo", "Relevés de buste", "Rowing barre",
   "Étirement ischios", "Étirement psoas", "Étirement quadriceps", "Étirement mollets", "Étirement épaule", "Étirement dos", "Étirement avant-bras", "Étirement pectoraux", "Étirement fessiers", "Étirement adducteurs",
   "Rotation externe d'épaule", "Mollets debout", "Fentes latérales", "Curl inversé barre", "Gainage latéral", "Extension triceps à la poulie",
-  "Pompes déclinées", "Développé militaire", "Tractions supination", "Curl marteau", "Flexion des poignets", "Tirage bras tendus", "Pont fessier", "Montées sur banc", "Superman", "Grimpeur", "Corde à sauter", "Échauffement au bâton", "Mollets assis", "Étirement rotation du dos", "Étirement triceps", "Étirement nuque", "Relevés de pointes", "Marche sur les talons", "Équilibre sur une jambe", "Pied contre le mur", "Serviette avec les orteils", "Mollets avec balle"],
-  AVATAR_AUTRES = ["Squat goblet", "Fentes", "Planche", "Rowing buste penché", "Rowing haltère", "Relevés de jambes", "Mollets", "Extension triceps", "Curl inversé", "Rotation externe", "Planche latérale"];
+  "Pompes déclinées", "Développé militaire", "Tractions supination", "Curl marteau", "Flexion des poignets", "Tirage bras tendus", "Pont fessier", "Montées sur banc", "Superman", "Grimpeur", "Corde à sauter", "Échauffement au bâton", "Mollets assis", "Étirement rotation du dos", "Étirement triceps", "Étirement nuque", "Relevés de pointes", "Marche sur les talons", "Équilibre sur une jambe", "Pied contre le mur", "Serviette avec les orteils", "Mollets avec balle", "Relevé de jambes"],
+  AVATAR_AUTRES = ["Squat goblet", "Fentes", "Planche", "Rowing buste penché", "Rowing haltère", "Relevé de jambes au sol", "Relevé de jambes allongé", "Mollets", "Extension triceps", "Curl inversé", "Rotation externe", "Planche latérale"];
 let AVATAR = null;
 /* le nom de l'avatar pour un exercice, même écrit un peu autrement ; "" s'il n'y en a pas */
 const avatarNom = (nom) => { const k = N.exoCle(nom); return k && AVATAR_EXOS.concat(AVATAR_AUTRES).find(x => N.exoCle(x) === k) || ""; }, avatarA = (nom) => !!avatarNom(nom);

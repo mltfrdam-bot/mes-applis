@@ -17,7 +17,8 @@ const pt=(b,p)=>V.a(b.o,V.a(V.a(V.m(b.x,p[0]),V.m(b.y,p[1])),V.m(b.z,p[2])));
 function vue(ex,yaw,W){const y=yaw*RAD,p=9*RAD,r=[Math.cos(y),0,-Math.sin(y)],d=[Math.sin(y)*Math.cos(p),Math.sin(p),Math.cos(y)*Math.cos(p)],u=V.x(d,r),k=W/ex.ech,c=[ex.cx,ex.cy,ex.cz||0],
  ox=V.d(c,r),oy=V.d(c,u);return{r,d,u,k,c,W,P:q=>[W/2+(V.d(q,r)-ox)*k,W/2-(V.d(q,u)-oy)*k,V.d(q,d)]}}
 /* 0→1→0 avec petite pause en bas et en haut */
-function phase(s,ex){if(ex.boucle){const D=ex.boucle>1?ex.boucle:1.1;return(s%D)/D}const lent=ex.type=='Étirement',D=lent?6:ex.vite?1.6:3.2,x=(s%D)/D,e=v=>v*v*(3-2*v);return x<.08?0:x<.44?e((x-.08)/.36):x<(lent?.64:.5)?1:x<(lent?.94:.92)?1-e((x-(lent?.64:.5))/(lent?.30:.42)):0}
+/* descente : on monte en 1,4 s, on redescend lentement en 3 s */
+function phase(s,ex){if(ex.descente){const x=(s%5.2),e=v=>v*v*(3-2*v);return x<.4?0:x<1.8?e((x-.4)/1.4):x<2.1?1:x<5.1?1-e((x-2.1)/3):0}if(ex.boucle){const D=ex.boucle>1?ex.boucle:1.1;return(s%D)/D}const lent=ex.type=='Étirement',D=lent?6:ex.vite?1.6:3.2,x=(s%D)/D,e=v=>v*v*(3-2*v);return x<.08?0:x<.44?e((x-.08)/.36):x<(lent?.64:.5)?1:x<(lent?.94:.92)?1-e((x-(lent?.64:.5))/(lent?.30:.42)):0}
 /* Avatar anatomique : corps réel, animé par le même squelette que les autres modèles */
 const RJ={hip:[-.02,.89,0],ventre:[-.02,1.13,0],epC:[-.02,1.40,0],cou:[-.02,1.49,0],h:[-.02,.89,.084],kn:[-.017,.45,.075],an:[-.026,.08,.069],pt:[.10,.03,.085],sh:[-.018,1.39,.165],co:[-.03,1.118,.209],ma:[.015,.885,.25],mm:[.045,.80,.27]};
 const LA={cuisse:V.l(V.s(RJ.kn,RJ.h)),tibia:V.l(V.s(RJ.an,RJ.kn)),bras:V.l(V.s(RJ.co,RJ.sh)),avant:V.l(V.s(RJ.ma,RJ.co))};
@@ -184,6 +185,8 @@ const Lm=LA.avant+.075,EXA=[
  p:t=>({hip:[lerp(-.06,.40,t),lerp(.868,1.29,t)],tor:lerp(16,3,t),tete:lerp(-6,0,t),pied:[[.40,.50],[lerp(-.10,.42,t),lerp(.08,.86,t)]],pz:.09,toe:[[.126,-.05,.016],[.115,lerp(-.05,-.085,t),0]],genou:[[1,.3,.05],[1,lerp(0,.4,t),0]],coude:[-1,0,.2],d:{mainE:[lerp(.02,-.16,t),-.52,.09]},g:{mainE:[lerp(.02,.24,t),lerp(-.52,-.46,t),.09]}})},
 {nom:'Superman',txt:'Bas du dos, fessiers et trapèzes',type:'Renforcement',mus:['lombaires','fessiers','trapèzes'],yaw:-24,cx:.10,cy:.30,ech:2.15,mat:'',ouvertes:'dg',omb:[.1,2.2,.8],
  p:t=>({hip:[0,.12],tor:lerp(91,76,t),bend:lerp(0,-4,t),tete:lerp(-4,0,t),pied:[[-.79,lerp(.09,.25,t)]],pz:.09,toe:[-.13,-.035,0],genou:[0,-1,0],droit:[0,-1,0],mainA:[lerp(1.02,1.0,t),lerp(.055,.40,t),.19],hand:[1,.05,0],fm:[0,-1,0],coude:[0,.3,1]})},
+{nom:'Relevé de jambes',txt:'Abdominaux (surtout le bas) et psoas ; les quadriceps aident',type:'Renforcement',mus:['abdominaux','psoas','quadriceps'],yaw:14,cx:-.05,cy:.50,ech:1.95,mat:'',descente:1,ouvertes:'dg',omb:[-.05,1.9,.8],
+ p:t=>{const a=lerp(7,90,t)*RAD,c=Math.cos(a),n=Math.sin(a),h=[0,.115];return{hip:h,tor:-90,tete:lerp(3,7,t),pied:[[h[0]+.805*c,h[1]+.805*n]],pz:.065,toe:[-.10*n+.08*c,.10*c+.08*n,.012],dessus:[-c,-n,0],genou:[-n,c,0],droit:[-n,c,0],mainA:[.06,.045,.27],hand:[1,0,.05],fm:[0,-1,0],coude:[0,.1,1]}}},
 {nom:'Grimpeur',txt:'Abdominaux, psoas et épaules',type:'Renforcement',mus:['abdominaux','psoas','épaules'],yaw:28,cx:.70,cy:.46,ech:1.95,mat:'',ouvertes:'dg',vite:1,omb:[.72,1.9,.95],
  p:t=>{const a=19,d=dir(90-a),h=V.a([0,.13,0],V.m(d,.808)),j=u=>({pied:[[lerp(0,.70,u),lerp(.13,.17,u)],[lerp(0,.70,u),lerp(.13,.17,u)]],genou:[lerp(.05,1,u),lerp(-1,.1,u),.05]});return{hip:h,tor:90-a,tete:-16,pied:[[0,.13]],pz:.075,toe:[.07,-.105,0],genou:[0,-1,0],droit:[0,-1,0],mainA:[1.22,.045,.22],hand:[1,-.10,.1],fm:[0,-1,0],coude:[-1,.35,.5],d:j(t),g:j(1-t)}}},
 {nom:'Corde à sauter',txt:'Mollets et avant-bras',type:'Renforcement',mus:['mollets','avant-bras'],yaw:52,cx:.03,cy:1.0,ech:2.4,mat:'corde',boucle:1,
@@ -242,7 +245,7 @@ d:[['Trapèze supérieur','g','Trapèze supérieur'],['Deltoïde postérieur','g
 const NEUTRE_={hip:[-.02,.89],tor:0,pied:[[-.026,.08]],pz:.069,genou:[1,0,0],mainE:[.033,-.505,.085],coude:[-1,0,0]};
 
 const cle=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z]+/g,' ').trim();
-const AUTRES={'mollets':'Mollets debout','extension triceps':'Extension triceps à la poulie','curl inverse':'Curl inversé barre','rotation externe':'Rotation externe d\'épaule','planche laterale':'Gainage latéral','curl biceps barre':'Biceps barre','fentes':'Fentes haltères','planche':'Gainage','squat goblet':'Goblet squat','rowing buste penche':'Rowing barre','rowing haltere':'Rowing un bras','releves de jambes':'Relevés de jambes suspendu','fentes bulgares':'Squat bulgare'};
+const AUTRES={'mollets':'Mollets debout','extension triceps':'Extension triceps à la poulie','curl inverse':'Curl inversé barre','rotation externe':'Rotation externe d\'épaule','planche laterale':'Gainage latéral','curl biceps barre':'Biceps barre','fentes':'Fentes haltères','planche':'Gainage','squat goblet':'Goblet squat','rowing buste penche':'Rowing barre','rowing haltere':'Rowing un bras','releves de jambes':'Relevé de jambes','releve de jambe':'Relevé de jambes','releves de jambe':'Relevé de jambes','releve de jambes au sol':'Relevé de jambes','releves de jambes au sol':'Relevé de jambes','releve de jambes allonge':'Relevé de jambes','fentes bulgares':'Squat bulgare'};
 const trouve=nom=>{const k=cle(nom);return EXA.find(e=>cle(e.nom)==k||cle(AUTRES[k])==cle(e.nom))||null};
 /* un seul moteur 3D pour toute l'appli, rendu 60 s après la fermeture */
 let M=null,rendre=null;

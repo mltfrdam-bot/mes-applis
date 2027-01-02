@@ -95,6 +95,8 @@ jobs:
         run: node activite/tests/test-terrain.js
       - name: Tester 🧘 le chrono des étirements
         run: node activite/tests/test-etirements.js
+      - name: Tester 🦵 le relevé de jambes
+        run: node activite/tests/test-releve-jambes.js
       - name: Tester 🧍 les étirements au repos des pompes
         run: node activite/tests/test-etir-repos.js
       - name: Tester 🥇 le podium et 📖 mes exercices
