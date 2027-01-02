@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node test/logique.mjs && node test/enreg.mjs",
+    "test": "node test/logique.mjs && node test/enreg.mjs && node test/causes.mjs",
     "build": "node build.mjs"
   },
   "keywords": [],

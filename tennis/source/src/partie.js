@@ -46,7 +46,7 @@ export class Partie {
     this.pts = [0, 0]; this.jx = [0, 0]; this.fini = null;
     this.adv = { x: 0, de: 0, vers: 0, t0: 0, t1: 1 };
     this.autoX = 0; this.auto = { de: 0, vers: 0, t0: 0, t1: 1 }; this.pas = 0;
-    this.st = { cd: cote(), rv: cote(), echange: 0, echangeMax: 0, lances: 0, avant: 0 };
+    this.st = { cd: cote(), rv: cote(), echange: 0, echangeMax: 0, lances: 0, avant: 0, coups: [] };
     this.ecarts = { cd: [], rv: [] };
   }
   get xJ() { return lim(this.autoX + lim(this.pas * this.N.gain, -2, 2), -5, 5); }
@@ -77,7 +77,7 @@ export class Partie {
   }
   versJoueur(t, p0, engagement) {
     const N = this.N, c = this.cote = this.choixCote(), s = this.signe(c);
-    this.st.lances++;
+    this.st.lances++; this.hors = null;
     const cx = lim(s * this.al(-0.3, N.large), -3.7, 3.7);
     const effet = this.rnd() < N.effets ? (this.rnd() < 0.6 ? 'lift' : 'slice') : 'plat';
     let T = this.al(...N.vol); if (engagement) T = Math.max(T, N.vol[1]); if (effet === 'slice') T *= 1.15;
@@ -95,7 +95,7 @@ export class Partie {
   frappe(g, t) {
     if (this.phase !== 'versJoueur') return false;
     const N = this.N, brut = g.t - this.tc, dt = brut - this.retard[g.cote];
-    if (Math.abs(dt) > N.fenetre) { if (dt < 0 && dt > -0.7) this.tropTot = true; return false; }
+    if (Math.abs(dt) > N.fenetre) { if (dt < 0 && dt > -0.7) this.tropTot = true; if (this.hors == null || Math.abs(dt) < Math.abs(this.hors)) this.hors = dt; return false; }
     const st = this.st[this.cote], bonCote = g.cote === this.cote;
     st.n++; st.v.push(g.vitesse); this.tropTot = false;
     if (this.mode === 'reglage' && bonCote) this.ecarts[g.cote].push(brut);
@@ -115,6 +115,8 @@ export class Partie {
     const p = this.balle.pos(Math.max(t, this.tc)); p.y = lim(p.y, 0.5, 1.4); p.z = ZJ;
     this.balle = trajectoire(p, cible, bz, T, effet, t, filet);
     const bon = !filet && Math.abs(cible) <= DEMI + 0.03 && bz >= -LIGNE - 0.03;
+    // attendu, geste vu, écart de temps (ms), écart de place (m), vitesse, résultat
+    this.st.coups.push([this.cote, g.cote, Math.round(dt * 1000), +ecart.toFixed(1), +g.vitesse.toFixed(1), filet ? 'filet' : bon ? 'bon' : Math.abs(cible) > DEMI + 0.03 ? 'large' : 'long']); this.hors = null;
     if (bon) { st.ok++; this.st.echange++; this.st.echangeMax = Math.max(this.st.echangeMax, this.st.echange); }
     st[effet]++;
     this.auto = { de: this.autoX, vers: 0, t0: t + 0.1, t1: t + 1 }; this.besoin = 0;
@@ -145,6 +147,7 @@ export class Partie {
   }
   rate(t) {
     const s = this.st[this.cote]; s.n++; s.rates++;
+    this.st.coups.push([this.cote, null, this.hors == null ? null : Math.round(this.hors * 1000), null, null, this.hors == null ? 'non vu' : this.hors < 0 ? 'trop tot' : 'trop tard']); this.hors = null;
     this.evt('rate', { tropTot: !!this.tropTot }); this.point(1, this.tropTot ? 'Trop tôt' : 'Balle manquée', t + 0.5); this.tropTot = false;
   }
   point(qui, texte, quand, muet) { this.phase = 'finPoint'; this.tPhase = quand; this.res = { qui, texte, muet }; }

@@ -124,13 +124,15 @@ function bilan() {
   const c = x => ({ n: x.n, ok: x.ok, lift: x.lift, slice: x.slice, plat: x.plat });
   // format prévu pour le Journal d'activité
   seance = { v: 1, appli: 'tennis-tv', act: 'Tennis TV', debut: new Date(debut).toISOString(), duree_s: Math.round((Date.now() - debut) / 1000), mode: p.mode, niveau: p.cle, score: p.mode === 'match' ? p.jx.join('-') : '', cd: c(s.cd), rv: c(s.rv), echange_max: p.mode === 'match' ? s.echangeMax : 0, depl_m: Math.round(depl) };
+  const detailCopie = { ...seance, images_s: Math.round(cam.fps), camera_s: cam.brut || null, retard: opt.retard, seuil: opt.seuil, coups: s.coups };
   if (!sansCam) ecris('tennis-tv-seances', [...lis('tennis-tv-seances', []), seance]);
   $('titre').textContent = p.mode === 'match' ? `${p.fini === 'gagne' ? 'Gagné' : 'Perdu'} ${p.jx.join(' - ')}` : 'Série terminée';
   const l = (n, f) => `<tr><td>${n}</td><td>${f(s.cd)}</td><td>${f(s.rv)}</td></tr>`;
   const te = x => { const m = mediane(x.dt); return m === null ? '-' : Math.abs(m) < 0.03 ? 'juste' : `${Math.round(Math.abs(m) * 1000)} ms ${m < 0 ? 'trop tôt' : 'en retard'}`; };
   $('detail').innerHTML = '<tr><th></th><th>Coup droit</th><th>Revers</th></tr>' + l('Réussite', pc) + l('Balles manquées', x => x.rates) + l('Liftées / à plat / coupées', x => `${x.lift} / ${x.plat} / ${x.slice}`) + l('Timing habituel', te)
+    + l('Causes des ratés', x => { const k = x === s.cd ? 'cd' : 'rv', o = {}; for (const c of s.coups) if (c[0] === k && c[5] !== 'bon') o[c[5]] = (o[c[5]] || 0) + 1; return Object.entries(o).map(([a, b]) => `${{ 'non vu': 'geste non vu', 'trop tot': 'trop tôt', long: 'trop long', large: 'trop large' }[a] || a} ${b}`).join(', ') || '-'; })
     + `<tr><td>Durée</td><td colspan="2">${Math.floor(seance.duree_s / 60)} min ${seance.duree_s % 60} s</td></tr>` + (seance.echange_max ? `<tr><td>Plus long échange</td><td colspan="2">${seance.echange_max} de tes frappes</td></tr>` : '') + (sansCam ? '' : `<tr><td>Déplacements latéraux</td><td colspan="2">environ ${seance.depl_m} m</td></tr>`);
-  $('conseils').innerHTML = conseils(s, p.cle).map(x => `<li>${x}</li>`).join(''); $('copier').hidden = false; $('fichier').hidden = true; $('copier').textContent = '📋 Copier la séance'; montre('bilan');
+  $('conseils').innerHTML = conseils(s, p.cle).map(x => `<li>${x}</li>`).join(''); $('copier').hidden = false; $('fichier').hidden = true; $('copier').textContent = '📋 Copier la séance'; seance = detailCopie; montre('bilan');
 }
 function menu() { cam.ferme(); enr = null; verrou?.release?.(); partie = null; pause = null; sansCam = false; choix(); montre('menu'); if (document.fullscreenElement) document.exitFullscreen(); }
 $('go').onclick = () => prepare(opt.mode, false); $('enreg').onclick = () => prepare('enreg', false); $('regler').onclick = () => prepare('reglage', false); $('essai').onclick = () => prepare(opt.mode, true);
