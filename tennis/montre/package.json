@@ -1,0 +1,1 @@
+{ "name": "tennis-tv-montre", "private": true, "version": "0.1.0", "type": "module", "scripts": { "test": "node test/detecteur.mjs", "build": "zeus build" }, "dependencies": { "@zeppos/zml": "^0.0.50" }, "devDependencies": { "@zeppos/zeus-cli": "^1.10.3" } }

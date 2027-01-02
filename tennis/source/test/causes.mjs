@@ -9,3 +9,7 @@ for (const vitesse of ['ralenti', 'lent', 'normal']) for (const lieu of ['milieu
   assert.equal(vols.size, 1); assert.equal(q.journal.length, 8); assert(Math.abs(regle.cd - 0.18) < 0.01); assert(Math.abs(q.journal[7].dt) < 0.01); assert(q.journal.every(j => !j.rate)); if (lieu === 'cd') console.log(vitesse, 'vol', q.dureeVol.toFixed(2), 's, hauteur de frappe', q.contact.y.toFixed(2), 'm');
 }
 console.log('robot OK');
+// droite puis gauche : on doit se déplacer, et le placement est mesuré
+{ const pl = [], q = new Partie({ mode: 'robot', lieu: 'dg', vitesse: 'lent', depl: 2, balles: 6, retard: { cd: 0, rv: 0 }, evt: (e, d) => { if (e === 'frappeJoueur') pl.push([d.cote, +d.place.toFixed(2)]); } }); let t = 0, v = null;
+  while (!q.fini && t < 100) { t += 1 / 100; q.tick(t); if (q.phase !== 'versJoueur') continue; const bouge = q.st.lances <= 4; q.pas = bouge ? q.zones[0] / q.N.gain : 0; if (v !== q.balle && t >= q.tc) { v = q.balle; q.frappe({ t, cote: q.cote, vitesse: 8, montee: 0.6 }, t); } }
+  console.log(JSON.stringify(pl)); assert.deepEqual(pl.map(x => x[0]), ['cd', 'rv', 'cd', 'rv', 'cd', 'rv']); assert(pl.slice(0, 4).every(x => Math.abs(x[1] - 0.8) < 0.02)); assert(pl.slice(4).every(x => x[1] > 1.5)); }

@@ -10,13 +10,19 @@ export class Geste {
     const ep = mil(pts[11], pts[12]), ha = mil(pts[23], pts[24]);
     const b = Math.hypot((ep.x - ha.x) * ratio, ep.y - ha.y);
     this.complet = Math.min(vis(11), vis(12), vis(23), vis(24)) > 0.5 && b > 0.08 && ha.y < 1;
-    if (!this.complet) { this.h.length = 0; this.enCours = null; if (t - this.hautVu > 0.35) this.leve = 0; return null; }
+    if (!this.complet) { this.h.length = 0; this.enCours = null; this.enGarde = false; this.garde = 0; if (t - this.hautVu > 0.35) this.leve = 0; return null; }
     this.buste = this.buste ? this.buste + (b - this.buste) * 0.05 : b;
     const u = this.buste, p = pts[this.main > 0 ? 16 : 15];
     const x = -(p.x - ha.x) * ratio / u * this.main, y = -(p.y - ep.y) / u;
     // position du corps dans la pièce, en mètres (estimation)
     this.nez = pts[0].y;
-    this.pos = { corps: -(ha.x - 0.5) * ratio / u * BUSTE_M, mx: x * this.main, my: y, dx: 0, dy: 1 };
+    // placement : les pieds s'ils sont visibles (se pencher ne compte pas comme un pas), sinon les hanches
+    const pieds = pts[27] && vis(27) > 0.5 && vis(28) > 0.5, bx = pieds ? (pts[27].x + pts[28].x) / 2 : ha.x, c = -(bx - 0.5) * ratio / u * BUSTE_M;
+    this.corps = this.corps === undefined || t - this.tc > 0.5 ? c : this.corps + (c - this.corps) * (1 - Math.exp(-(t - this.tc) / 0.1)); this.tc = t;
+    // en position : main devant soi, entre la taille et l'épaule, presque immobile
+    const place = y > -0.85 && y < 0.15 && (this.v || 0) < 1.5; if (!place) this.garde = 0; else this.garde ||= t;
+    this.enGarde = !!this.garde && t - this.garde > 0.8;
+    this.pos = { corps: this.corps, mx: x * this.main, my: y, dx: 0, dy: 1 };
     const co = pts[this.main > 0 ? 14 : 13]; // sens de l'avant-bras
     if (vis(this.main > 0 ? 14 : 13) > 0.3) { this.pos.dx = -(p.x - co.x) * ratio / u; this.pos.dy = -(p.y - co.y) / u; }
     const nez = pts[0], haut = Math.min(pts[15].y, pts[16].y) < nez.y - 0.05 * u;

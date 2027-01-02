@@ -42,6 +42,11 @@ export class Scene {
     pi(new T.BoxGeometry(0.75, 0.75, 0.6), Mat(0xf2f4f7), 0, 0.55, 0); pi(new T.BoxGeometry(0.95, 0.3, 0.75), Mat(0xd22f2f), 0, 1.35, -0.15);
     pi(new T.CylinderGeometry(0.13, 0.16, 0.55, 18), Mat(0x222b3a), 0, 1, 0.35).rotation.x = Math.PI / 2; for (const k of [-1, 1]) pi(new T.CylinderGeometry(0.17, 0.17, 0.1, 18), Mat(0x222222), k * 0.42, 0.17, 0).rotation.z = Math.PI / 2;
     this.lampe = pi(new T.SphereGeometry(0.11, 14, 10), new T.MeshBasicMaterial({ color: 0x666666 }), 0, 1.65, 0); ro.scale.setScalar(1.35); ro.position.z = ZR - 0.9; s.add(ro);
+    // ligne du joueur : de la tête aux pieds, avec son repère au sol, et la zone où se placer
+    const jo = this.joueur = new T.Group(), jm = this.jm = new T.MeshBasicMaterial({ color: 0xffd21f, transparent: true, opacity: 0.85 });
+    const li2 = new T.Mesh(new T.CylinderGeometry(0.03, 0.03, 1.5, 10), jm); li2.position.y = 0.75; const te = new T.Mesh(new T.SphereGeometry(0.12, 16, 12), jm); te.position.y = 1.62;
+    const pd = new T.Mesh(new T.RingGeometry(0.16, 0.27, 32), jm); pd.rotation.x = -Math.PI / 2; pd.position.y = 0.03; jo.add(li2, te, pd); jo.position.z = ZJ + 0.25; s.add(jo);
+    this.zones = [0, 1].map(() => { const m = new T.Mesh(new T.PlaneGeometry(0.7, 0.7), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 })); m.rotation.x = -Math.PI / 2; m.position.set(0, 0.022, ZJ + 0.25); s.add(m); return m; });
     this.adv = this.perso(); s.add(this.adv.g);
     this.raq = this.raquette(0xd22f2f); s.add(this.raq); this.elan = -9; this.elanS = 1; this.advCoup = -9; this.camX = 0; this.taille();
   }
@@ -64,7 +69,10 @@ export class Scene {
   taille() { const w = innerWidth, h = innerHeight; this.r.setSize(w, h, false); this.c.aspect = w / h; this.c.fov = w > h ? 50 : 75; this.c.updateProjectionMatrix(); }
   image(p, t, dt, main) {
     const xj = p ? p.xJ : 0; this.camX += ((p?.mode === 'robot' ? 0 : xj * 0.85) - this.camX) * Math.min(1, dt * 7);
-    this.c.position.set(this.camX, 1.95, 14.1); this.c.lookAt(this.camX * 0.55, 0.75, -2);
+    const ro = p?.mode === 'robot'; // avec le robot, on se voit de dos sur le terrain
+    if (ro) { this.c.position.set(0, 2.7, 17); this.c.lookAt(0, 0.75, 0); } else { this.c.position.set(this.camX, 1.95, 14.1); this.c.lookAt(this.camX * 0.55, 0.75, -2); }
+    this.joueur.visible = ro; this.zones.forEach((z, i) => { const x = ro && p.phase === 'versJoueur' ? p.zones?.[i] : undefined; z.visible = x !== undefined; if (z.visible) { z.position.x = x; const ok = Math.abs(xj - x) < 0.35; z.material.color.set(ok ? 0x2fe06b : 0xffffff); } });
+    if (ro) { this.joueur.position.x = xj; this.jm.color.set(this.zones.some(z => z.visible && Math.abs(z.position.x - xj) < 0.35) ? 0x2fe06b : 0xffd21f); }
     const rob = p?.mode === 'robot'; this.robot.visible = rob; this.adv.g.visible = !rob; 
     if (rob) this.lampe.material.color.set(p.phase === 'attente' && p.tPhase - t < 0.8 ? 0x23e05c : 0x666666);
     const b = p?.balle, v = !!b; this.balle.visible = this.ombre.visible = v;

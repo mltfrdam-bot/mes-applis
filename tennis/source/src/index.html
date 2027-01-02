@@ -36,8 +36,9 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 <div id="menu" class="pan"><div class="carte"><h1>🎾 Tennis TV</h1>
 <div class="reg">
 <span>Séance</span><div class="r"><button data-o="mode:robot">Robot lance-balles</button><button data-o="mode:match">Match</button><button data-o="mode:cd">Coup droit</button><button data-o="mode:rv">Revers</button><button data-o="mode:alterne">Alterné</button><button data-o="mode:hasard">Au hasard</button></div>
-<span class="ro">Balle sur</span><div class="r ro"><button data-o="lieu:milieu">Le milieu</button><button data-o="lieu:cd">Ton coup droit</button><button data-o="lieu:rv">Ton revers</button></div>
+<span class="ro">Balle sur</span><div class="r ro"><button data-o="lieu:dg">Droite puis gauche</button><button data-o="lieu:milieu">Le milieu</button><button data-o="lieu:cd">Ton coup droit</button><button data-o="lieu:rv">Ton revers</button></div>
 <span class="ro">Vitesse</span><div class="r ro"><button data-o="vitesse:ralenti">Ralenti</button><button data-o="vitesse:lent">Lent</button><button data-o="vitesse:normal">Normal</button></div>
+<span class="ro">Tes pas comptent</span><div class="r ro"><button data-o="depl:1">Réels</button><button data-o="depl:2">Doublés</button><button data-o="depl:3">Triplés</button></div>
 <label class="ro" for="filmer">Filmer la séance</label><input class="ro" id="filmer" type="checkbox" style="width:24px;height:24px">
 <span class="ma">Niveau</span><div class="r ma"><button data-o="niveau:facile">Facile</button><button data-o="niveau:moyen">Moyen</button><button data-o="niveau:avance">Avancé</button></div>
 <span class="jx">Match en</span><div class="r jx"><button data-o="jeux:1">1 jeu</button><button data-o="jeux:3">3 jeux</button><button data-o="jeux:6">6 jeux</button></div>
@@ -47,7 +48,7 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 <label for="voix">Score à voix haute</label><input id="voix" type="checkbox" style="width:24px;height:24px">
 </div>
 <div class="r" style="margin-top:20px"><button id="go" class="fort">Jouer</button><button id="enreg">Enregistrer mes coups</button><button id="regler">Régler le retard</button><button id="essai">Essayer sans caméra</button></div>
-<p id="retard"></p><p>Sans caméra : touche ← ou →, ou touche le côté gauche ou droit de l'écran.</p>
+<p id="retard"></p><p id="montre" hidden><button id="bmontre">Connecter la montre</button> <span id="emontre"></span></p><p>Sans caméra : touche ← ou →, ou touche le côté gauche ou droit de l'écran.</p>
 <p>Joue sans vraie balle, avec au moins 1,5 m libre autour de toi. L'image de la caméra reste sur ton appareil.</p>
 <h2>Dernières séances</h2><div class="def"><table id="histo" class="don"></table></div></div></div>
 <div id="place" class="pan" hidden><div style="width:100%"><div id="consigne" role="status"></div><p id="suivi"></p><p style="text-align:center"><button id="demarre" class="fort">Commencer</button> <button id="annule">Retour au menu</button></p></div></div>

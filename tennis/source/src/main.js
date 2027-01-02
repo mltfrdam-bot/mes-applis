@@ -4,12 +4,13 @@ import { Scene } from './scene.js';
 import { Camera, chargeIA } from './camera.js';
 import { Raquette } from './raquette.js';
 import { Film } from './film.js';
+import { Montre } from './montre.js';
 import { Enreg, analyse, kmhMain, COTES, FORCES } from './enreg.js';
 const $ = id => document.getElementById(id);
 const lis = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const ecris = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
-const opt = Object.assign({ niveau: 'moyen', mode: 'robot', lieu: 'milieu', vitesse: 'lent', filmer: true, main: 1, cam: 'avant', jeux: 3, seuil: 3, voix: true, retard: null, echelle: null }, lis('tennis-tv-opt', {}));
+const opt = Object.assign({ niveau: 'moyen', mode: 'robot', lieu: 'milieu', vitesse: 'lent', depl: 2, filmer: true, main: 1, cam: 'avant', jeux: 3, seuil: 3, voix: true, retard: null, echelle: null }, lis('tennis-tv-opt', {}));
 const scene = new Scene($('jeu')), cam = new Camera($('video')), raq = new Raquette(), film = new Film($('jeu'), $('video'), $('points'));
 let enr = null, dernierEnr = null;
 let partie = null, geste = null, ecran = 'menu', pause = null, ref = null, sansCam = false, absent = 0, pretDepuis = 0, debut = 0, depl = 0, dernX = null, derTemps = 0, bloqueLeve = false;
@@ -63,7 +64,7 @@ function joue() {
   if (modeCourant === 'enreg') return enregistre();
   montre('jeu'); pause = null; absent = 0; depl = 0; dernX = null; debut = Date.now(); ref = geste?.pos?.corps ?? 0; bloqueLeve = true;
   const ret = sansCam ? { cd: 0, rv: 0 } : opt.retard || { cd: 0.04, rv: 0.04 };
-  partie = new Partie({ niveau: opt.niveau, mode: modeCourant, jeux: opt.jeux, main: opt.main, retard: { ...ret }, lieu: opt.lieu, vitesse: opt.vitesse, autoRetard: !sansCam && !opt.retard, echelle: opt.echelle, balles: modeCourant === 'reglage' ? 14 : 20, evt: evenement });
+  partie = new Partie({ niveau: opt.niveau, mode: modeCourant, jeux: opt.jeux, main: opt.main, retard: { ...ret }, lieu: opt.lieu, vitesse: opt.vitesse, depl: opt.depl, autoRetard: !sansCam && !opt.retard, echelle: opt.echelle, balles: modeCourant === 'reglage' ? 14 : 20, evt: evenement });
   message(modeCourant === 'reglage' ? 'Frappe quand la balle est dans le cercle' : MODES[modeCourant], 2); $('retour').textContent = ''; score();
   $('jauge').hidden = true; biper = 1e18; film.jette(); if (modeCourant === 'robot' && opt.filmer) film.demarre(T());
 }
@@ -82,7 +83,7 @@ cam.quand = (pts, ratio, t) => {
     const c = geste.pos.corps; partie.pas = (c - ref) / 0.5;
     if (dernX === null) dernX = c; else if (Math.abs(c - dernX) > 0.08) { depl += Math.abs(c - dernX); dernX = c; }
     // recentrage lent entre les points
-    if (partie.phase === 'attente') ref += (c - ref) * 0.03;
+    if (partie.phase === 'attente' && modeCourant !== 'robot') ref += (c - ref) * 0.03;
     if (g) partie.frappe(g, maint);
   }
 };
@@ -106,7 +107,7 @@ function evenement(e, d) {
       const ms = Math.round(Math.abs(d.dt) * 1000), g = d.reglage;
       if (g) message(g < 5 ? `Réglage ${g} / 5` : 'Réglage terminé', 1.5);
       else { message(ms <= 70 ? 'Parfait !' : d.dt < 0 ? 'Trop tôt' : 'Trop tard', 1.8); $('jauge').hidden = false; $('jauge').querySelector('b').style.left = 50 + Math.max(-0.4, Math.min(0.4, d.dt)) / 0.4 * 48 + '%'; }
-      $('retour').textContent = [d.cote === 'cd' ? 'Coup droit' : 'Revers', ACC[d.effet], g ? '' : ms <= 70 ? 'bon moment' : `${ms} ms ${d.dt < 0 ? 'trop tôt' : 'trop tard'}`].filter(Boolean).join(' · ');
+      $('retour').textContent = [d.cote === 'cd' ? 'Coup droit' : 'Revers', ACC[d.effet], g ? '' : ms <= 70 ? 'bon moment' : `${ms} ms ${d.dt < 0 ? 'trop tôt' : 'trop tard'}`, placeTxt(d.place)].filter(Boolean).join(' · ');
     }
     if (modeCourant === 'reglage') message(`${partie.st.cd.n + partie.st.rv.n} / ${partie.balles}`);
   } else if (e === 'rate') $('retour').textContent = d.tropTot ? 'Geste trop tôt' : 'Pas touchée';
@@ -163,12 +164,15 @@ document.addEventListener('visibilitychange', async () => { if (document.hidden)
 
 // ---------- départ automatique ----------
 // Bien placé 2 s -> compte à rebours 3, 2, 1. Une image ratée ne remet pas tout à zéro.
+let montrePret = -9;
+const amazfit = new Montre((e, d) => { if (e === 'pret') { montrePret = T(); if (ecran === 'jeu' && pause && !pause.auto) reprend(); } });
+if (new URLSearchParams(location.search).has('montre')) { $('montre').hidden = false; setInterval(() => { $('emontre').textContent = `Montre ${amazfit.etat}`; }, 500); $('bmontre').onclick = () => amazfit.connecte(); }
 let derImage = 0, corpsVu = false, vuLe = -9, rebours = 0, dernierChiffre = 0, force = false, iaPrete = false;
 function attente(t) {
   if (!iaPrete) return;
   const ok = t - vuLe < 1;
-  if (!ok && !force) { pretDepuis = rebours = dernierChiffre = 0; $('consigne').className = ''; consigne(corpsVu ? 'Recule un peu : je dois voir tes épaules et tes hanches.' : 'Place-toi devant la caméra, à 2 ou 3 mètres.'); }
-  else if (!rebours) { pretDepuis ||= t; consigne('Parfait, ne bouge plus.'); if (t - pretDepuis > 2) { rebours = t + 3; parle('Prêt'); } }
+  if (!ok && !force) { pretDepuis = rebours = dernierChiffre = 0; $('consigne').className = ''; consigne(corpsVu ? 'Recule un peu : je dois te voir de la tête aux genoux.' : 'Place-toi devant la caméra, à 2 ou 3 mètres.'); }
+  else if (!rebours) { pretDepuis ||= t; consigne('Raquette devant toi, à hauteur de ventre, et ne bouge plus.'); if (geste.enGarde && t - pretDepuis > 1 || t - pretDepuis > 8 || montrePret > pretDepuis) { rebours = t + 3; parle('Prêt'); } }
   if (rebours) { const n = Math.ceil(rebours - t); if (n <= 0) { rebours = 0; joue(); return; } if (n !== dernierChiffre) { dernierChiffre = n; $('consigne').className = 'top'; consigne(`Ça commence dans ${n}`); son(660, 0.12, 0.35, 'sine'); } }
   const f = Math.round(cam.fps), pres = ok && geste.buste > 0.28, loin = ok && geste.buste < 0.16, haut = ok && geste.nez > 0.48;
   $('suivi').textContent = (haut ? 'Incline l’appareil vers le bas : il filme trop le plafond · ' : pres ? 'Recule d’un pas, la raquette risque de sortir de l’image · ' : loin ? 'Avance d’un pas, tu es petit dans l’image · ' : '') + (raq.erreur ? '' : !raq.pret ? 'Chargement de la détection de raquette…' : raqVue(t, 1.5) ? 'Raquette vue ✔' : 'Raquette pas encore vue, ce n’est pas bloquant') + (f ? ` · ${f} images/s` : '') + (f && f < 12 ? ' : trop lent, ouvre le jeu dans Chrome' : '');
@@ -222,15 +226,17 @@ $('fichier').onclick = () => { const u = URL.createObjectURL(new Blob([JSON.stri
 
 // ---------- robot : bilan et vidéo ----------
 let arretA = 0;
+const placeTxt = p => p == null ? '' : p < 0.45 ? 'trop près de la balle' : p > 1.15 ? 'trop loin de la balle' : 'bien placé';
 async function bilanRobot(p) {
   const f = p.journal.filter(j => !j.rate && !j.reglage), d = f.map(j => j.dt), m = mediane(d), reg = m === null ? null : mediane(d.map(x => Math.abs(x - m))), bons = d.filter(x => Math.abs(x) <= 0.07).length, sens = x => `${Math.round(Math.abs(x) * 1000)} ms ${x < 0 ? 'trop tôt' : 'trop tard'}`;
   $('titre').textContent = `${bons} frappe${bons > 1 ? 's' : ''} au bon moment sur ${f.length}`;
-  $('detail').innerHTML = `<tr><td>Balles lancées</td><td>${p.st.lances}</td></tr><tr><td>Touchées</td><td>${p.journal.filter(j => !j.rate).length}</td></tr><tr><td>Timing habituel</td><td>${m === null ? '-' : Math.abs(m) < 0.03 ? 'juste' : sens(m)}</td></tr><tr><td>Régularité</td><td>${reg === null ? '-' : `± ${Math.round(reg * 1000)} ms`}</td></tr>`;
+  $('detail').innerHTML = `<tr><td>Balles lancées</td><td>${p.st.lances}</td></tr><tr><td>Touchées</td><td>${p.journal.filter(j => !j.rate).length}</td></tr><tr><td>Timing habituel</td><td>${m === null ? '-' : Math.abs(m) < 0.03 ? 'juste' : sens(m)}</td></tr><tr><td>Régularité</td><td>${reg === null ? '-' : `± ${Math.round(reg * 1000)} ms`}</td></tr><tr><td>Bien placé</td><td>${p.journal.filter(j => placeTxt(j.place) === 'bien placé').length} / ${p.journal.filter(j => !j.rate).length}</td></tr>`;
+  for (const j of p.journal) j.montre = amazfit.proche(j.tc + (j.dt || 0));
   const l = []; if (f.length >= 5) { if (Math.abs(m) > 0.05) l.push(m < 0 ? 'Tu pars trop tôt : attends d’entendre le rebond avant de lancer le bras.' : 'Tu pars trop tard : prépare la raquette dès que le robot lance.'); if (reg > 0.08) l.push('Ton moment de frappe change beaucoup : garde le même rythme, lancer, rebond, frappe.'); if (!l.length) l.push('Timing juste et régulier. Essaie une vitesse au-dessus.'); } else l.push('Pas assez de frappes pour juger. Refais une série.');
   $('conseils').innerHTML = l.map(x => `<li>${x}</li>`).join('');
-  seance.robot = { lieu: p.lieu, vitesse: p.vitesse, retard_utilise: p.retard, film: !!film.r, balles: p.journal.map(j => [j.attendu, j.cote, j.dt == null ? null : Math.round(j.dt * 1000), j.vitesse ? +j.vitesse.toFixed(1) : null, j.reglage || 0]) };
+  seance.robot = { lieu: p.lieu, vitesse: p.vitesse, retard_utilise: p.retard, film: !!film.r, balles: p.journal.map(j => [j.attendu, j.cote, j.dt == null ? null : Math.round(j.dt * 1000), j.vitesse ? +j.vitesse.toFixed(1) : null, j.reglage || 0, j.place == null ? null : +j.place.toFixed(2), j.montre ? [j.montre.rot, j.montre.acc] : null]), depl: p.N.gain * 2 };
   const t0 = film.t0, b = await film.arrete(), v = $('film'); if (partie !== p) return;
-  $('balles').innerHTML = `<tr><th>Balle</th><th>Geste</th><th>Moment</th>${b ? '<th>Vidéo</th>' : ''}</tr>` + p.journal.map((j, i) => `<tr><td>${i + 1}</td><td>${j.rate ? 'manquée' : j.cote === 'cd' ? 'coup droit' : 'revers'}</td><td>${j.reglage ? 'réglage' : j.dt == null ? '-' : Math.abs(j.dt) <= 0.07 ? 'bon' : sens(j.dt)}</td>${b ? `<td><button data-t="${(j.tc - t0).toFixed(2)}">Revoir</button></td>` : ''}</tr>`).join('');
+  $('balles').innerHTML = `<tr><th>Balle</th><th>Geste</th><th>Moment</th><th>Placement</th>${p.journal.some(j => j.montre) ? '<th>Poignet</th>' : ''}${b ? '<th>Vidéo</th>' : ''}</tr>` + p.journal.map((j, i) => `<tr><td>${i + 1}</td><td>${j.rate ? 'manquée' : j.cote === 'cd' ? 'coup droit' : 'revers'}</td><td>${j.reglage ? 'réglage' : j.dt == null ? '-' : Math.abs(j.dt) <= 0.07 ? 'bon' : sens(j.dt)}</td><td>${placeTxt(j.place) || '-'}</td>${p.journal.some(x => x.montre) ? `<td>${j.montre ? `${j.montre.rot} °/s, ${j.montre.acc} g` : '-'}</td>` : ''}${b ? `<td><button data-t="${(j.tc - t0).toFixed(2)}">Revoir</button></td>` : ''}</tr>`).join('');
   if (!b) return; $('revoir').hidden = false; if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(b); arretA = 0;
   // sans durée connue, Chrome ne sait pas avancer : on va à la fin une fois
   v.onloadedmetadata = () => { if (v.duration === Infinity) { v.currentTime = 1e7; v.ontimeupdate = () => { v.ontimeupdate = suitFilm; v.currentTime = 0; }; } else v.ontimeupdate = suitFilm; };
@@ -241,11 +247,13 @@ document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { $('film')
 $('sauve').onclick = () => { const a = document.createElement('a'); a.href = $('film').src; a.download = `tennis-robot-${new Date(debut).toISOString().slice(0, 16).replace(/[T:]/g, '-')}.${film.ext}`; a.click(); };
 
 // ---------- images ----------
-const OS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 function dessine(pts) {
   const c = $('points'), g = c.getContext('2d'), v = $('video'); if (c.width !== v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; }
   g.clearRect(0, 0, c.width, c.height); if (!pts) return; g.lineWidth = 6; g.lineCap = 'round'; g.strokeStyle = '#ffd21f';
-  for (const [a, b] of OS) if ((pts[a].visibility ?? 1) > 0.4 && (pts[b].visibility ?? 1) > 0.4) { g.beginPath(); g.moveTo(pts[a].x * c.width, pts[a].y * c.height); g.lineTo(pts[b].x * c.width, pts[b].y * c.height); g.stroke(); }
+  // une seule ligne, de la tête aux pieds, plus le bras de la raquette
+  const mi = (a, b) => ({ x: (pts[a].x + pts[b].x) / 2, y: (pts[a].y + pts[b].y) / 2 }), vu = (a, b) => Math.min(pts[a].visibility ?? 1, pts[b].visibility ?? 1) > 0.4, br = opt.main > 0 ? [12, 14, 16] : [11, 13, 15];
+  const trait = l => { g.beginPath(); l.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](p.x * c.width, p.y * c.height)); g.stroke(); };
+  trait([pts[0], mi(11, 12), mi(23, 24), ...(vu(27, 28) ? [mi(27, 28)] : vu(25, 26) ? [mi(25, 26)] : [])]); trait(br.map(i => pts[i]));
   const d = opt.main > 0, m = pts[d ? 16 : 15], co = pts[d ? 14 : 13], t = T(), W = c.width, H = c.height, b = (geste?.buste || 0) * H, r = raqVue(t);
   if (b) { // vert : raquette vue ; orange pointillé : déduite de l'avant-bras
     let ux, uy, L; if (r) { ux = r.bx - r.mx; uy = r.by - r.my; L = Math.hypot(ux, uy); } else { ux = -(scene.dir?.x ?? 0); uy = -(scene.dir?.y ?? 1); L = b * 1.3; }
@@ -273,5 +281,5 @@ function boucle() {
   scene.image(partie, pause ? pause.t : t, dt, opt.main);
   if (ecran === 'jeu' && partie) film.image(t, partie.mode === 'robot' ? `Balle ${partie.st.lances} / ${partie.balles}` : '', $('retour').textContent);
 }
-window.__tennis = { raq, get enr() { return enr; }, get seance() { return seance; }, get partie() { return partie; }, get geste() { return geste; }, cam, opt };
+window.__tennis = { amazfit, raq, get enr() { return enr; }, get seance() { return seance; }, get partie() { return partie; }, get geste() { return geste; }, cam, opt };
 choix(); montre('menu'); boucle();
