@@ -1,4 +1,4 @@
-import { Partie, NIVEAUX, ECARTS, PORTEE, conseils, mediane } from './partie.js';
+import { Partie, NIVEAUX, ECARTS, PORTEE, POSES, conseils, mediane } from './partie.js';
 import { Geste, BUSTE_M } from './geste.js';
 import { Scene } from './scene.js';
 import { Camera, chargeIA } from './camera.js';
@@ -16,7 +16,7 @@ const scene = new Scene($('jeu')), cam = new Camera($('video')), raq = new Raque
 let enr = null, dernierEnr = null;
 let partie = null, geste = null, ecran = 'menu', pause = null, ref = null, sansCam = false, absent = 0, pretDepuis = 0, debut = 0, depl = 0, dernX = null, derTemps = 0, bloqueLeve = false;
 const T = () => performance.now() / 1000;
-const MODES = { robot: 'Robot', match: 'Match', cd: 'Coup droit', rv: 'Revers', alterne: 'Alterné', hasard: 'Au hasard', reglage: 'Réglage du retard', enreg: 'Enregistrement' };
+const MODES = { robot: 'Robot', pose: 'Balle posée', match: 'Match', cd: 'Coup droit', rv: 'Revers', alterne: 'Alterné', hasard: 'Au hasard', reglage: 'Réglage du retard', enreg: 'Enregistrement' };
 
 // ---------- son ----------
 let ac; const son = (f, d, v, type = 'triangle', bruit = 0) => {
@@ -29,11 +29,11 @@ const parle = s => { if (!window.speechSynthesis) return; speechSynthesis.cancel
 
 // ---------- menus ----------
 function montre(e) { ecran = e; for (const n of ['menu', 'place', 'bilan']) $(n).hidden = n !== e; $('hud').hidden = e !== 'jeu'; $('vue').hidden = sansCam || e === 'menu' || e === 'bilan'; $('vue').className = e; $('pause').hidden = true; }
-const cm = m => `${Math.round(m * 20) * 5} cm`, besoinM = () => opt.mode === 'robot' && opt.lieu === 'dg' ? (ECARTS[opt.ecartBalle] - PORTEE) / opt.depl : 0;
+const cm = m => `${Math.round(m * 20) * 5} cm`, besoinM = () => (opt.mode === 'robot' && opt.lieu === 'dg' || opt.mode === 'pose') ? (ECARTS[opt.ecartBalle] - PORTEE) / opt.depl : 0;
 function choix() {
   document.querySelectorAll('[data-o]').forEach(b => { const [k, v] = b.dataset.o.split(':'); b.classList.toggle('on', String(opt[k]) === v); });
-  const rb = opt.mode === 'robot'; for (const [c, h] of [['ro', !rb], ['ma', rb], ['jx', opt.mode !== 'match']]) document.querySelectorAll('.' + c).forEach(x => x.hidden = h);
-  document.querySelectorAll('.dg').forEach(x => x.hidden = !rb || opt.lieu !== 'dg'); $('besoin').textContent = besoinM() ? `Un vrai pas d'environ ${cm(besoinM())} de chaque côté` : '';
+  const rb = opt.mode === 'robot'; for (const [c, h] of [['ro', !rb], ['rp', !rb && opt.mode !== 'pose'], ['ma', rb || opt.mode === 'pose'], ['jx', opt.mode !== 'match']]) document.querySelectorAll('.' + c).forEach(x => x.hidden = h);
+  document.querySelectorAll('.dg').forEach(x => x.hidden = !besoinM()); $('besoin').textContent = besoinM() ? `Un vrai pas d'environ ${cm(besoinM())} de chaque côté` : '';
   $('filmer').checked = opt.filmer; $('seuil').value = 13 - opt.seuil; $('voix').checked = opt.voix;
   $('retard').textContent = opt.retard ? `Retard réglé : coup droit ${Math.round(opt.retard.cd * 1000)} ms, revers ${Math.round(opt.retard.rv * 1000)} ms.` : 'Retard pas encore réglé : avec le robot, il se règle tout seul sur tes 5 premières frappes.';
   const h = lis('tennis-tv-seances', []).slice(-10).reverse();
@@ -67,8 +67,8 @@ function joue() {
   if (modeCourant === 'enreg') return enregistre(); if (modeCourant === 'marques') return marquer();
   montre('jeu'); pause = null; absent = 0; depl = 0; dernX = null; debut = Date.now(); ref = geste?.pos?.corps ?? 0; bloqueLeve = true;
   const ret = sansCam ? { cd: 0, rv: 0 } : opt.retard || { cd: 0.04, rv: 0.04 };
-  partie = new Partie({ niveau: opt.niveau, mode: modeCourant, jeux: opt.jeux, main: opt.main, retard: { ...ret }, lieu: opt.lieu, vitesse: opt.vitesse, ecartBalle: opt.ecartBalle, depl: opt.depl, autoRetard: !sansCam && !opt.retard, echelle: opt.echelle, balles: modeCourant === 'reglage' ? 14 : modeCourant === 'robot' ? opt.balles : 20, evt: evenement });
-  message(modeCourant === 'reglage' ? 'Frappe quand la balle est dans le cercle' : MODES[modeCourant], 2); $('retour').textContent = ''; score();
+  partie = new Partie({ niveau: opt.niveau, mode: modeCourant, jeux: opt.jeux, main: opt.main, retard: { ...ret }, lieu: opt.lieu, vitesse: opt.vitesse, ecartBalle: opt.ecartBalle, depl: opt.depl, autoRetard: !sansCam && !opt.retard, echelle: opt.echelle, balles: modeCourant === 'reglage' ? 14 : modeCourant === 'robot' || modeCourant === 'pose' ? opt.balles : 20, evt: evenement });
+  distRef = geste?.dist || 0; fin = null; message(modeCourant === 'reglage' ? 'Frappe quand la balle est dans le cercle' : MODES[modeCourant], 2); $('retour').textContent = ''; score();
   $('jauge').hidden = true; biper = 1e18; film.jette(); if (modeCourant === 'robot' && opt.filmer) film.demarre(T());
 }
 cam.quand = (pts, ratio, t) => {
@@ -83,10 +83,10 @@ cam.quand = (pts, ratio, t) => {
   else if (ecran === 'jeu' && geste.complet) {
     absent = 0; scene.main = geste.pos;
     if (pause) { if (pause.auto || (leve && !bloqueLeve)) reprend(); return; }
-    const c = geste.pos.corps; partie.pas = (c - ref) / 0.5;
+    const c = geste.pos.corps; partie.pas = (c - ref) / 0.5; if (modeCourant === 'pose') { if (geste.v < geste.seuil) partie.av = (distRef - geste.dist) * opt.depl; suitFin(maint); }
     if (dernX === null) dernX = c; else if (Math.abs(c - dernX) > 0.08) { depl += Math.abs(c - dernX); dernX = c; }
     // recentrage lent entre les points
-    if (partie.phase === 'attente' && modeCourant !== 'robot') ref += (c - ref) * 0.03;
+    if (partie.phase === 'attente' && !partie.dos) ref += (c - ref) * 0.03;
     if (g) partie.frappe(g, maint);
   }
 };
@@ -94,11 +94,14 @@ function metPause(auto) { if (pause || ecran !== 'jeu' || partie.fini) return; p
 function reprend() { const d = T() - pause.t; pause = null; $('pause').hidden = true; partie.decale(d); scene.advCoup += d; rebond += d; biper += d; }
 
 // ---------- déroulé ----------
-let dePas = 0, biper = 1e18, rebond = 1e18, msgFin = 0;
+let dePas = 0, distRef = 0, fin = null, biper = 1e18, rebond = 1e18, msgFin = 0;
 function message(s, d = 1.6) { $('msg').textContent = s; msgFin = T() + d; }
 const ACC = { lift: 'liftée', slice: 'coupée', plat: 'à plat' };
 function evenement(e, d) {
   const t = T();
+  if (e === 'posee') { score(); $('retour').textContent = ''; const s = d.nom === 'moi' ? 'Sur toi : choisis ton côté' : POSES[d.nom] + (d.nom === 'devant' ? `, ${d.cote === 'cd' ? 'coup droit' : 'revers'}` : ''); message(s, 2.5); dit(s); return; }
+  if (e === 'horsPortee') { const s = d.ez < -1.1 ? 'Avance' : d.ez > 1.1 ? 'Recule' : d.place > 1.6 ? 'Rapproche-toi de la balle' : 'Trop près, écarte-toi'; message(s, 1.6); dit(s); return; }
+  if (e === 'frappePosee') return frappePosee(d, t);
   if (e === 'retard') { opt.retard = { ...d }; ecris('tennis-tv-opt', opt); return; }
   if (e === 'frappeAdv' && d.robot) dePas = partie.pas * 0.5;
   if ((e === 'frappeJoueur' || e === 'rate') && modeCourant === 'robot' && !sansCam) { const j = partie.journal.at(-1); j.de = dePas; j.a = partie.pas * 0.5; }
@@ -122,11 +125,23 @@ function evenement(e, d) {
     score();
   } else if (e === 'fin') setTimeout(bilan, 1800);
 }
+// balle posée : après la frappe, le bras doit passer de l'autre côté du corps
+const FIN_GESTE = 0.3;
+function frappePosee(d, t) {
+  son(160 + 60, 0.16, 0.6, 'triangle', 0.9); const s = !d.bonCote ? `Il fallait un ${d.attendu === 'cd' ? 'coup droit' : 'revers'}` : d.bien ? 'Bien placé !' : Math.abs(d.ez) >= 0.7 ? (d.ez < 0 ? 'Un peu trop en arrière' : 'Un peu trop en avant') : d.place < 0.45 ? 'Trop près de la balle' : 'Trop loin de la balle';
+  message(s, 2); $('retour').textContent = [d.cote === 'cd' ? 'Coup droit' : 'Revers', ACC[d.effet]].join(' · '); fin = { j: d.j, t, k: (d.cote === 'cd' ? -1 : 1) * opt.main, max: -9, s };
+  if (sansCam) { fin = null; dit(s); }
+}
+function suitFin(t) {
+  if (!fin) return; if (geste.pos) fin.max = Math.max(fin.max, geste.pos.mx * fin.k); const ok = fin.max >= FIN_GESTE;
+  if (!ok && t - fin.t < 1.1) return;
+  fin.j.fin = +fin.max.toFixed(2); fin.j.fini = ok; $('retour').textContent += ok ? ' · geste terminé' : ' · va au bout du geste'; dit(ok ? fin.s : `${fin.s} Va au bout du geste`); fin = null;
+}
 const prevoitRebond = () => queueMicrotask(() => { const b = partie.balle; rebond = b && !b.filet ? b.t0 + b.T : 1e18; });
 function score() {
   const p = partie, [a, b] = p.score();
   $('score').innerHTML = p.mode === 'match' ? `<tr><td>Toi</td><td>${p.jx[0]}</td><td class="p">${a}</td></tr><tr><td>Adversaire</td><td>${p.jx[1]}</td><td class="p">${b}</td></tr>`
-    : p.mode === 'robot' ? `<tr><td>Robot</td><td class="p">${p.st.lances} / ${p.balles}</td></tr>`
+    : p.dos ? `<tr><td>${MODES[p.mode]}</td><td class="p">${p.st.lances} / ${p.balles}</td></tr>`
     : `<tr><td>${MODES[p.mode]}</td><td class="p">${p.st.cd.ok + p.st.rv.ok} / ${p.st.cd.n + p.st.rv.n}</td></tr>`;
 }
 let seance;
@@ -150,7 +165,7 @@ function bilan() {
   $('detail').innerHTML = '<tr><th></th><th>Coup droit</th><th>Revers</th></tr>' + l('Réussite', pc) + l('Balles manquées', x => x.rates) + l('Liftées / à plat / coupées', x => `${x.lift} / ${x.plat} / ${x.slice}`) + l('Timing habituel', te)
     + l('Causes des ratés', x => { const k = x === s.cd ? 'cd' : 'rv', o = {}; for (const c of s.coups) if (c[0] === k && c[5] !== 'bon') o[c[5]] = (o[c[5]] || 0) + 1; return Object.entries(o).map(([a, b]) => `${{ 'non vu': 'geste non vu', 'trop tot': 'trop tôt', long: 'trop long', large: 'trop large' }[a] || a} ${b}`).join(', ') || '-'; })
     + `<tr><td>Durée</td><td colspan="2">${Math.floor(seance.duree_s / 60)} min ${seance.duree_s % 60} s</td></tr>` + (seance.echange_max ? `<tr><td>Plus long échange</td><td colspan="2">${seance.echange_max} de tes frappes</td></tr>` : '') + (sansCam ? '' : `<tr><td>Déplacements latéraux</td><td colspan="2">environ ${seance.depl_m} m</td></tr>`);
-  $('conseils').innerHTML = conseils(s, p.cle).map(x => `<li>${x}</li>`).join(''); $('copier').hidden = false; $('fichier').hidden = true; $('copier').textContent = '📋 Copier la séance'; seance = detailCopie; if (p.mode === 'robot') bilanRobot(p); montre('bilan');
+  $('conseils').innerHTML = conseils(s, p.cle).map(x => `<li>${x}</li>`).join(''); $('copier').hidden = false; $('fichier').hidden = true; $('copier').textContent = '📋 Copier la séance'; seance = detailCopie; if (p.mode === 'robot') bilanRobot(p); if (p.mode === 'pose') bilanPose(p); montre('bilan');
   // le détail des balles est gardé pour les 60 dernières séances, le résumé pour toutes
   if (!sansCam) ecris('tennis-tv-seances', [...lis('tennis-tv-seances', []), seance].map((x, i, l) => { if (i >= l.length - 60) return x; const { coups, robot, ...r } = x; return r; }));
 }
@@ -169,7 +184,7 @@ addEventListener('keydown', e => {
   const k = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!k || !sansCam || pause) return;
   const c = k === opt.main ? 'cd' : 'rv'; frappeTouche(c, k);
 });
-function frappeTouche(c, k) { scene.elan = T(); scene.elanS = k; partie.pas = partie.N.gain ? partie.besoin / partie.N.gain : 0; partie.frappe({ t: T(), cote: c, vitesse: 10, montee: 0.6 }, T()); }
+function frappeTouche(c, k) { if (partie.phase === 'posee') { c = partie.cote || c; partie.pas = (partie.contact.x - partie.signe(c) * PORTEE) / partie.N.gain; partie.av = partie.avVoulu; partie.frappe({ t: T(), cote: c, vitesse: 10, montee: 0.6 }, T()); return; } scene.elan = T(); scene.elanS = k; partie.pas = partie.N.gain ? partie.besoin / partie.N.gain : 0; partie.frappe({ t: T(), cote: c, vitesse: 10, montee: 0.6 }, T()); }
 $('jeu').addEventListener('pointerdown', e => { if (sansCam && partie && !pause && ecran === 'jeu') { const k = e.clientX > innerWidth / 2 ? 1 : -1; frappeTouche(k === opt.main ? 'cd' : 'rv', k); } });
 addEventListener('resize', () => scene.taille());
 document.addEventListener('visibilitychange', async () => { if (document.hidden) metPause(false); else if (ecran !== 'menu') try { verrou = await navigator.wakeLock?.request('screen'); } catch {} });
@@ -178,9 +193,10 @@ document.addEventListener('visibilitychange', async () => { if (document.hidden)
 // Bien placé 2 s -> compte à rebours 3, 2, 1. Une image ratée ne remet pas tout à zéro.
 let montrePret = -9;
 const amazfit = new Montre((e, d) => { if (e === 'pret') { montrePret = d.t; if (ecran === 'jeu' && pause && !pause.auto) reprend(); } });
+amazfit.ordi = !mobile; $('ordi').hidden = mobile;
 const montreRegle = () => { if (opt.montre) amazfit.connecte(); else amazfit.ferme(); };
 $('bmontre').onclick = () => { opt.montre = !opt.montre; ecris('tennis-tv-opt', opt); montreRegle(); montreDit(); };
-function montreDit() { $('bmontre').textContent = opt.montre ? 'Ne plus utiliser la montre' : 'Utiliser ma montre'; $('emontre').textContent = opt.montre ? `Montre : ${amazfit.etat}.` : 'Facultatif : Amazfit, avec Journal ESSAI sur ce téléphone.'; }
+function montreDit() { $('bmontre').textContent = opt.montre ? 'Ne plus utiliser la montre' : 'Utiliser ma montre'; $('emontre').textContent = opt.montre ? `Montre : ${amazfit.etat}.` : `Facultatif : Amazfit, avec Journal ESSAI sur ${mobile ? 'ce' : 'ton'} téléphone.`; }
 montreRegle(); montreDit(); setInterval(montreDit, 1000);
 let derImage = 0, corpsVu = false, vuLe = -9, rebours = 0, dernierChiffre = 0, force = false, iaPrete = false, etroit = 0;
 function attente(t) {
@@ -274,6 +290,16 @@ $('corrige').onclick = () => {
 let arretA = 0;
 const pasTxt = j => { if (j.a == null) return '-'; const d = j.a - j.de; return Math.abs(d) < 0.1 ? 'sur place' : `${cm(Math.abs(d))} à ${d > 0 ? 'droite' : 'gauche'}`; };
 const placeTxt = p => p == null ? '' : p < 0.45 ? 'trop près de la balle' : p > 1.15 ? 'trop loin de la balle' : 'bien placé';
+function bilanPose(p) {
+  const l = p.journal, n = l.length, b = l.filter(j => j.bien).length, vus = l.filter(j => j.fini !== undefined), nom = { cd: 'coup droit', rv: 'revers', sv: 'service', autre: 'autre geste' };
+  const enTrop = compare(l, amazfit.frappes.filter(x => x.t > l[0]?.tc - 2)), vuM = l.some(j => j.montre), at = mediane(l.map(j => j.attente)), li = (a, c) => `<tr><td>${a}</td><td>${c}</td></tr>`;
+  const pl = j => j.cote !== j.attendu ? 'mauvais côté' : Math.abs(j.ez) >= 0.7 ? (j.ez < 0 ? 'trop en arrière' : 'trop en avant') : placeTxt(j.place);
+  $('titre').textContent = `Bien placé ${b} fois sur ${n}`;
+  $('detail').innerHTML = li('Coups droits bien placés', pc(p.st.cd)) + li('Revers bien placés', pc(p.st.rv)) + (vus.length ? li('Gestes terminés', `${vus.filter(j => j.fini).length} / ${vus.length}`) : '') + li('Temps pour te placer et frapper', at === null ? '-' : `${at.toFixed(1)} s`) + li('Gestes faits hors de portée', l.reduce((a, j) => a + j.essais, 0)) + (vuM ? li("Caméra et montre d'accord", `${l.filter(j => j.montre?.cote === j.cote).length} / ${n}`) + li('Vus par la montre seule', enTrop.length) : '');
+  $('conseils').innerHTML = `<li>${Object.entries(POSES).map(([k, s]) => { const q = l.filter(j => j.nom === k); return q.length ? `${s} : ${q.filter(j => j.bien).length} / ${q.length}` : ''; }).filter(Boolean).join(' · ')}</li>`;
+  $('balles').innerHTML = `<tr><th>Balle</th><th>Endroit</th><th>${vuM ? 'Caméra' : 'Geste'}</th>${vuM ? '<th>Montre</th>' : ''}<th>Placement</th><th>Fin du geste</th></tr>` + l.map((j, i) => `<tr><td>${i + 1}</td><td>${POSES[j.nom]}</td><td>${nom[j.cote]}</td>${vuM ? `<td>${j.montre ? nom[j.montre.cote] : 'rien vu'}</td>` : ''}<td>${pl(j)}</td><td>${j.fini === undefined ? '-' : j.fini ? 'terminé' : 'trop court'}</td></tr>`).join('');
+  seance.pose = { distance: p.ecartBalle, depl: opt.depl, suivi: geste?.pieds ? 'pieds' : 'hanches', place_m: geste?.place ? +geste.place.toFixed(2) : null, balles: l.map(j => [j.nom, j.attendu, j.cote, +j.place.toFixed(2), +j.ez.toFixed(2), j.bien ? 1 : 0, +j.vitesse.toFixed(1), j.fin ?? null, +j.attente.toFixed(1), j.essais, j.montre ? [j.montre.cote, j.montre.rot, Math.round((j.montre.t - j.tc) * 1000)] : null]), montre_en_trop: enTrop.map(f => f.cote) };
+}
 async function bilanRobot(p) {
   const f = p.journal.filter(j => !j.rate && !j.reglage), d = f.map(j => j.dt), m = mediane(d), reg = m === null ? null : mediane(d.map(x => Math.abs(x - m))), bons = d.filter(x => Math.abs(x) <= 0.07).length, sens = x => `${Math.round(Math.abs(x) * 1000)} ms ${x < 0 ? 'trop tôt' : 'trop tard'}`;
   $('titre').textContent = `${bons} frappe${bons > 1 ? 's' : ''} au bon moment sur ${f.length}`;
@@ -321,12 +347,13 @@ function dessine(pts) {
 // règle du bas : ta position réelle, où aller, et la limite de la caméra (en rouge)
 const rg = $('regle'), rgB = rg.querySelectorAll('.bord'), rgZ = rg.querySelectorAll('.but');
 function regle() {
-  const oui = partie?.mode === 'robot' && !sansCam && !!geste?.place; rg.hidden = !oui; $('hud').classList.toggle('regle', oui); if (!oui) return;
+  const oui = partie?.dos && !sansCam && !!geste?.place; rg.hidden = !oui; $('hud').classList.toggle('regle', oui); if (!oui) return;
   const k = opt.depl, x = partie.pas * 0.5, R = Math.max(1, besoinM() + 0.4), pc = m => Math.max(0, Math.min(100, 50 + m / R * 50)), g = pc(-geste.place - ref), d = pc(geste.place - ref);
   rgB[0].style.cssText = `left:0;width:${g}%`; rgB[1].style.cssText = `left:${d}%;right:0`;
-  let but = null; rgZ.forEach((z, i) => { const c = partie.phase === 'versJoueur' ? partie.zones?.[i] : undefined; z.hidden = c === undefined; if (z.hidden) return; const ok = Math.abs(c / k - x) < 0.35 / k; z.style.cssText = `left:${pc((c - 0.35) / k)}%;width:${pc((c + 0.35) / k) - pc((c - 0.35) / k)}%`; z.classList.toggle('ok', ok); if (partie.zones.length === 1) but = ok ? 0 : c / k - x; });
+  let but = null; rgZ.forEach((z, i) => { const c = partie.phase === 'versJoueur' || partie.phase === 'posee' ? partie.zones?.[i] : undefined; z.hidden = c === undefined; if (z.hidden) return; const ok = Math.abs(c / k - x) < 0.35 / k; z.style.cssText = `left:${pc((c - 0.35) / k)}%;width:${pc((c + 0.35) / k) - pc((c - 0.35) / k)}%`; z.classList.toggle('ok', ok); if (partie.zones.length === 1) but = ok ? 0 : c / k - x; });
   rg.querySelector('b').style.left = pc(x) + '%';
-  const s = but === 0 ? 'Bien placé' : but ? `Encore ${cm(Math.max(0.05, Math.abs(but)))} à ${but > 0 ? 'droite' : 'gauche'}` : Math.abs(x) < 0.08 ? 'Au centre' : `Tu es à ${cm(Math.abs(x))} à ${x > 0 ? 'droite' : 'gauche'} du centre`, e = rg.querySelector('span'); if (e.textContent !== s) e.textContent = s;
+  const ez = partie.phase === 'posee' ? partie.av - partie.avVoulu : 0, fond = Math.abs(ez) >= 0.7 ? `${ez < 0 ? 'Avance' : 'Recule'} de ${cm(Math.abs(ez) / k)}` : ''; if (partie.zones?.length === 2 && partie.phase === 'posee' && [...rgZ].some(z => z.classList.contains('ok'))) but = 0;
+  const s = fond ? fond + (but ? ` et va à ${but > 0 ? 'droite' : 'gauche'}` : '') : but === 0 ? 'Bien placé' : but ? `Encore ${cm(Math.max(0.05, Math.abs(but)))} à ${but > 0 ? 'droite' : 'gauche'}` : Math.abs(x) < 0.08 ? 'Au centre' : `Tu es à ${cm(Math.abs(x))} à ${x > 0 ? 'droite' : 'gauche'} du centre`, e = rg.querySelector('span'); if (e.textContent !== s) e.textContent = s;
 }
 function boucle() {
   requestAnimationFrame(boucle); const t = T(), dt = Math.min(0.1, t - derTemps); derTemps = t;

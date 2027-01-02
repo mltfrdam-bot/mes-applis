@@ -18,7 +18,8 @@ export class Geste {
     this.nez = pts[0].y;
     // placement : les pieds s'ils sont visibles (se pencher ne compte pas comme un pas), sinon les hanches
     const pieds = pts[27] && vis(27) > 0.5 && vis(28) > 0.5 && Math.max(pts[27].y, pts[28].y) < 0.98, bx = pieds ? (pts[27].x + pts[28].x) / 2 : ha.x, c = -(bx - 0.5) * ratio / u * BUSTE_M * this.metre;
-    this.pieds = !!pieds; this.place = ratio / 2 / u * BUSTE_M * this.metre - 0.25; // place visible de chaque côté du milieu de l'image, en mètres
+    this.pieds = !!pieds; this.bv = this.bv ? this.bv + (b - this.bv) * 0.15 : b; this.dist = BUSTE_M * this.metre / (this.bv * 0.83); // distance à la caméra (estimation, angle de vue de 45°)
+    this.place = ratio / 2 / u * BUSTE_M * this.metre - 0.25; // place visible de chaque côté du milieu de l'image, en mètres
     this.corps = this.corps === undefined || t - this.tc > 0.5 ? c : this.corps + (c - this.corps) * (1 - Math.exp(-(t - this.tc) / 0.1)); this.tc = t;
     // en position : main devant soi, entre la taille et l'épaule, presque immobile
     const place = y > -0.85 && y < 0.15 && (this.v || 0) < 1.5; if (!place) this.garde = 0; else this.garde ||= t;

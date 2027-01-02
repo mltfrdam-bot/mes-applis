@@ -28,3 +28,11 @@ for (const [e, x] of [['pres', 0.8], ['loin', 1.6], ['tresloin', 2.4]]) { const 
     return { m, dits, evs, t }; };
   const a = joue(0.8, 1.3); assert.deepEqual(Object.keys(a.m.marques), ['centre', 'droite', 'gauche', 'max droite', 'max gauche']); assert(Math.abs(a.m.marques.droite - 0.8) < 0.07 && Math.abs(a.m.marques.gauche + 0.8) < 0.07 && a.m.marques['max droite'] < 1.3, JSON.stringify(a.m.marques)); assert.equal(a.evs.at(-1), 'fin');
   const b = joue(1.2, 0.7, true); assert(b.m.court && b.m.marques.droite < 0.7 && Object.keys(b.m.marques).length === 3, JSON.stringify(b.m.marques)); assert(!/NaN|undefined/.test(a.dits.join() + b.dits.join())); console.log('marques OK', Math.round(a.t) + ' s'); }
+// robot : la balle arrive à hauteur du bassin ; balle posée : les six endroits, hors de portée, bien placé
+{ const { Partie, POSES } = await import('../src/partie.js');
+  for (const vitesse of ['ralenti', 'lent', 'normal']) { const q = new Partie({ mode: 'robot', lieu: 'dg', vitesse }); q.tick(0); q.tick(2); assert(Math.abs(q.contact.y - 0.95) < 0.05, vitesse + q.contact.y); assert(q.tc - q.balle.t0 - q.balle.T > 0.3, 'rebond trop court'); }
+  const e = [], p = new Partie({ mode: 'pose', balles: 12, ecartBalle: 'loin', evt: (n, d) => e.push([n, d]) }), vus = []; let t = 0;
+  for (; t < 300 && !p.fini; t += 0.05) { p.tick(t); if (p.phase !== 'posee' || t - p.tPose < 1) continue; const c = p.cote || 'cd';
+    if (!p.essais) { p.pas = 20; p.av = 0; assert(!p.frappe({ t, cote: c, vitesse: 8, montee: 0.5 }, t)); continue; }
+    vus.push(p.nom); assert.equal(p.contact.y, 0.95); p.pas = (p.contact.x - p.signe(c) * 0.8) / p.N.gain; p.av = p.avVoulu; assert(p.frappe({ t, cote: c, vitesse: 8, montee: 0.5 }, t)); }
+  assert.equal(p.fini, 'termine'); assert.equal(p.journal.length, 12); assert(p.journal.every(j => j.bien && j.essais === 1)); assert.equal(new Set(vus.slice(0, 6)).size, Object.keys(POSES).length); assert.equal(e.filter(x => x[0] === 'horsPortee').length, 12); console.log('balle posée OK'); }

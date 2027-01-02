@@ -8,3 +8,4 @@ fs.writeFileSync('dist/en-ligne/app.js', js); fs.writeFileSync('dist/en-ligne/ra
 const bloc = (id, f) => `<script type="text/plain" id="${id}">${gzipSync(typeof f === 'string' ? fs.readFileSync(f) : f).toString('base64')}</script>`;
 const ia = bloc('ia-js', IA['vision.js']) + bloc('ia-wasm', IA['vision.wasm']) + bloc('ia-modele', IA['pose_lite.task']) + bloc('ia-objets', IA['objets.tflite']) + bloc('ia-raquette', Buffer.from(rq));
 fs.writeFileSync('dist/Tennis-TV.html', html.replace('<!--IA-->', () => ia).replace('<!--APP-->', () => '<script>' + js.replaceAll('</script', '<\\/script') + '</script>'));
+for (const f of ['pont.cjs', 'Montre-Tennis.bat']) fs.copyFileSync('pont/' + f, 'dist/en-ligne/' + f);

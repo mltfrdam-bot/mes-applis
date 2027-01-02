@@ -10,11 +10,11 @@ export class Montre {
       try {
         const r = await (await fetch(d < 0 ? this.url : `${this.url}?d=${d}`, { signal: arret.signal, cache: 'no-store' })).json();
         if (no !== this.tour) return;
-        if (!r.ok || !Array.isArray(r.l)) throw 0;
+        if (r.pourquoi) throw r.pourquoi; if (!r.ok || !Array.isArray(r.l)) throw 0;
         if (this.etat !== 'reliée') this.etat = 'Journal trouvé, touche « Jeu TV » sur la montre';
-        for (const x of r.l) this.recoit(x.m, x.recu);
+        for (const x of r.l) this.recoit(x.m, Date.now()); // heure de CET appareil : avec l'ordinateur, celle du téléphone n'est pas la même
         d = r.n;
-      } catch { if (no !== this.tour) return; this.etat = 'Journal introuvable sur ce téléphone'; d = -1; await new Promise(f => setTimeout(f, 2000)); } finally { clearTimeout(fin); }
+      } catch (e) { if (no !== this.tour) return; this.etat = e === 'telephone' ? 'téléphone introuvable, lance le pont dans Termux' : e === 'journal' ? 'ouvre Journal ESSAI sur le téléphone' : this.ordi ? 'lance le fichier Montre-Tennis sur cet ordinateur' : 'Journal introuvable sur ce téléphone'; d = -1; await new Promise(f => setTimeout(f, 2000)); } finally { clearTimeout(fin); }
     }
   }
   recoit(m, recu) {

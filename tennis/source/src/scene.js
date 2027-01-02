@@ -1,5 +1,5 @@
 import * as T from 'three';
-import { LIGNE, DEMI, ZJ, ZA, ZR } from './partie.js';
+import { LIGNE, DEMI, ZJ, ZA, ZR, HANCHE } from './partie.js';
 const Mat = c => new T.MeshLambertMaterial({ color: c });
 export class Scene {
   constructor(canvas) {
@@ -47,6 +47,8 @@ export class Scene {
     const li2 = new T.Mesh(new T.CylinderGeometry(0.03, 0.03, 1.5, 10), jm); li2.position.y = 0.75; const te = new T.Mesh(new T.SphereGeometry(0.12, 16, 12), jm); te.position.y = 1.62;
     const pd = new T.Mesh(new T.RingGeometry(0.16, 0.27, 32), jm); pd.rotation.x = -Math.PI / 2; pd.position.y = 0.03; jo.add(li2, te, pd); jo.position.z = ZJ + 0.25; s.add(jo);
     this.zones = [0, 1].map(() => { const m = new T.Mesh(new T.PlaneGeometry(0.7, 0.7), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 })); m.rotation.x = -Math.PI / 2; m.position.set(0, 0.022, ZJ + 0.25); s.add(m); return m; });
+    const ce = new T.Mesh(new T.TorusGeometry(0.11, 0.025, 8, 24), jm); ce.rotation.x = Math.PI / 2; ce.position.y = HANCHE; jo.add(ce); // ceinture : hauteur du bassin
+    this.fantome = new T.Mesh(new T.SphereGeometry(0.2, 18, 14), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.5 })); s.add(this.fantome); // où la balle du robot arrivera
     this.adv = this.perso(); s.add(this.adv.g);
     this.raq = this.raquette(0xd22f2f); s.add(this.raq); this.elan = -9; this.elanS = 1; this.advCoup = -9; this.camX = 0; this.taille();
   }
@@ -68,17 +70,18 @@ export class Scene {
   }
   taille() { const w = innerWidth, h = innerHeight; this.r.setSize(w, h, false); this.c.aspect = w / h; this.c.fov = w > h ? 50 : 75; this.c.updateProjectionMatrix(); }
   image(p, t, dt, main) {
-    const xj = p ? p.xJ : 0; this.camX += ((p?.mode === 'robot' ? 0 : xj * 0.85) - this.camX) * Math.min(1, dt * 7);
-    const ro = p?.mode === 'robot'; // avec le robot, on se voit de dos sur le terrain
+    const xj = p ? p.xJ : 0; this.camX += ((p?.dos ? 0 : xj * 0.85) - this.camX) * Math.min(1, dt * 7);
+    const ro = !!p?.dos; // avec le robot, on se voit de dos sur le terrain
     if (ro) { this.c.position.set(0, 2.7, 17); this.c.lookAt(0, 0.75, 0); } else { this.c.position.set(this.camX, 1.95, 14.1); this.c.lookAt(this.camX * 0.55, 0.75, -2); }
-    this.joueur.visible = ro; this.zones.forEach((z, i) => { const x = ro && p.phase === 'versJoueur' ? p.zones?.[i] : undefined; z.visible = x !== undefined; if (z.visible) { z.position.x = x; const ok = Math.abs(xj - x) < 0.35; z.material.color.set(ok ? 0x2fe06b : 0xffffff); } });
-    if (ro) { this.joueur.position.x = xj; this.jm.color.set(this.zones.some(z => z.visible && Math.abs(z.position.x - xj) < 0.35) ? 0x2fe06b : 0xffd21f); }
-    const rob = p?.mode === 'robot'; this.robot.visible = rob; this.adv.g.visible = !rob; 
+    this.joueur.visible = ro; this.zones.forEach((z, i) => { const x = ro && (p.phase === 'versJoueur' || p.phase === 'posee') ? p.zones?.[i] : undefined; z.visible = x !== undefined; if (z.visible) { z.position.x = x; z.position.z = LIGNE - (p.avVoulu || 0); const ok = Math.abs(xj - x) < 0.35 && Math.abs(p.av - (p.avVoulu || 0)) < 0.7; z.material.color.set(ok ? 0x2fe06b : 0xffffff); } });
+    if (ro) { this.joueur.position.x = xj; this.joueur.position.z = LIGNE - p.av; this.jm.color.set(this.zones.some(z => z.visible && z.material.color.g > 0.7 && z.material.color.r < 0.5) ? 0x2fe06b : 0xffd21f); }
+    const rob = p?.mode === 'robot'; this.robot.visible = rob; this.adv.g.visible = !ro;
+    this.fantome.visible = rob && p.phase === 'versJoueur' && t < p.tc; if (this.fantome.visible) this.fantome.position.copy(p.contact);
     if (rob) this.lampe.material.color.set(p.phase === 'attente' && p.tPhase - t < 0.8 ? 0x23e05c : 0x666666);
     const b = p?.balle, v = !!b; this.balle.visible = this.ombre.visible = v;
     if (v) {
-      const q = b.pos(t); this.balle.position.copy(q); if (rob) { const ap = p.phase === 'versJoueur' ? Math.max(0, Math.min(1.1, (t - b.t0 - b.T) / (p.tc - b.t0 - b.T))) : 0; this.balle.scale.setScalar(1.5 + Math.max(0, 7.4 - q.z) * 0.13 + ap * 1.4); } else this.balle.scale.setScalar(1);
-      this.fil.visible = rob && q.y > 0.15; this.fil.position.set(q.x, q.y / 2, q.z); this.fil.scale.y = q.y; this.ombre.position.set(q.x, 0.02, q.z); this.ombre.scale.setScalar(1 + q.y * 0.5);
+      const q = b.pos(t); this.balle.position.copy(q); if (p.mode === 'pose') this.balle.scale.setScalar(p.phase === 'posee' ? 2.7 : 1.8); else if (rob) { const ap = p.phase === 'versJoueur' ? Math.max(0, Math.min(1.1, (t - b.t0 - b.T) / (p.tc - b.t0 - b.T))) : 0; this.balle.scale.setScalar(1.5 + Math.max(0, 7.4 - q.z) * 0.13 + ap * 1.4); } else this.balle.scale.setScalar(1);
+      this.fil.visible = ro && q.y > 0.15; this.fil.position.set(q.x, q.y / 2, q.z); this.fil.scale.y = q.y; this.ombre.position.set(q.x, 0.02, q.z); this.ombre.scale.setScalar(1 + q.y * 0.5);
       this.trace.forEach((m, i) => { const u = t - (i + 1) * 0.014; m.visible = u > b.t0; if (m.visible) m.position.copy(b.pos(u)); });
     } else { this.fil.visible = false; this.trace.forEach(m => m.visible = false); }
     const am = v && p.phase === 'versJoueur' && p.N.aide && t < p.tc; this.cible.visible = this.cercle.visible = am;
@@ -98,7 +101,7 @@ export class Scene {
     // raquette du joueur, qui suit la main
     const m = this.main || { mx: 0.5 * main, my: -0.6 }; let mx = m.mx, my = m.my;
     const e = (t - this.elan) / 0.28; if (!this.main && e >= 0 && e < 1) { mx = this.elanS * (1.4 - 2.6 * e); my = -0.7 + e * 0.9; }
-    const R = this.raq, f = Math.min(1, dt * 25); R.position.x += (xj + mx * 0.55 - R.position.x) * f; R.position.y += (Math.max(0.3, 1.35 + my * 0.5) - R.position.y) * f; R.position.z = ZJ + 0.1;
+    const R = this.raq, f = Math.min(1, dt * 25); R.position.x += (xj + mx * 0.55 - R.position.x) * f; R.position.y += (Math.max(0.3, 1.35 + my * 0.5) - R.position.y) * f; R.position.z = ro ? LIGNE - 0.45 - p.av : ZJ + 0.1;
     const D = this.main && this.dir, an = D ? -Math.atan2(D.x, D.y) : -Math.atan2(mx, 1.1 + Math.max(-0.6, my)); R.rotation.z += Math.atan2(Math.sin(an - R.rotation.z), Math.cos(an - R.rotation.z)) * f;
     this.r.render(this.s, this.c);
   }
