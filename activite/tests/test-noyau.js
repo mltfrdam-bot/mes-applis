@@ -433,4 +433,11 @@ test("Essai 52 : pompes inclinées (hauteur en cm), exercice en durée, idées d
   assert.deepStrictEqual(inc.idees.map(x => [x.s, x.txt]), [[0, "mains trop écartées"], [1, "facile"], [1, "(Squats) pas fait finalement"]]);
   assert.strictEqual(g.total, 45); assert.ok(/45 secondes/.test(g.res), g.res);
   const r = N.rapportReps(s, "t").tout; assert.ok(r.includes("📝 après la série 1") && r.includes("durée en secondes"), r); });
+test("anciennes pompes : copiées une fois dans la base, lues là, gardées par la fusion", () => {
+  const b = N.baseVide(), avant = JSON.stringify(N.lignesHistorique(b)); assert.strictEqual(N.anciennesTxt(b), ""); assert.strictEqual(N.anciennesGarder(b), true); assert.strictEqual(N.anciennesGarder(b), false);
+  assert.strictEqual(JSON.stringify(N.lignesHistorique(b)), avant); assert.ok(/^6 séances du Carnet \(438 pompes\) \+ journée du 30\/08\/2025 \(889 pompes\)$/.test(N.anciennesTxt(b)), N.anciennesTxt(b));
+  const a = JSON.parse(b.reglages[N.CLE_ANCIENNES]); a.carnet.pop(); const c = N.baseVide(); c.reglages[N.CLE_ANCIENNES] = JSON.stringify(a); assert.strictEqual(N.lignesHistorique(c).filter(x => /^carnet-/.test(x.id)).length, 5, "c'est bien la copie qui est lue");
+  const d = N.baseVide(); N.fusionner(d, { courses: [], reglages: b.reglages }); assert.strictEqual(d.reglages[N.CLE_ANCIENNES], b.reglages[N.CLE_ANCIENNES]);
+  c.reglages[N.CLE_ANCIENNES] = "abîmé"; assert.strictEqual(N.anciennesCopie(c), null); assert.strictEqual(JSON.stringify(N.lignesHistorique(c)), avant); });
+
 console.log("\n" + n + " tests réussis.");

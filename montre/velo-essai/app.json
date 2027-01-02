@@ -9,7 +9,7 @@
       "name": "2.5.0"
     },
     "icon": "icon.png",
-    "vender": "frederic",
+    "vender": "journal",
     "description": "Extension d'entrainement : home-trainer, fantome (aussi 100 % montre) et boisson du Journal ESSAI"
   },
   "permissions": [

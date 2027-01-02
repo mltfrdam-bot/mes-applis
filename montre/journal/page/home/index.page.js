@@ -1,4 +1,4 @@
-// ⌚ Mini-appli « Journal » 1.6.0 (02/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.7.0 (02/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
@@ -16,7 +16,8 @@
 //    telephone (fc, fcAge, fcMax dans /etat), sinon capteur de la montre, lance seulement quand la ceinture manque. Plus de 15 s = « - ».
 //    1.6.0 : ecran allume, retour tout seul et coupures pour TOUS les sports (muscu, pompes et tennis aussi ; avant, la muscu s'eteignait
 //    apres 10 minutes). Cause de chaque coupure, numero de version a l'accueil et dans le rapport, glissement du doigt ignore pendant un sport.
-//  - Boire : eau, erable, raisins 5 par 5 ; la derniere prise peut etre annulee.
+//    1.7.0 : tout ce que faisait « Noter » : eau 10/15/20 cl, favoris du carnet (Manger), poids et tension (Sante), score du tennis, cacahuetes.
+//  - Boire : pendant un sport, eau, erable, raisins 5 par 5, cacahuetes 3 par 3 ; hors sport, eau 10/15/20 cl. Une prise peut etre annulee.
 // Une seance lancee sur le telephone ouvre la bonne page toute seule (une fois). Textes sans accents (police de la montre).
 // Les calculs sont dans utils/ : copies identiques de montre/velo-essai/utils (egalite testee par activite/tests/test-montre-journal.js).
 import { BasePage } from '@zeppos/zml/base-page'
@@ -29,8 +30,9 @@ import * as alarme from '@zos/alarm'
 import { LocalStorage } from '@zos/storage'
 import * as CO from '../../utils/coups'
 import * as MU from '../../utils/muscu'
+import * as SC from '../../utils/score'
 
-const VERT = 0x2e7d32, GRIS = 0x37474f, ROUGE = 0xc62828, BLEU = 0x1565c0, ORANGE = 0xb45f00, VIOLET = 0x6a1b9a
+const VERT = 0x2e7d32, GRIS = 0x37474f, ROUGE = 0xc62828, BLEU = 0x1565c0, ORANGE = 0xb45f00, VIOLET = 0x6a1b9a, BRUN = 0x795548, SARCELLE = 0x00695c
 const REPRISE = 4 * 3600e3, GORGEE = 50
 
 let ls = null
@@ -56,11 +58,21 @@ let acc = null, gyro = null
 // cardio : cT = derniere mesure de la ceinture, mT = du capteur de la montre (heure de la montre)
 const FC_VIEUX = 15000, FC_COUL = [0x8fb3e0, 0x6fd08a, 0xf0c54d, 0xff944a, 0xff6050]
 let coeur = null, cV = 0, cT = 0, mV = 0, mT = 0, fcMax = 185
-const VERSION = '1.6.0'
+const VERSION = '1.7.0'
 // seance suivie (« course » : tous les sports depuis 1.6.0) : { debut, act, vu : dernier mot du telephone, der : page vue vivante, pause, n, l : coupures }
 const COURSES = ['footing', 'marche', 'salon'], COUPURE = 5000, PERDU = 30 * 60000
 let toucheMs = 0      // dernier bouton de la montre touche
 let course = null, courseArret = 0, courseGarde = 0, lumiereMs = 0
+
+// 1.7.0, repris de « Noter » : favoris et mesures du carnet, score du tennis
+const TROIS = 3000                       // 3 s pour changer la quantite, annuler ou dire comment le point est gagne
+let pageFav = 0, sportBu = false, no = 0 // no : change quand il faut redessiner la meme page
+let qte = null                           // { f, q, pas, ms } : quantite d'un favori
+let fait = null                          // { n : note, lib, ms, apres } : page « Note » avec Annuler
+let mes = null                           // { quoi, n, i, v, info } : poids ou tension
+let match = null, pt = null              // match = { debut, sc, hist } ; pt = { q, t } : point qui attend son « comment »
+function virgule(v) { return String(v).replace('.', ',') }
+function nb1(v, court) { const t = (Math.round(Number(v) * 10) / 10).toFixed(1); return virgule(court ? t.replace('.0', '') : t) }
 
 function t2(n) { return n < 10 ? '0' + n : '' + n }
 function duree(ms) { const s = Math.max(0, Math.round(ms / 1000)), h = Math.floor(s / 3600); return (h ? h + ':' + t2(Math.floor(s / 60) % 60) : Math.floor(s / 60)) + ':' + t2(s % 60) }
@@ -72,9 +84,9 @@ function appel(nom, v) { try { if (affichage[nom]) affichage[nom](v) } catch (e)
 let ecranMode = ''
 function lumiere(m) {
   ecranMode = m; lumiereMs = Date.now()
-  appel('setWakeUpRelaunch', { relaunch: m !== '' })
+  appel('setWakeUpRelaunch', { relaunch: m === 'allume' || m === 'veille' })
   if (m === 'allume') { appel('setPageBrightTime', { brightTime: 21600000 }); appel('pauseDropWristScreenOff', { duration: 0 }); appel('pausePalmScreenOff', { duration: 0 }) }
-  else { appel('setPageBrightTime', { brightTime: m === 'veille' ? 10000 : 20000 }); appel('resetDropWristScreenOff'); appel('resetPalmScreenOff') }
+  else { appel('setPageBrightTime', { brightTime: m === 'veille' ? 10000 : m === 'mesure' ? 120000 : 20000 }); appel('resetDropWristScreenOff'); appel('resetPalmScreenOff') }
 }
 
 /* ---------- ecran allume pendant la course, retour tout seul, coupures ---------- */
@@ -168,16 +180,16 @@ Page(
           if (course && course.act === 'tennis') this.courseFin()
           if (course) { courseVivante(Date.now()); autoVu = course.debut; ecran = course.act === 'muscu' ? 'muscu' : 'fantome'; lumiere('allume') } else lumiere('')
         }
-        this.dessiner(); this.modele()
+        this.dessiner(); this.modele(); this.carnet()
         if (!minuteur) minuteur = setInterval(() => this.battre(), 1000)
         this.battre()
       } catch (e) { T(40, 120, 400, 240, 26, 0xff8080, 'Erreur : ' + ((e && e.message) || e), true) }
     },
     onResume() { if (ten && ten.enPause) CO.pause(ten, Date.now(), 0); if (course) { courseVivante(Date.now()); lumiere('allume') } this.battre() },
-    onPause() { if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } if (course && !course.pause) { courseDepart('p'); course.pause = Date.now(); courseEcrire(course.pause) } },
+    onPause() { this.finirChoix(); if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } if (course && !course.pause) { courseDepart('p'); course.pause = Date.now(); courseEcrire(course.pause) } },
     onDestroy() {
       if (minuteur) { clearInterval(minuteur); minuteur = null }
-      this.testsSauver()
+      this.testsSauver(); this.finirChoix()
       if (ten) { this.garderTen(); ten = null } pas = null
       if (rep) this.repFin()
       capteursNon(); coeurNon(); page = null
@@ -203,6 +215,9 @@ Page(
       if (rep) { if (rep.actif) MU.paquet(rep, now, false); this.repLive() } else this.repVider()
       this.envoyer(now)
       if (now - demMs >= (rep ? 900 : 2900)) this.demander(now)
+      if (qte && now - qte.ms >= TROIS) this.qteFin()
+      if (pt && now - pt.ms >= TROIS) this.ptFin('')
+      if (fait && now - fait.ms >= TROIS) this.faitFin()
       if (ecran === 'boire' && retour !== 'accueil' && now - boireMs > 10000) this.aller(retour)
       this.maj()
     },
@@ -228,7 +243,7 @@ Page(
         if (ten && ten.seance && ten.seance !== r.debut) this.tenFin(false)
         if ((ecran === 'pas' && !pas || ecran === 'terrain' && (!ter || !ter.top)) && podVu !== true) this.podDemander()
         if (ten && !ten.seance) ten.seance = r.debut
-        else if (!ten && finPour !== r.debut) { this.tenDebut(r.debut); this.aller('tennis') }
+        else if (!ten && finPour !== r.debut) { this.tenDebut(r.debut); if (!this.saisie()) this.aller('tennis') }
       } else if (ten && (ten.seance || r.reps) && ++tenArretTel >= 2) { this.tenFin(false); if (!r.reps) this.aller('effort') }   // 2 reponses de suite : la seance du telephone est vraiment finie
       if (r.reps && !ten) this.repSuivre(r.reps, now)
       else if (rep) { this.repFin(); vibrer(400); if (ecran === 'muscu') cle = '' }
@@ -239,8 +254,9 @@ Page(
         if (!course) { courseDebut(r.debut, r.reps ? 'muscu' : r.act || ''); cle = '' }
         course.vu = now
       } else if (course && !ten && ++courseArret >= 2) { const m = course.act === 'muscu'; this.courseFin(); if (!m) vibrer(400) }   // 2 reponses de suite, comme au tennis
-      if (r.seance && r.debut !== autoVu && !ten) { if (r.reps) { autoVu = r.debut; this.aller('muscu') } else if (f) { autoVu = r.debut; signe = 0; this.aller('fantome') } }
+      if (r.seance && r.debut !== autoVu && !ten && !this.saisie()) { if (r.reps) { autoVu = r.debut; this.aller('muscu') } else if (f) { autoVu = r.debut; signe = 0; this.aller('fantome') } }
       if (f && r.f && !r.f.fini) { const s = r.f.m >= 0 ? 1 : -1; if (signe && s !== signe) vibrer(s > 0 ? 200 : 600); signe = s }
+      this.scoreSuivre(r)
       this.dessiner(); this.maj()
     },
     /** Seance finie : l'ecran redevient normal, les coupures partent dans le rapport. */
@@ -274,15 +290,15 @@ Page(
       } catch (e) { rate() }
     },
     enAttente() { return file.length + coupsFile.length + (ten ? ten.att.length : 0) },
-    noter(n) { file.push(n); file = file.slice(-200); ecrire('file', file); this.envoyer(Date.now()) },
+    noter(n) { file.push(n); file = file.slice(-300); ecrire('file', file); this.envoyer(Date.now()) },
 
     /* ---------- ecrans ---------- */
-    aller(e) { if (e === 'boire' && ecran !== 'boire') { retour = ecran; boireMs = Date.now(); dernierePrise = null } ecran = e; this.dessiner(); this.maj() },
+    aller(e) { if (e === 'boire' && ecran !== 'boire') { if (ecran !== 'note') sportBu = false; retour = ecran; boireMs = Date.now(); dernierePrise = null } ecran = e; this.dessiner(); this.maj() },
     dessiner() {
-      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb + this.repDemande() : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise : '', ecran === 'pas' ? (pas ? pas.i : 'non') : '', ecran === 'terrain' ? (ter ? ter.i + '/' + !!ter.top + '/' + ter.faits.length : 'non') : '', ecran === 'coups' ? (app ? app.c : 'non') : ''].join('|')
+      const c = [ecran, ecran === 'muscu' ? (rep && R ? R.ph + !!R.cb + this.repDemande() : 'non') : '', ecran === 'accueil' ? !!ten + '' + !!rep : '', ecran === 'boire' ? !!dernierePrise + '/' + this.boireSport() : '', no, ecran === 'pas' ? (pas ? pas.i : 'non') : '', ecran === 'terrain' ? (ter ? ter.i + '/' + !!ter.top + '/' + ter.faits.length : 'non') : '', ecran === 'coups' ? (app ? app.c : 'non') : ''].join('|')
       if (c === cle) return
       cle = c; vue.forEach((x) => { try { deleteWidget(x) } catch (e) {} }); vue = []; w = {}
-      if (!ten && !rep) { const m = course ? 'allume' : ecran === 'fantome' ? 'veille' : ''; if (m !== ecranMode) lumiere(m) }
+      if (!ten && !rep) { const m = course ? 'allume' : ecran === 'fantome' ? 'veille' : ecran === 'mesure' ? 'mesure' : ''; if (m !== ecranMode) lumiere(m) }
       this['v_' + ecran]()
     },
     maj() { const f = this['m_' + ecran]; if (f && vue.length) f.call(this, Date.now()) },
@@ -290,8 +306,9 @@ Page(
 
     v_accueil() {
       w.lien = T(90, 34, 300, 34, 26, 0x9e9e9e, ''); w.aide = T(80, 68, 320, 32, 22, 0x9e9e9e, '')
-      B(62, 110, 172, 128, 34, VERT, ten ? 'Tennis\nen cours' : 'Tennis', () => this.versTennis()); B(246, 110, 172, 128, 34, ORANGE, 'Muscu', () => this.aller('muscu'))
-      B(62, 250, 172, 128, 34, VIOLET, 'Fantome', () => this.aller('fantome')); B(246, 250, 172, 128, 34, BLEU, 'Boire', () => this.aller('boire'))
+      B(62, 104, 172, 88, 32, VERT, ten ? 'Tennis\nen cours' : 'Tennis', () => this.versTennis()); B(246, 104, 172, 88, 32, ORANGE, 'Muscu', () => this.aller('muscu'))
+      B(62, 198, 172, 88, 32, VIOLET, 'Fantome', () => this.aller('fantome')); B(246, 198, 172, 88, 32, BLEU, 'Boire', () => this.aller('boire'))
+      B(62, 292, 172, 88, 32, BRUN, 'Manger', () => { pageFav = 0; this.carnet(); this.aller('manger') }); B(246, 292, 172, 88, 32, SARCELLE, 'Sante', () => { this.carnet(); this.aller('sante') })
       w.att = T(110, 388, 260, 30, 22, 0x9e9e9e, ''); T(140, 420, 200, 28, 20, 0x9e9e9e, 'Version ' + VERSION)
     },
     m_accueil() {
@@ -323,8 +340,8 @@ Page(
       w.temps = T(130, 24, 220, 34, 26, 0x9e9e9e, '')
       w.tot = T(50, 54, 380, 138, 136, 0xffffff, '0'); w.nom = T(80, 190, 320, 30, 26, 0x9e9e9e, 'coups')
       w.fc = T(90, 222, 300, 90, 88, 0x9e9e9e, '-'); w.src = T(110, 310, 260, 26, 20, 0x9e9e9e, '')
-      B(78, 340, 100, 70, 26, BLEU, 'Boire', () => this.aller('boire')); B(190, 340, 100, 70, 26, GRIS, 'Tests', () => this.aller(ter ? 'terrain' : app ? 'coups' : pas ? 'pas' : 'tests'))
-      B(302, 340, 100, 70, 28, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('effort') })
+      B(72, 340, 80, 68, 24, BLEU, 'Boire', () => this.aller('boire')); B(157, 340, 80, 68, 24, VERT, 'Score', () => this.aller('score')); B(242, 340, 80, 68, 24, GRIS, 'Tests', () => this.aller(ter ? 'terrain' : app ? 'coups' : pas ? 'pas' : 'tests'))
+      B(327, 340, 80, 68, 26, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('effort') })
       w.info = T(115, 416, 250, 28, 20, 0x9e9e9e, '')
     },
     m_tennis(now) {
@@ -534,25 +551,169 @@ Page(
 
     /* ---------- 💧 boire ---------- */
     buCle() { return etat && etat.seance && etat.debut ? 's' + etat.debut : jour() },
-    bu() { const b = lire('bu', null), k = this.buCle(); return b && b.cle === k ? b : { cle: k, ml: 0, r: 0 } },
-    buPlus(ml, r) { const b = this.bu(); b.ml = Math.max(0, b.ml + ml); b.r = Math.max(0, b.r + r); ecrire('bu', b) },
+    bu() { const b = lire('bu', null), k = this.buCle(); return b && b.cle === k ? b : { cle: k, ml: 0, r: 0, c: 0 } },
+    buPlus(n, s) { const b = this.bu(), c = n.k === 'cacahuetes' ? 'c' : 'r'; b.ml = Math.max(0, b.ml + s * (n.ml || 0)); b[c] = Math.max(0, (b[c] || 0) + s * (n.n || 0)); ecrire('bu', b) },
     prendre(n) {
       const t = Date.now(); vibrer(80); boireMs = t
-      dernierePrise = Object.assign({ id: 'mj-' + t + '-' + n.k, t }, n); this.buPlus(n.ml || 0, n.n || 0); this.noter(dernierePrise); this.dessiner(); this.maj()
+      dernierePrise = Object.assign({ id: 'mj-' + t + '-' + n.k, t }, n); this.buPlus(n, 1); this.noter(dernierePrise); this.dessiner(); this.maj()
     },
     annuler() {
       const n = dernierePrise; if (!n) return
-      dernierePrise = null; boireMs = Date.now(); vibrer(80); this.buPlus(-(n.ml || 0), -(n.n || 0))
+      dernierePrise = null; boireMs = Date.now(); vibrer(80); this.buPlus(n, -1)
       if (!envoiEnCours && file.some((x) => x.id === n.id)) { file = file.filter((x) => x.id !== n.id); ecrire('file', file) }        // pas encore partie
       else this.noter({ id: 'mj-a-' + n.t, t: Date.now(), type: 'annuler', ref: n.t, k: n.type })
       this.dessiner(); this.maj()
     },
+    /** Un sport tourne (ou on l'a demande) : gorgees de la seance ; sinon, eau de la journee. */
+    boireSport() { return !!(sportBu || course || ten || rep || (etat && etat.seance)) },
     v_boire() {
       w.bu = T(90, 26, 300, 36, 28, 0x90caf9, '')
-      B(84, 70, 312, 84, 34, BLEU, 'Eau +5 cl', () => this.prendre({ type: 'boisson', k: 'eau', ml: GORGEE })); B(84, 162, 312, 84, 34, ORANGE, 'Erable +5 cl', () => this.prendre({ type: 'boisson', k: 'erable', ml: GORGEE })); B(84, 254, 312, 84, 34, VIOLET, 'Raisins +5', () => this.prendre({ type: 'ravito', k: 'raisins', q: 2.5, n: 5 }))
+      if (!this.boireSport()) {
+        ;[100, 150, 200].forEach((ml, i) => B(48 + i * 132, 96, 120, 130, 34, BLEU, ml / 10 + ' cl', () => this.eau(ml)))
+        B(90, 246, 300, 76, 28, GRIS, 'Pendant le sport', () => { sportBu = true; this.dessiner(); this.maj() })
+        B(150, 340, 180, 70, 28, GRIS, 'Retour', () => this.aller(retour)); w.info = T(130, 418, 220, 28, 20, 0x9e9e9e, ''); return
+      }
+      B(62, 76, 172, 124, 32, BLEU, 'Eau\n+5 cl', () => this.prendre({ type: 'boisson', k: 'eau', ml: GORGEE })); B(246, 76, 172, 124, 32, ORANGE, 'Erable\n+5 cl', () => this.prendre({ type: 'boisson', k: 'erable', ml: GORGEE }))
+      B(62, 210, 172, 124, 32, VIOLET, 'Raisins\n+5', () => this.prendre({ type: 'ravito', k: 'raisins', q: 2.5, n: 5 })); B(246, 210, 172, 124, 28, BRUN, 'Cacahuetes\n+3', () => this.prendre({ type: 'ravito', k: 'cacahuetes', q: 2.1, n: 3 }))
       if (dernierePrise) { B(90, 348, 146, 66, 26, 0x8e2424, 'Annuler', () => this.annuler()); B(244, 348, 146, 66, 26, GRIS, 'Retour', () => { dernierePrise = null; this.aller(retour) }) } else B(150, 348, 180, 66, 28, GRIS, 'Retour', () => this.aller(retour))
       w.info = T(130, 418, 220, 28, 20, 0x9e9e9e, '')
     },
-    m_boire() { const b = this.bu(); dire(w.bu, 'Bu ' + b.ml / 10 + ' cl' + (b.r ? ' . ' + b.r + ' raisin' + (b.r > 1 ? 's' : '') : '')); dire(w.info, file.length ? file.length + ' en attente' : dernierePrise ? 'Note !' : '') },
+    m_boire() {
+      const b = this.bu(), e = lire('eauJour', {})
+      dire(w.bu, this.boireSport() ? 'Bu ' + b.ml / 10 + ' cl' + (b.r ? ' . ' + b.r + ' raisin' + (b.r > 1 ? 's' : '') : '') + (b.c ? ' . ' + b.c + ' cac.' : '') : 'Eau notee ici : ' + (e.jour === jour() ? e.ml / 10 : 0) + ' cl')
+      dire(w.info, file.length ? file.length + ' en attente' : dernierePrise ? 'Note !' : '')
+    },
+
+    /* ---------- 1.7.0 : ce que faisait la mini-appli « Noter » ---------- */
+    saisie() { return ecran === 'mesure' || ecran === 'quantite' || ecran === 'note' },
+    refaire() { no++; this.dessiner(); this.maj() },
+    /** Favoris et dernieres mesures du carnet. Les mesures ne sont pas remplacees si une mesure de la montre est encore en route. */
+    carnet() {
+      try {
+        this.request({ method: 'favoris' }).then((r) => {
+          if (!r || r.ok === false) return
+          if (r.mes && !file.some((x) => x.type === 'poids' || x.type === 'tension' || x.type === 'annuler')) ecrire('mes', r.mes)
+          if (r.favs && r.favs.length) ecrire('favs', r.favs)
+          if (ecran === 'manger' || ecran === 'sante') this.refaire()
+        }).catch(() => {})
+      } catch (e) {}
+    },
+    /** La page part : ce qui attendait un dernier appui est note tel quel, rien n'est perdu. */
+    finirChoix() { [() => qte && this.qteFin(), () => pt && this.ptFin(''), () => fait && this.faitFin()].forEach((f) => { try { f() } catch (e) {} }) },
+    /** Note, puis page « Annuler » pendant 3 s ; ensuite on va a « apres ». */
+    noterPage(n, lib, apres, avant) {
+      const t = Date.now(), x = Object.assign({ id: 'mj-' + t + '-' + Math.floor(Math.random() * 1000), t }, n)
+      vibrer(80); if (n.type === 'eau') this.eauPlus(n.ml); fait = { n: x, lib, ms: t, apres, avant }; this.noter(x); ecran = 'note'; this.refaire()
+    },
+    faitFin() { const f = fait; fait = null; if (f && ecran === 'note') f.apres() },
+    faitAnnuler() {
+      const f = fait; if (!f) return
+      fait = null; vibrer(80); const n = f.n
+      if (n.type === 'eau') this.eauPlus(-n.ml)
+      if (f.avant) f.avant()
+      if (!envoiEnCours && file.some((x) => x.id === n.id)) { file = file.filter((x) => x.id !== n.id); ecrire('file', file) }        // pas encore partie
+      else this.noter(Object.assign({ id: 'mj-a-' + n.t, t: Date.now(), type: 'annuler', ref: n.t, k: n.type }, n.type === 'poids' ? { kg: n.kg } : n.type === 'tension' ? { sys: n.sys, dia: n.dia } : {}))
+      if (n.type !== 'tension') f.apres()
+    },
+    v_note() {
+      T(60, 50, 360, 110, 34, 0xffffff, 'Note : ' + (fait ? fait.lib : ''), true)
+      B(50, 175, 380, 160, 56, ROUGE, 'Annuler', () => this.faitAnnuler()); B(140, 356, 200, 70, 36, VERT, 'OK', () => this.faitFin())
+    },
+    // eau de la journee
+    eauPlus(ml) { const e = lire('eauJour', {}), j = jour(); ecrire('eauJour', { jour: j, ml: Math.max(0, (e.jour === j ? e.ml : 0) + ml) }) },
+    eau(ml) { const ou = retour; this.noterPage({ type: 'eau', ml }, 'Eau ' + ml / 10 + ' cl', () => { this.aller('boire'); retour = ou }) },
+
+    // favoris du carnet, 4 par page
+    v_manger() {
+      const F = lire('favs', []), n = Math.max(1, Math.ceil(F.length / 4)); if (pageFav >= n) pageFav = 0
+      T(90, 34, 300, 36, 28, 0xbcaaa4, 'Manger'); w.info = T(90, 70, 300, 28, 20, 0x9e9e9e, '')
+      if (!F.length) T(60, 130, 360, 160, 30, 0xffffff, 'Pas encore de favoris.\nOuvre le Journal\nsur le telephone', true)
+      F.slice(pageFav * 4, pageFav * 4 + 4).forEach((f, i) => B(i % 2 ? 246 : 48, 106 + Math.floor(i / 2) * 118, 186, 108, 28, VERT, String(f.lib || f.nom).slice(0, 14), () => this.favori(f)))
+      if (n > 1) { B(74, 346, 84, 62, 34, GRIS, '<', () => { pageFav = (pageFav + n - 1) % n; this.refaire() }); B(322, 346, 84, 62, 34, GRIS, '>', () => { pageFav = (pageFav + 1) % n; this.refaire() }) }
+      B(166, 346, 148, 62, 28, GRIS, 'Retour', () => this.aller('accueil')); w.pages = T(180, 412, 120, 28, 20, 0x9e9e9e, n > 1 ? (pageFav + 1) + ' / ' + n : '')
+    },
+    m_manger() { dire(w.info, file.length ? file.length + ' en attente' : '') },
+    favori(f) { const u = f.u || '', q = Number(f.q) || 1; qte = { f, q, base: q, pas: u === 'g' || u === 'ml' ? (q >= 100 ? 10 : 5) : q < 1 ? 0.25 : 0.5, ms: Date.now() }; this.aller('quantite') },
+    qteTxt() { const u = qte.f.u || ''; return virgule(qte.q) + ' ' + (u === 'portion' ? 'portion' + (qte.q > 1 ? 's' : '') : u) },
+    qtePlus(s) { if (!qte) return; qte.q = Math.max(qte.pas, Math.round((qte.q + s * qte.pas) * 100) / 100); qte.ms = Date.now(); this.maj() },
+    qteFin() { const x = qte, f = x.f, lib = x.q === x.base && f.lib ? f.lib : f.nom + ' ' + this.qteTxt(); qte = null; this.noterPage({ type: 'fav', fid: f.id, nom: f.nom, q: x.q, lib }, lib, () => this.aller('manger')) },
+    v_quantite() {
+      T(50, 50, 380, 84, 34, 0xffffff, qte ? qte.f.nom : '', true); w.q = T(50, 145, 380, 80, 56, 0xffd54f, '')
+      B(50, 240, 180, 110, 60, GRIS, '-', () => this.qtePlus(-1)); B(250, 240, 180, 110, 60, GRIS, '+', () => this.qtePlus(1)); B(140, 364, 200, 68, 36, VERT, 'OK', () => { if (qte) this.qteFin() })
+    },
+    m_quantite() { if (qte) dire(w.q, this.qteTxt()) },
+
+    // poids et tension
+    v_sante() {
+      const M = lire('mes', {}), p = M.poids, t = M.tension
+      T(90, 44, 300, 40, 30, 0x80cbc4, 'Sante')
+      B(48, 106, 186, 200, 34, SARCELLE, 'Poids\n' + (p ? nb1(p.kg) + ' kg' : '--'), () => this.mesurer('poids', 1)); B(246, 106, 186, 200, 34, VIOLET, 'Tension\n' + (t ? t.sys + '/' + t.dia : '--'), () => this.mesurer('tension', 1))
+      B(150, 334, 180, 70, 28, GRIS, 'Retour', () => this.aller('accueil'))
+    },
+    mesurer(quoi, n, info) {
+      const M = lire('mes', {}), d = M[quoi] || (quoi === 'tension' ? { sys: 120, dia: 80, pouls: 0 } : { kg: 60 })
+      mes = { quoi, n, i: 0, info: info || '', v: quoi === 'tension' ? [d.sys, d.dia, d.pouls || 0] : [d.kg] }; ecran = 'mesure'; this.refaire()
+    },
+    v_mesure() {
+      if (!mes) return
+      const E = mes, tens = E.quoi === 'tension', actif = (i) => (E.i === i ? BLEU : 0x263238)
+      T(108, 38, 264, 46, 32, 0xffd54f, tens ? 'Tension ' + E.n + '/3' : 'Poids'); w.info = T(100, 392, 280, 44, 24, 0xcccccc, E.info)
+      if (tens) ['Haut', 'Bas', 'Pouls'].forEach((l, i) => B(50 + i * 129, 92, 122, 110, 36, actif(i), l + '\n' + (E.v[i] || '--'), () => { E.i = i; this.refaire() }))
+      else T(90, 92, 300, 110, 60, 0xffffff, nb1(E.v[0]) + ' kg')
+      ;(tens ? [-10, -1, 1, 10] : [-1, -0.1, 0.1, 1]).forEach((k, j) => B(24 + j * 110, 212, 102, 92, 36, GRIS, (k > 0 ? '+' : '-') + nb1(Math.abs(k), true), () => this.changer(k)))
+      B(58, 316, 174, 70, 30, GRIS, E.n > 1 ? 'Fini' : 'Retour', () => { mes = null; this.aller('sante') }); B(248, 316, 174, 70, 36, VERT, 'OK', () => this.validerMesure())
+    },
+    changer(k) {
+      const E = mes; if (!E) return
+      const b = (E.quoi === 'poids' ? [[25, 250]] : [[60, 260], [30, 160], [30, 220]])[E.i]
+      const v = E.quoi === 'tension' && E.i === 2 && !E.v[2] ? 60 : Math.round((E.v[E.i] + k) * 10) / 10        // pouls vide : le 1er appui met 60
+      E.v[E.i] = Math.min(b[1], Math.max(b[0], v)); this.refaire()
+    },
+    validerMesure() {
+      const E = mes; if (!E) return
+      const tens = E.quoi === 'tension', v = E.v
+      if (tens && v[1] >= v[0]) { E.info = 'Bas plus petit que haut'; this.refaire(); return }
+      const M = Object.assign({}, lire('mes', {})), val = tens ? { sys: v[0], dia: v[1], pouls: v[2] } : { kg: v[0] }, vieux = M[E.quoi] || null
+      M[E.quoi] = val; ecrire('mes', M); mes = null
+      const lib = tens ? v[0] + '/' + v[1] : nb1(v[0]) + ' kg', haute = tens && (v[0] >= 180 || v[1] >= 110)
+      this.noterPage(Object.assign({ type: E.quoi }, val), lib, () => { if (tens && E.n < 3) this.mesurer('tension', E.n + 1, haute ? 'Tres haute : refais' : 'Note : ' + lib); else this.aller('sante') },
+        () => { const A = Object.assign({}, lire('mes', {})); if (vieux) A[E.quoi] = vieux; else delete A[E.quoi]; ecrire('mes', A); if (tens) this.mesurer('tension', E.n, 'Annule : ' + lib) })
+    },
+
+    // score du tennis, point par point. Celui du telephone fait foi, sauf si des points de la montre sont encore en route.
+    scoreCle() { return ten ? ten.seance || ten.debut : 0 },
+    scoreLire() { const g = match || lire('match', null), k = this.scoreCle(); if (g && ten && (g.debut === k || g.debut === ten.debut)) { g.debut = k; return (match = g) } return (match = null) },
+    scoreEcrire() { ecrire('match', match) },
+    scoreSuivre(r) {
+      if (!ten || !r.seance || r.act !== 'tennis') return
+      this.scoreLire()
+      if (pt || file.some((x) => x.type === 'pt' || x.type === 'ptx' || x.type === 'match')) return
+      const s = r.score && r.score.match ? { sets: r.score.sets || [], cur: r.score.cur || [0, 0], pts: r.score.pts || [0, 0], stb: r.score.stb || 0 } : null
+      if (JSON.stringify(s) === JSON.stringify(match && match.sc)) return
+      match = s ? { debut: this.scoreCle(), sc: s, hist: [] } : null; this.scoreEcrire(); if (ecran === 'score') no++
+    },
+    v_score() {
+      const m = this.scoreLire(), bas = () => B(246, 366, 134, 58, 26, GRIS, 'Retour', () => this.aller(ten ? 'tennis' : 'accueil'))
+      if (!m) { T(60, 70, 360, 150, 28, 0xffffff, 'Pas de match en cours.\nCommence-le sur le telephone\n(noms) ou ici.', true); B(110, 240, 260, 90, 36, VERT, 'Commencer', () => this.matchDebut()); B(150, 360, 180, 62, 28, GRIS, 'Retour', () => this.aller(ten ? 'tennis' : 'accueil')); return }
+      T(60, 48, 360, 44, 34, 0xffffff, SC.setsTexte(m.sc)); T(60, 94, 360, 90, 72, 0xffd54f, SC.ptsTexte(m.sc))
+      B(40, 196, 196, 156, 40, VERT, 'Point\nmoi', () => this.point(0)); B(244, 196, 196, 156, 40, ROUGE, 'Point\nadv', () => this.point(1))
+      B(100, 366, 134, 58, 26, GRIS, 'Annuler', () => this.pointAnnuler()); bas()
+    },
+    matchDebut() { if (!ten) return; const t = Date.now(); match = { debut: this.scoreCle(), sc: SC.scoreVide(), hist: [] }; this.scoreEcrire(); this.noter({ id: 'mj-m-' + t, t, type: 'match' }); this.refaire() },
+    point(q) {
+      const m = this.scoreLire(); if (!m || pt) return
+      m.hist.push(JSON.stringify(m.sc)); m.hist = m.hist.slice(-30); SC.scorePoint(m.sc, q); this.scoreEcrire(); vibrer(50)
+      pt = { q, t: Date.now(), ms: Date.now() }; ecran = 'point'; this.refaire()
+    },
+    /** comment : 'gagnant', 'faute', 'ace', 'df' ou '' (rien choisi en 3 s) */
+    ptFin(c) { const p = pt; if (!p) return; pt = null; this.noter({ id: 'mj-p-' + p.t, t: p.t, type: 'pt', qui: p.q, c: c || '' }); if (ecran === 'point') this.aller('score') },
+    v_point() {
+      const q = pt ? pt.q : 0
+      T(60, 40, 360, 50, 30, 0xffd54f, (q ? 'Point adv' : 'Point moi') + ' : comment ?')
+      ;(q ? [['Gagnant adv', 'gagnant'], ['Ma faute', 'faute'], ['Ace adv', 'ace'], ['Ma double', 'df']] : [['Gagnant', 'gagnant'], ['Faute adv', 'faute'], ['Ace', 'ace'], ['Double adv', 'df']])
+        .forEach((c, i) => B(i % 2 ? 244 : 40, 100 + Math.floor(i / 2) * 130, 196, 120, 32, GRIS, c[0], () => this.ptFin(c[1])))
+      B(140, 364, 200, 62, 28, 0x616161, 'Autre', () => this.ptFin(''))
+    },
+    pointAnnuler() { const m = this.scoreLire(); if (!m || !m.hist.length) return; const t = Date.now(); m.sc = JSON.parse(m.hist.pop()); this.scoreEcrire(); this.noter({ id: 'mj-x-' + t, t, type: 'ptx' }); this.refaire() },
   }),
 )

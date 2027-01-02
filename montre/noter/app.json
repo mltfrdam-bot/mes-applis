@@ -9,7 +9,7 @@
       "name": "1.7.1"
     },
     "icon": "icon.png",
-    "vender": "frederic",
+    "vender": "journal",
     "description": "Noter l'eau, les favoris, le poids et la tension, envoyés au Journal ESSAI"
   },
   "permissions": [

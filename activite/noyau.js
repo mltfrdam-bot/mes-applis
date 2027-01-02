@@ -13,6 +13,17 @@ const CLES_HUB = ["footing-courses", "act-courante", "acts-perso", "acts-masquee
 const CLES_LISTES = ["conges", "coros-nuits", "notes-plus-tard", "adversaires", "seance-evts", "acts-perso", "acts-masquees", "acts-supprimees", "sas-direct", "echauffements", "materiel-usage", "pompes-det-log", "impact-essais", "ftp-hist", "seances-ht", "parcours-ht", "enr-annules", "vfc-tests", "sorties-prevues", "te-coros", "jours-incomplets", "calories-rep", "amazfit-jours", "coros-vfc"];   // listes : on complète (ftp-hist : essai 40, seances-ht : essai 41)
 const CLES_EN_COURS = ["pompes-journee", "pompes-encours", "h10-rec"];                    // séance non terminée dans le Hub
 
+/* ===== Anciennes pompes (Carnet + journée du 30/08/2025) =====
+   02/01/2027 : elles passent du code de l'appli à la base du téléphone (réglage « pompes-anciennes », donc dans la sauvegarde et la fusion).
+   Tant que la copie n'existe pas, on lit encore donnees-integrees.js. Ce fichier sera retiré quand la copie sera confirmée. */
+const CLE_ANCIENNES = "pompes-anciennes";
+const anciennesOk = (a) => !!(a && Array.isArray(a.carnet) && a.carnet.every(x => x && x.nom && Array.isArray(x.tl)) && a.jour && Array.isArray(a.jour.tl) && Array.isArray(a.jour.cut) && Array.isArray(a.jour.offs));
+function anciennesCopie(base) { try { const a = JSON.parse((base && base.reglages && base.reglages[CLE_ANCIENNES]) || "null"); return anciennesOk(a) ? a : null; } catch (e) { return null; } }
+function anciennes(base) { return anciennesCopie(base) || (Integre ? { carnet: Integre.CARNET_POMPES, jour: Integre.JOUR_3008 } : { carnet: [], jour: null }); }
+/* copie dans la base ; rend true si elle vient d'être faite (jamais refaite, jamais écrasée) */
+function anciennesGarder(base) { if (anciennesCopie(base) || !Integre) return false; const a = { carnet: Integre.CARNET_POMPES, jour: Integre.JOUR_3008 }; if (!anciennesOk(a)) return false; base.reglages[CLE_ANCIENNES] = JSON.stringify(a); return true; }
+function anciennesTxt(base) { const a = anciennesCopie(base); if (!a) return ""; return pl(a.carnet.length, "séance") + " du Carnet (" + nb(a.carnet.reduce((s, x) => s + x.tl.length, 0)) + " pompes) + journée du 30/08/2025 (" + nb(a.jour.tl.length) + " pompes)"; }
+
 /* ===== Activités ===== */
 const ACTS = [["footing", "🏃", "Course"], ["tennis", "🎾", "Tennis"], ["pompes", "💪", "Pompes"], ["muscu", "🏋️", "Muscu"], ["velo", "🚴", "Vélo"], ["marche", "🚶", "Marche"], ["salon", "🏠", "Course au salon"], ["ht", "🚲", "Home-trainer"]];
 function actInfo(a) { const x = ACTS.find(y => y[0] === a); if (x) return { id: a, icone: x[1], nom: x[2] };
@@ -284,10 +295,10 @@ function doublonsMarquer(l) { const W = l.filter(x => x.t > 0 && x.duree > 0 && 
 function lignesHistorique(base) { fcProfil(base); const l = [];
   const ech = lireListe(base.reglages["echauffements"]);
   base.courses.forEach(c => { const reste = []; (c.notes || []).forEach(n => { if (n.h10rec) { const R = n.h10rec, fin = R.debut + ((R.l || []).length ? R.l[R.l.length - 1][0] * 1000 : 0); l.push(avecRavito(avecEchauffement(ligneH10(c, n), echauffementPour(ech, R)), evtsSeance(base, R.debut, fin))); } else reste.push(n); }); if (reste.length) l.push(ligneSeance(c, reste)); });
-  Integre.CARNET_POMPES.forEach((x, i) => { const m = x.nom.match(/(\d\d)\/(\d\d) (\d\d):(\d\d)/); const sr = seriesDe(x.tl);
+  const anc = anciennes(base); anc.carnet.forEach((x, i) => { const m = x.nom.match(/(\d\d)\/(\d\d) (\d\d):(\d\d)/); const sr = seriesDe(x.tl);
     l.push({ id: "carnet-" + i, t: m ? reunion(2026, Number(m[2]), Number(m[1]), Number(m[3]), Number(m[4])) : 0, act: "pompes", duree: x.tl[x.tl.length - 1], pompes: x.tl.length,
       resultat: nb(x.tl.length) + " · " + pl(sr.length, "série"), alerte: "", source: "Carnet", detail: ["Séance reprise du Carnet d'entraînement — séries " + sr.join("-")], ref: { tl: x.tl } }); });
-  const J = Integre.JOUR_3008; l.push({ id: "j3008", t: reunion(2025, 8, 30, 6, 20), act: "pompes", duree: J.tl[J.tl.length - 1], pompes: J.tl.length, journee: true,
+  const J = anc.jour; if (J) l.push({ id: "j3008", t: reunion(2025, 8, 30, 6, 20), act: "pompes", duree: J.tl[J.tl.length - 1], pompes: J.tl.length, journee: true,
     resultat: nb(J.tl.length) + " · " + pl(J.offs.length, "séance"), alerte: "", source: "montre COROS",
     detail: ["Journée relevée sur la montre COROS — séances de " + J.cut.map((v, i) => v - (J.cut[i - 1] || 0)).join(" + ") + " pompes"], ref: { tl: J.tl } });
   return doublonsMarquer(l); }
@@ -312,7 +323,7 @@ function descriptif(base, paquet, bilan, meta) { const tout = inventaire(paquet.
   if (Object.keys(par).length) infos.push(["Lignes par activité", Object.keys(par).map(a => actInfo(a).nom + " " + par[a]).join(" · ")]);
   const lg = lignesHistorique(base), tt = totaux(base, lg);
   infos.push(["Dans l'appli maintenant", pl(tt.lignes, "ligne") + " · " + nb(tt.pompes) + " pompes"]);
-  const integre = [["Journée du 30/08/2025 (montre)", nb(Integre.JOUR_3008.tl.length) + " pompes"], [pl(Integre.CARNET_POMPES.length, "séance") + " du Carnet", nb(Integre.CARNET_POMPES.reduce((a, x) => a + x.tl.length, 0)) + " pompes"]];
+  const anc = anciennes(base), integre = [["Journée du 30/08/2025 (montre)", nb(anc.jour ? anc.jour.tl.length : 0) + " pompes"], [pl(anc.carnet.length, "séance") + " du Carnet", nb(anc.carnet.reduce((a, x) => a + x.tl.length, 0)) + " pompes"]];
   const obs = [];
   if (tout.vides.length) obs.push(pl(tout.vides.length, "séance vide", "séances vides") + " (" + tout.vides.map(c => dateHeure(c.debut)).join(", ") + ") : gardée" + (tout.vides.length > 1 ? "s" : "") + ", mais pas affichée" + (tout.vides.length > 1 ? "s" : "") + ".");
   if (paquet.muscu) obs.push(pl(paquet.muscu, "séance") + " « Muscu » du Hub rangée" + (paquet.muscu > 1 ? "s" : "") + " dans Pompes.");
@@ -1097,7 +1108,7 @@ function jeuTexte(e) { if (!e || !Array.isArray(e.jeux) || !e.jeux.some(Boolean)
 
 /* plus longue série déjà faite pour un exercice (pour l'annonce « record battu ») */
 function recordSerie(base, nom) { let r = 0; const vu = (n) => { if (n > r) r = n; };
-  if (nom === "Pompes") { Integre.CARNET_POMPES.forEach(x => seriesDe(x.tl).forEach(vu)); seriesDe(Integre.JOUR_3008.tl).forEach(vu); }
+  if (nom === "Pompes") { const anc = anciennes(base); anc.carnet.forEach(x => seriesDe(x.tl).forEach(vu)); if (anc.jour) seriesDe(anc.jour.tl).forEach(vu); }
   paires(base.courses).forEach(({ n }) => { if (nom === "Pompes") { if (n.pompes && n.pompes.series) n.pompes.series.forEach((x, i) => { if (!estJeu(n.pompes, i)) vu(x); }); if (n.pjour && n.pjour.tl) seriesDe(n.pjour.tl).forEach(vu); } else if (n.reps && n.reps.exo === nom && n.reps.series) n.reps.series.forEach((x, i) => { if (!estJeu(n.reps, i)) vu(x); }); }); return r; }
 
 const r1 = (x) => Math.round(x * 10) / 10;
@@ -2921,7 +2932,7 @@ const N = { formeRetard, formeMuscleExos, exosMuscle, exosGroupes, calTravail, c
   gpsLire, gpsEcrire, gpsPour, gpsBasculer, gpsBilan, relief, reliefTrace, reliefManque, lignesRelief, reliefKm, reliefRetourTxt, reliefSvg, reliefSous, altTxt, coteAvant, cotePassages, coteCases, coteCmpTxt, COTES_ENTETE, denivele, podBilan, podQualiteTxt, pcTxt, fouleeTxt, lignesPod, salonTour, salonTourRegler, salonTours, salonBilan, lignesSalon, gpsUtile, gpsDistA, kmTxt, allureTxt, allureVit, traceSvg,
   seanceDepuisEnregistrement, ajouterEnregistrement, enregistrementsManquants, bilanEnregistrement, rapportEnregistrement, resumeEnregistrements, dureeCourte, gg, chrono,
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
-  baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter, fitEcrire, fitVerifier, fitPossible, fitNom, fitResume, fitTrace, podKm,
+  baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, anciennes, anciennesCopie, anciennesGarder, anciennesTxt, CLE_ANCIENNES, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter, fitEcrire, fitVerifier, fitPossible, fitNom, fitResume, fitTrace, podKm,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, repasDeSante, repasComplets, calBilan, calLignes, calVerdict, calBesoinTxt, calAlimentTxt, calManques, calMieux, calEchange, calQuand, calTotal, calSolutions, calMieuxLignes, calMieuxReste, calManqueTxt, CAL_MIEUX, calAliments, calTxt, calOpt, calOptEcrire, calRepondre, calReponses, calPoids, repasMoyenJour, joursIncomplets, jourIncompletMettre, jourIncompletTxt, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, fracLire, fracRegler, fracAllure, fracNom, fracAlertes, fracTexte, fracBilan, fracTxt, fracNomEtape, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,

@@ -1718,6 +1718,7 @@ const AIDE_DE = { activites: "accueil", sport: "sport", exo: "sport", muscles: "
 function vueReglages() { titre("⚙️ Réglages", "version " + Pont.version());
   const autos = Pont.sauvegardesAuto(), mas = N.lireListe(BASE.reglages["acts-masquees"]);
   let h = '<h2>Mes données</h2><div class="ligne"><button class="main" data-do="importer">📥 Importer / fusionner un fichier</button></div><div class="ligne"><button class="sec" data-do="sauvegarder">💾 Sauvegarder</button><button class="sec" data-do="partager">📤 Partager (Drive)</button></div>';
+  h += '<h2>💪 Mes anciennes pompes</h2><table class="milieu"><tbody><tr><td>Copiées dans ton téléphone<br><span class="gris" style="font-size:13px">' + esc(N.anciennesTxt(BASE) || "Copie pas encore faite.") + '</span></td><td style="width:1%;white-space:nowrap">' + (ANC_OK ? '<span class="ok">✅ oui</span>' : "⚠️ non") + '</td></tr></tbody></table><div class="ligne"><button class="sec" data-do="copierAnciennes">📋 Copier pour Claude</button></div>';
   h += htmlCoros();
   h += '<h2>Sauvegardes automatiques (7 derniers jours)</h2>' + (autos.length ? '<table class="milieu"><thead><tr><th>Jour</th><th class="n">Taille</th><th></th></tr></thead><tbody>' + autos.map(s => '<tr><td>' + esc(s.jour) + '</td><td class="n">' + Math.max(1, Math.round(s.taille / 1024)) + ' Ko</td><td><button class="sec" data-do="fusionAuto" data-n="' + esc(s.nom) + '" style="min-height:44px">📥 Fusionner</button></td></tr>').join("") + '</tbody></table>' : '<p class="aide">' + (Pont.natif ? "La première sera faite demain, à l'ouverture de l'appli." : "Seulement dans l'APK.") + '</p>');
   { const R = Pont.eauReglages(); if (R) { const c = (k, v, t) => '<button class="chip" data-do="eauR" data-k="' + k + '" data-v="' + v + '" aria-pressed="' + (R[k] === v) + '">' + t + '</button>';
@@ -1761,7 +1762,7 @@ function masquer(a) { const l = N.lireListe(BASE.reglages["acts-masquees"]), i =
 function etatAppli() { lireEtat(); const tt = N.totaux(BASE), txt = JSON.stringify(BASE), bt = Pont.btEtat(), imp = N.impLire(BASE), recs = BASE.courses.reduce((a, c) => a + c.notes.filter(n => n.h10rec).length, 0), bruts = Pont.brut();
   return ["ÉTAT — Journal d'activité (APK) — " + N.dateHeure(Date.now()), "Version : " + Pont.version(), "Batterie Samsung réglée : " + (Pont.batterieOk() ? "oui" : "NON"), "Notifications autorisées : " + (Pont.notifOk() ? "oui" : "NON"),
     "Séances enregistrées : " + BASE.courses.length + " (dont " + BASE.courses.filter(c => !c.notes.length).length + " vide)", "Historique : " + N.pl(tt.lignes, "ligne") + " · " + N.nb(tt.pompes) + " pompes", "Réglages : " + Object.keys(BASE.reglages).length + " clés",
-    "Imports faits : " + BASE.imports.length + (BASE.imports.length ? " (dernier le " + N.dateHeure(BASE.imports[BASE.imports.length - 1].t) + ")" : ""), "Taille des données : " + Math.round(txt.length / 1024) + " Ko",
+    "Anciennes pompes dans le téléphone : " + (ANC_OK ? "oui ✅ " + N.anciennesTxt(BASE) : "NON"), "Imports faits : " + BASE.imports.length + (BASE.imports.length ? " (dernier le " + N.dateHeure(BASE.imports[BASE.imports.length - 1].t) + ")" : ""), "Taille des données : " + Math.round(txt.length / 1024) + " Ko",
     "Sauvegardes automatiques : " + Pont.sauvegardesAuto().map(s => s.jour).join(", "),
     "Bluetooth : " + (bt.present ? (bt.droit ? "autorisé" : "NON autorisé") + ", " + (bt.allume ? "allumé" : "ÉTEINT") : "absent"), "Ceinture : " + (S.h10.nom || "jamais connectée") + " — " + (S.service ? S.h10.texte : "service arrêté") + (S.acc && S.acc.erreur ? " — " + S.acc.erreur : ""),
     "Enregistrements H10 : " + recs + " dans l'Historique, " + Pont.enregistrements().length + " fichier(s) dans le téléphone" + (S.enr ? " — séance en cours depuis " + N.hm(S.enr.ecoule) : "") + (S.aReprendre ? " — UNE SÉANCE À REPRENDRE" : ""), "Réglage des impacts : " + N.gg(imp.seuil) + " g, bip " + (imp.bip ? "oui" : "non"), "Mesures brutes : " + bruts.length + " fichier(s), " + mo(bruts.reduce((a, x) => a + x.taille, 0)), "Corbeille : " + (BASE.corbeille || []).length + " séance(s) supprimée(s)", "Fantôme : " + (Object.keys(N.fantLire(BASE).refs).map(a => a + " → " + N.dateHeure(N.fantLire(BASE).refs[a])).join(", ") || "aucun") + " · annonces " + N.rythmeTxt(N.fantLire(BASE).rythme),
@@ -2902,6 +2903,7 @@ const ACTIONS = {
   sauvegarder, partager, fusionAuto: (b) => fusionAuto(b.dataset.n), masquer: (b) => masquer(b.dataset.a),
   copierImport: (b) => { const i = BASE.imports.find(x => String(x.t) === b.dataset.t); if (i) copie(i.resume, "Descriptif"); },
   copierEtat: () => copie(etatAppli(), "État de l'appli"),
+  copierAnciennes: () => copie("ANCIENNES POMPES — " + Pont.version() + " — copiées dans le téléphone : " + (ANC_OK ? "oui ✅ " + N.anciennesTxt(BASE) : "NON") + " — total de l'Historique : " + N.nb(N.totaux(BASE).pompes) + " pompes", "Rapport des anciennes pompes"),
   copierResume: () => copie(DESC.resume, "Résumé"), copierTout: () => copie(DESC.tout, "Rapport complet"),
   fichierDesc: () => fichierTexte("JournalActivite-import_" + N.horodatage(DESC.t) + ".txt", DESC.tout),
   h10: ouvrirH10, h10Arreter, btDemander: () => { fermerFenetre(); Pont.btDemander(); }, lancerSeance, sens, bip: basculerBip, changerAct, seanceAct: (b) => seanceAct(b.dataset.a), arreterSeance, annulerSeance, finSeance,
@@ -2946,6 +2948,12 @@ document.addEventListener("keydown", (e) => { if (e.key !== "Enter") return; if 
 
 /* ===== Démarrage ===== */
 chargerBase();
+/* anciennes pompes : copiées une fois dans la base du téléphone, après une sauvegarde de la base d'avant ; relues dans le fichier pour vérifier */
+let ANC_OK = false;
+(function () { const relu = () => { try { return N.anciennesTxt(JSON.parse(Pont.lire("base.json"))); } catch (e) { return ""; } };
+  if (!baseIllisible && !N.anciennesCopie(BASE)) { const avant = JSON.stringify(BASE);
+    if (Pont.ecrire("base-avant-anciennes-pompes.json", avant) && N.anciennesGarder(BASE) && !sauver()) BASE = JSON.parse(avant); }
+  ANC_OK = !!relu(); })();
 lireEtat(); pousserReglage(); importerEnregistrements(); repsCharger();
 if (REPS) { PRECEDENT = { nom: "sport" }; aller("reps"); } else if (S.enr) { seanceVue = true; aller("seance"); } else if (!BASE.courses.length && !BASE.imports.length) aller("fiche", "premiere"); else { dessiner(); setTimeout(() => { if (!S.enr && !REPS) fcVerifier(false); }, 1500); setTimeout(matinVerifier, 700); }
 setTimeout(corosAuto, 6000); setInterval(corosAuto, 30 * 60e3);   // ⌚ nuits COROS : à l'ouverture, puis si la dernière lecture a plus de 3 h

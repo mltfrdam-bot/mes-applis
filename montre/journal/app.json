@@ -5,12 +5,12 @@
     "appName": "Journal",
     "appType": "app",
     "version": {
-      "code": 10,
-      "name": "1.6.0"
+      "code": 11,
+      "name": "1.7.0"
     },
     "icon": "icon.png",
-    "vender": "frederic",
-    "description": "Tennis, muscu, fantome et boisson du Journal ESSAI, sans sport Zepp"
+    "vender": "journal",
+    "description": "Tennis, muscu, fantome et boisson, favoris, sante et score du Journal ESSAI, sans sport Zepp"
   },
   "permissions": [
     "device:os.accelerometer",

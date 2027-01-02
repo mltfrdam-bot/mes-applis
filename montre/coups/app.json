@@ -9,7 +9,7 @@
       "name": "1.1.0"
     },
     "icon": "icon.png",
-    "vender": "frederic",
+    "vender": "journal",
     "description": "Enregistreur de coups de tennis (mouvement du poignet), envoyé au Journal ESSAI"
   },
   "permissions": [

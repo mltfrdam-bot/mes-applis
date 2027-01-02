@@ -6,7 +6,7 @@
     "appType": "app",
     "version": { "code": 1, "name": "1.0.0" },
     "icon": "icon.png",
-    "vender": "frederic",
+    "vender": "journal",
     "description": "Essai : envoyer une note de la montre au Journal ESSAI"
   },
   "permissions": [],
