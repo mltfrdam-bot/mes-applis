@@ -24,6 +24,9 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 #vue.place{width:min(60vw,68vh);right:50%;bottom:4vh;transform:translateX(50%) scaleX(-1)}
 #consigne{margin:0 auto;width:100%;text-align:center;font-size:clamp(20px,3.2vw,46px);font-weight:700;background:#fff;border-radius:10px;padding:12px}
 #suivi{text-align:center;font-size:clamp(17px,2vw,28px);font-weight:600;min-height:1.4em}#consigne.top{background:#16753f;color:#fff}
+#jauge{position:absolute;left:50%;top:31vh;transform:translateX(-50%);display:flex;gap:12px;align-items:center;font-size:clamp(17px,2vw,34px);font-weight:700;text-shadow:0 2px 6px #000c}#jauge i{position:relative;width:38vw;height:clamp(16px,2.4vw,36px);border:3px solid #fff;border-radius:6px;background:linear-gradient(90deg,#d9412f,#f2a52b 30%,#22a552 42%,#22a552 58%,#f2a52b 70%,#d9412f)}#jauge b{position:absolute;top:-8px;bottom:-8px;width:8px;margin-left:-4px;background:#fff;box-shadow:0 0 0 2px #14213d;border-radius:3px}
+#jauge span{white-space:nowrap}
+#film{width:100%;background:#000;border-radius:6px;margin-bottom:8px}#balles button{padding:4px 12px}
 #pause{position:fixed;inset:0;background:#fffc;display:flex;flex-direction:column;gap:16px;align-items:center;justify-content:center;font-size:clamp(22px,3.4vw,50px);font-weight:700;text-align:center;padding:20px}
 #fps{font-size:15px;text-shadow:0 1px 3px #000}#bilan li{font-size:19px;margin:6px 0}
 @media(max-width:560px){.reg{grid-template-columns:1fr;gap:4px}}
@@ -32,9 +35,12 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 <div id="vue" hidden><video id="video" playsinline muted></video><canvas id="points"></canvas></div>
 <div id="menu" class="pan"><div class="carte"><h1>🎾 Tennis TV</h1>
 <div class="reg">
-<span>Séance</span><div class="r"><button data-o="mode:match">Match</button><button data-o="mode:cd">Coup droit</button><button data-o="mode:rv">Revers</button><button data-o="mode:alterne">Alterné</button><button data-o="mode:hasard">Au hasard</button></div>
-<span>Niveau</span><div class="r"><button data-o="niveau:facile">Facile</button><button data-o="niveau:moyen">Moyen</button><button data-o="niveau:avance">Avancé</button></div>
-<span>Match en</span><div class="r"><button data-o="jeux:1">1 jeu</button><button data-o="jeux:3">3 jeux</button><button data-o="jeux:6">6 jeux</button></div>
+<span>Séance</span><div class="r"><button data-o="mode:robot">Robot lance-balles</button><button data-o="mode:match">Match</button><button data-o="mode:cd">Coup droit</button><button data-o="mode:rv">Revers</button><button data-o="mode:alterne">Alterné</button><button data-o="mode:hasard">Au hasard</button></div>
+<span class="ro">Balle sur</span><div class="r ro"><button data-o="lieu:milieu">Le milieu</button><button data-o="lieu:cd">Ton coup droit</button><button data-o="lieu:rv">Ton revers</button></div>
+<span class="ro">Vitesse</span><div class="r ro"><button data-o="vitesse:ralenti">Ralenti</button><button data-o="vitesse:lent">Lent</button><button data-o="vitesse:normal">Normal</button></div>
+<label class="ro" for="filmer">Filmer la séance</label><input class="ro" id="filmer" type="checkbox" style="width:24px;height:24px">
+<span class="ma">Niveau</span><div class="r ma"><button data-o="niveau:facile">Facile</button><button data-o="niveau:moyen">Moyen</button><button data-o="niveau:avance">Avancé</button></div>
+<span class="jx">Match en</span><div class="r jx"><button data-o="jeux:1">1 jeu</button><button data-o="jeux:3">3 jeux</button><button data-o="jeux:6">6 jeux</button></div>
 <span>Main</span><div class="r"><button data-o="main:1">Droitier</button><button data-o="main:-1">Gaucher</button></div>
 <span>Caméra</span><div class="r" id="cams"><button data-o="cam:avant">Selfie (ou ordinateur)</button><button data-o="cam:arriere">Dos du téléphone</button></div>
 <label for="seuil">Sensibilité</label><input id="seuil" type="range" min="4" max="11" step="0.5">
@@ -45,8 +51,11 @@ table{border-collapse:collapse}.don{width:100%;font-variant-numeric:tabular-nums
 <p>Joue sans vraie balle, avec au moins 1,5 m libre autour de toi. L'image de la caméra reste sur ton appareil.</p>
 <h2>Dernières séances</h2><div class="def"><table id="histo" class="don"></table></div></div></div>
 <div id="place" class="pan" hidden><div style="width:100%"><div id="consigne" role="status"></div><p id="suivi"></p><p style="text-align:center"><button id="demarre" class="fort">Commencer</button> <button id="annule">Retour au menu</button></p></div></div>
-<div id="hud" hidden><table id="score"></table><div id="haut"><span id="fps"></span><button id="bpause">Pause</button></div><div id="msg"></div><div id="pas"></div><div id="retour"></div></div>
+<div id="hud" hidden><table id="score"></table><div id="haut"><span id="fps"></span><button id="bpause">Pause</button></div><div id="msg"></div><div id="pas"></div><div id="jauge" hidden><span>Trop tôt</span><i><b></b></i><span>Trop tard</span></div><div id="retour"></div></div>
 <div id="pause" hidden><div id="ptxt"></div><div class="r"><button id="reprise">Reprendre</button><button id="quitte">Menu</button></div></div>
 <div id="bilan" class="pan" hidden><div class="carte"><h1 id="titre"></h1><div class="def"><table id="detail" class="don"></table></div><ul id="conseils"></ul>
-<div class="r"><button id="rejoue" class="fort">Jouer</button><button id="copier"></button><button id="fichier">Télécharger l'enregistrement</button><button id="versmenu">Menu</button></div><p>Tu peux aussi lever la main au-dessus de la tête pour jouer.</p></div></div>
+<div class="r"><button id="rejoue" class="fort">Jouer</button><button id="copier"></button><button id="fichier">Télécharger l'enregistrement</button><button id="versmenu">Menu</button></div><p>Tu peux aussi lever la main au-dessus de la tête pour jouer.</p>
+<div id="revoir" hidden><h2>Revoir la séance</h2><video id="film" controls playsinline></video><div class="r"><button data-v="0.25">Très lent</button><button data-v="0.5">Lent</button><button data-v="1">Normal</button><button id="sauve">Télécharger la vidéo</button></div><p>La vidéo reste sur ton appareil tant que tu ne l'envoies pas.</p></div>
+<div class="def"><table id="balles" class="don"></table></div>
+</div></div>
 <!--IA--><!--APP--></body></html>

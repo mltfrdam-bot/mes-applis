@@ -2,3 +2,10 @@ import { Partie } from '../src/partie.js'; import assert from 'node:assert';
 const p = new Partie({ mode: 'alterne', niveau: 'facile', balles: 4, retard: { cd: 0, rv: 0 } }); let t = 0, vu = null, n = 0;
 while (!p.fini && t < 200) { t += 1 / 60; p.tick(t); if (p.phase !== 'versJoueur') continue; if (vu !== p.balle) { vu = p.balle; n++; } const d = [0, null, -0.5, 0.05][n - 1]; if (d !== null && Math.abs(t - p.tc - d) < 1 / 110) p.frappe({ t, cote: p.cote, vitesse: 9, montee: 0.6 }, t); }
 const r = p.st.coups.map(c => c[5]); console.log(r.join(' | ')); assert.equal(r.length, 4); assert.equal(r[1], 'non vu'); assert.equal(r[2], 'trop tot');
+// robot : la même balle à chaque fois, et le retard se règle sur les 5 premières frappes
+for (const vitesse of ['ralenti', 'lent', 'normal']) for (const lieu of ['milieu', 'cd', 'rv']) {
+  let regle = null; const q = new Partie({ mode: 'robot', lieu, vitesse, autoRetard: true, balles: 8, retard: { cd: 0.04, rv: 0.04 }, evt: (e, d) => { if (e === 'retard') regle = { ...d }; } }); let t = 0, v = null, vols = new Set();
+  while (!q.fini && t < 200) { t += 1 / 100; q.tick(t); if (q.phase !== 'versJoueur') continue; if (v !== q.balle) { v = q.balle; vols.add((q.tc - v.t0).toFixed(3) + q.contact.x.toFixed(2) + q.contact.y.toFixed(2)); if (lieu === 'cd' && vols.size) q.dureeVol = q.tc - v.t0; } if (t >= q.tc + 0.2) q.frappe({ t: q.tc + 0.18, cote: lieu === 'rv' ? 'rv' : 'cd', vitesse: 8, montee: 0.6 }, t); }
+  assert.equal(vols.size, 1); assert.equal(q.journal.length, 8); assert(Math.abs(regle.cd - 0.18) < 0.01); assert(Math.abs(q.journal[7].dt) < 0.01); assert(q.journal.every(j => !j.rate)); if (lieu === 'cd') console.log(vitesse, 'vol', q.dureeVol.toFixed(2), 's, hauteur de frappe', q.contact.y.toFixed(2), 'm');
+}
+console.log('robot OK');

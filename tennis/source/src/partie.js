@@ -37,11 +37,19 @@ export function trajectoire(p0, bx, bz, T, effet, t0, filet = false) {
   return s;
 }
 
+// même trajectoire, au ralenti (k < 1)
+export function ralentit(s, k) {
+  const t0 = s.t0; return { ...s, T: s.T / k, T2: s.T2 / k, tn: s.tn / k, pos: t => s.pos(t0 + (t - t0) * k), tPlan: z => t0 + (s.tPlan(z) - t0) / k };
+}
+export const VITESSES = { ralenti: 0.6, lent: 0.8, normal: 1 }, ZR = -7;
+
 export class Partie {
-  constructor({ niveau = 'moyen', mode = 'match', jeux = 3, main = 1, retard = { cd: 0.1, rv: 0.1 }, balles = 20, echelle = null, rnd = Math.random, evt = () => {} }) {
-    Object.assign(this, { mode, jeux, main, retard, balles, echelle, rnd, evt });
+  constructor({ niveau = 'moyen', mode = 'match', jeux = 3, main = 1, retard = { cd: 0.1, rv: 0.1 }, balles = 20, echelle = null, lieu = 'milieu', vitesse = 'lent', autoRetard = false, rnd = Math.random, evt = () => {} }) {
+    Object.assign(this, { mode, jeux, main, retard, balles, echelle, lieu, vitesse, autoRetard, rnd, evt });
     this.cle = niveau; this.N = { ...NIVEAUX[niveau] };
     if (mode === 'reglage') Object.assign(this.N, { vol: [1.4, 1.4], fenetre: 0.75, pas: 0, gain: 0, effets: 0, large: 1, aide: true });
+    if (mode === 'robot') Object.assign(this.N, { fenetre: 0.5, pas: 0, gain: 0.5, effets: 0, aide: true });
+    this.journal = [];
     this.phase = 'attente'; this.tPhase = null; this.balle = null;
     this.pts = [0, 0]; this.jx = [0, 0]; this.fini = null;
     this.adv = { x: 0, de: 0, vers: 0, t0: 0, t1: 1 };
@@ -64,6 +72,7 @@ export class Partie {
     else if (this.phase === 'finPoint' && t >= this.tPhase) this.conclut(t);
   }
   choixCote() {
+    if (this.mode === 'robot') return this.lieu === 'rv' ? 'rv' : 'cd';
     if (this.mode === 'cd' || this.mode === 'rv') return this.mode;
     if (this.mode === 'alterne' || this.mode === 'reglage') return this.st.lances % 2 ? 'rv' : 'cd';
     const r = c => { const s = this.st[c]; return s.n > 2 ? s.ok / s.n : 0.7; };
@@ -72,8 +81,17 @@ export class Partie {
     return this.rnd() < 0.5 ? 'cd' : 'rv';
   }
   engage(t) {
+    if (this.mode === 'robot') return this.lance(t);
     this.st.echange = 0; this.adv.de = this.adv.vers = this.adv.x;
     this.versJoueur(t, { x: this.adv.x + 0.4, y: 1.1, z: ZA }, true);
+  }
+  // robot : toujours exactement la même balle
+  lance(t) {
+    this.cote = this.choixCote(); this.st.lances++; this.hors = null; this.besoin = 0;
+    const cx = this.lieu === 'milieu' ? 0 : this.signe(this.cote) * PORTEE, bz = 7.4, k = (bz - ZR) / (ZJ - ZR);
+    this.balle = ralentit(trajectoire({ x: 0, y: 1, z: ZR }, cx * k, bz, 1.15, 'plat', t), VITESSES[this.vitesse]);
+    this.tc = this.balle.tPlan(ZJ); this.contact = this.balle.pos(this.tc);
+    this.phase = 'versJoueur'; this.evt('frappeAdv', { effet: 'plat', robot: true });
   }
   versJoueur(t, p0, engagement) {
     const N = this.N, c = this.cote = this.choixCote(), s = this.signe(c);
@@ -94,12 +112,20 @@ export class Partie {
   // geste : {t, cote, vitesse, montee}. Renvoie true s'il touche la balle.
   frappe(g, t) {
     if (this.phase !== 'versJoueur') return false;
-    const N = this.N, brut = g.t - this.tc, dt = brut - this.retard[g.cote];
+    if (this.mode === 'robot' && this.lieu === 'milieu') this.cote = g.cote;
+    const N = this.N, brut = g.t - this.tc;
+    // premières frappes avec le robot : elles servent à mesurer le retard de l'appareil
+    let reglage = 0;
+    if (this.autoRetard && Math.abs(brut) < 0.5) {
+      const e = this.ecarts.cd; e.push(brut); reglage = e.length; const r = lim(mediane(e), -0.1, 0.4); this.retard = { cd: r, rv: r };
+      if (e.length >= 5) { this.autoRetard = false; this.evt('retard', this.retard); }
+    }
+    const dt = brut - this.retard[g.cote];
     if (Math.abs(dt) > N.fenetre) { if (dt < 0 && dt > -0.7) this.tropTot = true; if (this.hors == null || Math.abs(dt) < Math.abs(this.hors)) this.hors = dt; return false; }
     const st = this.st[this.cote], bonCote = g.cote === this.cote;
     st.n++; st.v.push(g.vitesse); this.tropTot = false;
     if (this.mode === 'reglage' && bonCote) this.ecarts[g.cote].push(brut);
-    const ecart = Math.abs(this.xJ + this.signe(this.cote) * PORTEE - this.contact.x);
+    const ecart = this.mode === 'robot' ? 0 : Math.abs(this.xJ + this.signe(this.cote) * PORTEE - this.contact.x);
     const fT = 1 - Math.abs(dt) / N.fenetre, fP = lim(1 - (ecart - 0.45) / 1.3, 0, 1);
     let q = (0.25 + 0.75 * Math.sqrt(fT)) * (0.35 + 0.65 * fP) * (bonCote ? 1 : 0.5);
     st.dt.push(dt);
@@ -109,7 +135,8 @@ export class Partie {
     let cible = dt / N.fenetre * 4.5 * this.signe(g.cote) + this.al(-1, 1) * (1 - q) * 1.5;
     let T = 1.5 - 0.65 * force - 0.1 * q + (effet === 'slice' ? 0.15 : 0);
     let bz = -lim(this.al(7.2, 9.6) + (force > 0.6 && effet === 'plat' ? this.al(0, 2.6) * force : 0) + (1 - q) * this.al(-3, 2.5), 3.5, 14);
-    const facile = this.cle === 'facile' || this.mode === 'reglage';
+    this.journal.push({ tc: this.tc, cote: g.cote, attendu: this.cote, dt, vitesse: g.vitesse, effet, reglage });
+    const facile = this.mode === 'robot' || this.cle === 'facile' || this.mode === 'reglage';
     const filet = this.rnd() < (facile ? 0.1 : 0.45) * (1 - q) * (effet === 'lift' ? 0.6 : 1);
     if (facile) { cible = lim(cible, -3.6, 3.6); bz = Math.max(bz, -11); }
     const p = this.balle.pos(Math.max(t, this.tc)); p.y = lim(p.y, 0.5, 1.4); p.z = ZJ;
@@ -120,7 +147,7 @@ export class Partie {
     if (bon) { st.ok++; this.st.echange++; this.st.echangeMax = Math.max(this.st.echangeMax, this.st.echange); }
     st[effet]++;
     this.auto = { de: this.autoX, vers: 0, t0: t + 0.1, t1: t + 1 }; this.besoin = 0;
-    this.evt('frappeJoueur', { dt, q, effet, bon, filet, bonCote, cote: g.cote, attendu: this.cote, ecart, vitesse: g.vitesse, kmh: this.balle.kmh });
+    this.evt('frappeJoueur', { reglage, dt, q, effet, bon, filet, bonCote, cote: g.cote, attendu: this.cote, ecart, vitesse: g.vitesse, kmh: this.balle.kmh });
     if (!bon) { this.point(1, filet ? 'Filet' : 'Dehors', t + (filet ? this.balle.tn + 0.5 : this.balle.T + 0.2)); return true; }
     // l'adversaire court
     const tc = this.balle.tPlan(ZA), x = this.balle.pos(tc).x, dispo = tc - t - 0.28, dist = Math.abs(x - 0.4 - this.adv.x);
@@ -147,7 +174,8 @@ export class Partie {
   }
   rate(t) {
     const s = this.st[this.cote]; s.n++; s.rates++;
-    this.st.coups.push([this.cote, null, this.hors == null ? null : Math.round(this.hors * 1000), null, null, this.hors == null ? 'non vu' : this.hors < 0 ? 'trop tot' : 'trop tard']); this.hors = null;
+    this.st.coups.push([this.cote, null, this.hors == null ? null : Math.round(this.hors * 1000), null, null, this.hors == null ? 'non vu' : this.hors < 0 ? 'trop tot' : 'trop tard']);
+    this.journal.push({ tc: this.tc, cote: null, attendu: this.cote, dt: this.hors, rate: true }); this.hors = null;
     this.evt('rate', { tropTot: !!this.tropTot }); this.point(1, this.tropTot ? 'Trop tôt' : 'Balle manquée', t + 0.5); this.tropTot = false;
   }
   point(qui, texte, quand, muet) { this.phase = 'finPoint'; this.tPhase = quand; this.res = { qui, texte, muet }; }
@@ -162,7 +190,7 @@ export class Partie {
         if (this.jx[qui] >= this.jeux) this.fini = qui === 0 ? 'gagne' : 'perdu';
       }
     } else {
-      pause = this.mode === 'reglage' ? 1.2 : { facile: 1.4, moyen: 1, avance: 0.6 }[this.cle];
+      pause = this.mode === 'robot' ? 1.6 : this.mode === 'reglage' ? 1.2 : { facile: 1.4, moyen: 1, avance: 0.6 }[this.cle];
       if (this.st.lances >= this.balles) this.fini = 'termine';
     }
     this.phase = 'attente'; this.tPhase = t + pause;

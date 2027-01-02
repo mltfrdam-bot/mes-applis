@@ -3,17 +3,18 @@ import { Geste, BUSTE_M } from './geste.js';
 import { Scene } from './scene.js';
 import { Camera, chargeIA } from './camera.js';
 import { Raquette } from './raquette.js';
+import { Film } from './film.js';
 import { Enreg, analyse, kmhMain, COTES, FORCES } from './enreg.js';
 const $ = id => document.getElementById(id);
 const lis = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const ecris = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
-const opt = Object.assign({ niveau: 'moyen', mode: 'match', main: 1, cam: 'avant', jeux: 3, seuil: 3, voix: true, retard: null, echelle: null }, lis('tennis-tv-opt', {}));
-const scene = new Scene($('jeu')), cam = new Camera($('video')), raq = new Raquette();
+const opt = Object.assign({ niveau: 'moyen', mode: 'robot', lieu: 'milieu', vitesse: 'lent', filmer: true, main: 1, cam: 'avant', jeux: 3, seuil: 3, voix: true, retard: null, echelle: null }, lis('tennis-tv-opt', {}));
+const scene = new Scene($('jeu')), cam = new Camera($('video')), raq = new Raquette(), film = new Film($('jeu'), $('video'), $('points'));
 let enr = null, dernierEnr = null;
 let partie = null, geste = null, ecran = 'menu', pause = null, ref = null, sansCam = false, absent = 0, pretDepuis = 0, debut = 0, depl = 0, dernX = null, derTemps = 0, bloqueLeve = false;
 const T = () => performance.now() / 1000;
-const MODES = { match: 'Match', cd: 'Coup droit', rv: 'Revers', alterne: 'Alterné', hasard: 'Au hasard', reglage: 'Réglage du retard', enreg: 'Enregistrement' };
+const MODES = { robot: 'Robot', match: 'Match', cd: 'Coup droit', rv: 'Revers', alterne: 'Alterné', hasard: 'Au hasard', reglage: 'Réglage du retard', enreg: 'Enregistrement' };
 
 // ---------- son ----------
 let ac; const son = (f, d, v, type = 'triangle', bruit = 0) => {
@@ -28,14 +29,16 @@ const parle = s => { if (!window.speechSynthesis) return; speechSynthesis.cancel
 function montre(e) { ecran = e; for (const n of ['menu', 'place', 'bilan']) $(n).hidden = n !== e; $('hud').hidden = e !== 'jeu'; $('vue').hidden = sansCam || e === 'menu' || e === 'bilan'; $('vue').className = e; $('pause').hidden = true; }
 function choix() {
   document.querySelectorAll('[data-o]').forEach(b => { const [k, v] = b.dataset.o.split(':'); b.classList.toggle('on', String(opt[k]) === v); });
-  $('seuil').value = 13 - opt.seuil; $('voix').checked = opt.voix;
-  $('retard').textContent = opt.retard ? `Retard réglé : coup droit ${Math.round(opt.retard.cd * 1000)} ms, revers ${Math.round(opt.retard.rv * 1000)} ms.` : 'Retard pas encore réglé. Commence par là la première fois.';
+  const rb = opt.mode === 'robot'; for (const [c, h] of [['ro', !rb], ['ma', rb], ['jx', opt.mode !== 'match']]) document.querySelectorAll('.' + c).forEach(x => x.hidden = h);
+  $('filmer').checked = opt.filmer; $('seuil').value = 13 - opt.seuil; $('voix').checked = opt.voix;
+  $('retard').textContent = opt.retard ? `Retard réglé : coup droit ${Math.round(opt.retard.cd * 1000)} ms, revers ${Math.round(opt.retard.rv * 1000)} ms.` : 'Retard pas encore réglé : avec le robot, il se règle tout seul sur tes 5 premières frappes.';
   const h = lis('tennis-tv-seances', []).slice(-10).reverse();
   $('histo').innerHTML = h.length ? '<tr><th>Date</th><th>Séance</th><th>Résultat</th><th>Coup droit</th><th>Revers</th><th>Échange</th></tr>' + h.map(s => `<tr><td>${new Date(s.debut).toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit' })}</td><td>${MODES[s.mode]}, ${NIVEAUX[s.niveau].nom.toLowerCase()}</td><td>${s.score || '-'}</td><td>${pc(s.cd)}</td><td>${pc(s.rv)}</td><td>${s.echange_max || '-'}</td></tr>`).join('') : '<tr><td>Aucune séance pour le moment.</td></tr>';
 }
 const pc = s => s.n ? `${s.ok}/${s.n} (${Math.round(s.ok / s.n * 100)} %)` : '-';
 document.addEventListener('click', e => { const b = e.target.closest('[data-o]'); if (!b) return; const [k, v] = b.dataset.o.split(':'); opt[k] = isNaN(v) ? v : +v; ecris('tennis-tv-opt', opt); choix(); });
 $('seuil').oninput = e => { opt.seuil = 13 - e.target.value; ecris('tennis-tv-opt', opt); };
+$('filmer').onchange = e => { opt.filmer = e.target.checked; ecris('tennis-tv-opt', opt); };
 $('voix').onchange = e => { opt.voix = e.target.checked; ecris('tennis-tv-opt', opt); };
 async function cameras() { try { const l = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput' && d.label); if (l.length < 2 || mobile) return; $('cams').innerHTML = l.map(d => `<button data-o="cam:${d.deviceId}">${d.label.replace(/[<>&]/g, '')}</button>`).join(''); choix(); } catch {} }
 
@@ -59,9 +62,10 @@ const consigne = s => { if ($('consigne').textContent !== s) $('consigne').textC
 function joue() {
   if (modeCourant === 'enreg') return enregistre();
   montre('jeu'); pause = null; absent = 0; depl = 0; dernX = null; debut = Date.now(); ref = geste?.pos?.corps ?? 0; bloqueLeve = true;
-  const ret = sansCam ? { cd: 0, rv: 0 } : opt.retard || { cd: 0.12, rv: 0.12 };
-  partie = new Partie({ niveau: opt.niveau, mode: modeCourant, jeux: opt.jeux, main: opt.main, retard: { ...ret }, echelle: opt.echelle, balles: modeCourant === 'reglage' ? 14 : 20, evt: evenement });
+  const ret = sansCam ? { cd: 0, rv: 0 } : opt.retard || { cd: 0.04, rv: 0.04 };
+  partie = new Partie({ niveau: opt.niveau, mode: modeCourant, jeux: opt.jeux, main: opt.main, retard: { ...ret }, lieu: opt.lieu, vitesse: opt.vitesse, autoRetard: !sansCam && !opt.retard, echelle: opt.echelle, balles: modeCourant === 'reglage' ? 14 : 20, evt: evenement });
   message(modeCourant === 'reglage' ? 'Frappe quand la balle est dans le cercle' : MODES[modeCourant], 2); $('retour').textContent = ''; score();
+  $('jauge').hidden = true; biper = 1e18; film.jette(); if (modeCourant === 'robot' && opt.filmer) film.demarre(T());
 }
 cam.quand = (pts, ratio, t) => {
   dessine(pts); if (!geste) return;
@@ -83,23 +87,31 @@ cam.quand = (pts, ratio, t) => {
   }
 };
 function metPause(auto) { if (pause || ecran !== 'jeu' || partie.fini) return; pause = { t: T(), auto }; bloqueLeve = true; $('pause').hidden = false; $('ptxt').textContent = auto ? 'Je ne te vois plus. Reviens devant la caméra pour reprendre.' : 'Pause. Lève la main pour reprendre.'; }
-function reprend() { const d = T() - pause.t; pause = null; $('pause').hidden = true; partie.decale(d); scene.advCoup += d; rebond += d; }
+function reprend() { const d = T() - pause.t; pause = null; $('pause').hidden = true; partie.decale(d); scene.advCoup += d; rebond += d; biper += d; }
 
 // ---------- déroulé ----------
-let rebond = 1e18, msgFin = 0;
+let biper = 1e18, rebond = 1e18, msgFin = 0;
 function message(s, d = 1.6) { $('msg').textContent = s; msgFin = T() + d; }
 const ACC = { lift: 'liftée', slice: 'coupée', plat: 'à plat' };
 function evenement(e, d) {
   const t = T();
+  if (e === 'retard') { opt.retard = { ...d }; ecris('tennis-tv-opt', opt); return; }
+  if (e === 'frappeAdv' && d.robot) { $('jauge').hidden = true; $('retour').textContent = ''; score(); queueMicrotask(() => { biper = partie.tc; }); }
   if (e === 'frappeAdv') { son(210, 0.12, 0.25, 'triangle', 0.5); scene.advCoup = t - 0.15; prevoitRebond(); }
   else if (e === 'frappeJoueur') {
     son(160 + d.q * 90, 0.16, 0.6, 'triangle', 0.9); prevoitRebond();
     const f = partie.N.fenetre, tps = Math.abs(d.dt) < f * 0.3 ? 'bon timing' : d.dt < 0 ? 'un peu tôt' : 'un peu tard';
     $('retour').textContent = [d.cote === 'cd' ? 'Coup droit' : 'Revers', ACC[d.effet], tps, `≈ ${Math.round(d.kmh)} km/h`].join(' · ') + (!d.bonCote ? ` · il fallait un ${d.attendu === 'cd' ? 'coup droit' : 'revers'}` : d.ecart > 0.9 && partie.N.gain ? ' · trop loin de la balle' : '');
+    if (modeCourant === 'robot') {
+      const ms = Math.round(Math.abs(d.dt) * 1000), g = d.reglage;
+      if (g) message(g < 5 ? `Réglage ${g} / 5` : 'Réglage terminé', 1.5);
+      else { message(ms <= 70 ? 'Parfait !' : d.dt < 0 ? 'Trop tôt' : 'Trop tard', 1.8); $('jauge').hidden = false; $('jauge').querySelector('b').style.left = 50 + Math.max(-0.4, Math.min(0.4, d.dt)) / 0.4 * 48 + '%'; }
+      $('retour').textContent = [d.cote === 'cd' ? 'Coup droit' : 'Revers', ACC[d.effet], g ? '' : ms <= 70 ? 'bon moment' : `${ms} ms ${d.dt < 0 ? 'trop tôt' : 'trop tard'}`].filter(Boolean).join(' · ');
+    }
     if (modeCourant === 'reglage') message(`${partie.st.cd.n + partie.st.rv.n} / ${partie.balles}`);
   } else if (e === 'rate') $('retour').textContent = d.tropTot ? 'Geste trop tôt' : 'Pas touchée';
   else if (e === 'point') {
-    rebond = 1e18; if (!d.muet) message(d.jeu ? (d.qui ? "Jeu pour l'adversaire" : 'Jeu pour toi !') : d.texte, 2);
+    rebond = biper = 1e18; if (!d.muet && modeCourant !== 'robot' || d.qui) message(d.jeu ? (d.qui ? "Jeu pour l'adversaire" : 'Jeu pour toi !') : d.texte, 2);
     if (modeCourant === 'match') { const [a, b] = partie.score(), q = { '0': 'zéro', 'Av.': 'avantage' }; dit(d.jeu ? (d.qui ? 'Jeu adversaire' : 'Jeu, bien joué') : a === 'Av.' ? 'Avantage pour toi' : b === 'Av.' ? 'Avantage adversaire' : a === b ? (a === '40' ? 'Égalité' : `${q[a] || a} partout`) : `${q[a] || a}, ${q[b] || b}`); }
     score();
   } else if (e === 'fin') setTimeout(bilan, 1800);
@@ -108,12 +120,13 @@ const prevoitRebond = () => queueMicrotask(() => { const b = partie.balle; rebon
 function score() {
   const p = partie, [a, b] = p.score();
   $('score').innerHTML = p.mode === 'match' ? `<tr><td>Toi</td><td>${p.jx[0]}</td><td class="p">${a}</td></tr><tr><td>Adversaire</td><td>${p.jx[1]}</td><td class="p">${b}</td></tr>`
+    : p.mode === 'robot' ? `<tr><td>Robot</td><td class="p">${p.st.lances} / ${p.balles}</td></tr>`
     : `<tr><td>${MODES[p.mode]}</td><td class="p">${p.st.cd.ok + p.st.rv.ok} / ${p.st.cd.n + p.st.rv.n}</td></tr>`;
 }
 let seance;
 function bilan() {
   if (!partie?.fini || ecran !== 'jeu') return;
-  const p = partie, s = p.st; bloqueLeve = true;
+  const p = partie, s = p.st; bloqueLeve = true; $('revoir').hidden = true; $('balles').innerHTML = '';
   if (p.mode === 'reglage') {
     const a = p.ecarts.cd, b = p.ecarts.rv, ok = a.length >= 3 && b.length >= 3, r = l => Math.max(-0.1, Math.min(0.6, mediane(l)));
     if (ok) { opt.retard = { cd: r(a), rv: r(b) }; ecris('tennis-tv-opt', opt); }
@@ -132,9 +145,9 @@ function bilan() {
   $('detail').innerHTML = '<tr><th></th><th>Coup droit</th><th>Revers</th></tr>' + l('Réussite', pc) + l('Balles manquées', x => x.rates) + l('Liftées / à plat / coupées', x => `${x.lift} / ${x.plat} / ${x.slice}`) + l('Timing habituel', te)
     + l('Causes des ratés', x => { const k = x === s.cd ? 'cd' : 'rv', o = {}; for (const c of s.coups) if (c[0] === k && c[5] !== 'bon') o[c[5]] = (o[c[5]] || 0) + 1; return Object.entries(o).map(([a, b]) => `${{ 'non vu': 'geste non vu', 'trop tot': 'trop tôt', long: 'trop long', large: 'trop large' }[a] || a} ${b}`).join(', ') || '-'; })
     + `<tr><td>Durée</td><td colspan="2">${Math.floor(seance.duree_s / 60)} min ${seance.duree_s % 60} s</td></tr>` + (seance.echange_max ? `<tr><td>Plus long échange</td><td colspan="2">${seance.echange_max} de tes frappes</td></tr>` : '') + (sansCam ? '' : `<tr><td>Déplacements latéraux</td><td colspan="2">environ ${seance.depl_m} m</td></tr>`);
-  $('conseils').innerHTML = conseils(s, p.cle).map(x => `<li>${x}</li>`).join(''); $('copier').hidden = false; $('fichier').hidden = true; $('copier').textContent = '📋 Copier la séance'; seance = detailCopie; montre('bilan');
+  $('conseils').innerHTML = conseils(s, p.cle).map(x => `<li>${x}</li>`).join(''); $('copier').hidden = false; $('fichier').hidden = true; $('copier').textContent = '📋 Copier la séance'; seance = detailCopie; if (p.mode === 'robot') bilanRobot(p); montre('bilan');
 }
-function menu() { cam.ferme(); enr = null; verrou?.release?.(); partie = null; pause = null; sansCam = false; choix(); montre('menu'); if (document.fullscreenElement) document.exitFullscreen(); }
+function menu() { $('film').pause(); film.jette(); cam.ferme(); enr = null; verrou?.release?.(); partie = null; pause = null; sansCam = false; choix(); montre('menu'); if (document.fullscreenElement) document.exitFullscreen(); }
 $('go').onclick = () => prepare(opt.mode, false); $('enreg').onclick = () => prepare('enreg', false); $('regler').onclick = () => prepare('reglage', false); $('essai').onclick = () => prepare(opt.mode, true);
 $('rejoue').onclick = joue; $('versmenu').onclick = $('annule').onclick = $('quitte').onclick = menu; $('bpause').onclick = () => metPause(false); $('reprise').onclick = () => pause && reprend();
 $('copier').onclick = async () => { try { await navigator.clipboard.writeText(JSON.stringify(seance)); $('copier').textContent = 'Copié'; } catch { $('copier').textContent = 'Copie impossible ici'; } };
@@ -183,6 +196,7 @@ function enregistre() {
   } });
 }
 function bilanEnreg() {
+  $('revoir').hidden = true; $('balles').innerHTML = '';
   const a = analyse(enr.seqs, opt.main, enr.ratio, opt.seuil), n = a.detail.length, pct = s => s[0] ? Math.round(s[1] / s[0] * 100) : null;
   const avant = opt.seuil; opt.seuil = a.seuil; opt.echelle = Object.keys(a.echelle).length ? a.echelle : opt.echelle; ecris('tennis-tv-opt', opt); geste.seuil = a.seuil;
   const rl = pct(statR.lent), rv = pct(statR.vite);
@@ -202,6 +216,26 @@ function bilanEnreg() {
   $('conseils').innerHTML = l.map(x => `<li>${x}</li>`).join(''); $('copier').hidden = $('fichier').hidden = false; $('copier').textContent = '📋 Copier le résultat'; modeCourant = opt.mode; bloqueLeve = true; raq.quand = null; montre('bilan'); son(660, 0.3, 0.4, 'sine');
 }
 $('fichier').onclick = () => { const u = URL.createObjectURL(new Blob([JSON.stringify(dernierEnr)], { type: 'application/json' })), a = document.createElement('a'); a.href = u; a.download = `tennis-gestes-${new Date(debut).toISOString().slice(0, 16).replace(/[T:]/g, '-')}.json`; a.click(); setTimeout(() => URL.revokeObjectURL(u), 5000); };
+
+// ---------- robot : bilan et vidéo ----------
+let arretA = 0;
+async function bilanRobot(p) {
+  const f = p.journal.filter(j => !j.rate && !j.reglage), d = f.map(j => j.dt), m = mediane(d), reg = m === null ? null : mediane(d.map(x => Math.abs(x - m))), bons = d.filter(x => Math.abs(x) <= 0.07).length, sens = x => `${Math.round(Math.abs(x) * 1000)} ms ${x < 0 ? 'trop tôt' : 'trop tard'}`;
+  $('titre').textContent = `${bons} frappe${bons > 1 ? 's' : ''} au bon moment sur ${f.length}`;
+  $('detail').innerHTML = `<tr><td>Balles lancées</td><td>${p.st.lances}</td></tr><tr><td>Touchées</td><td>${p.journal.filter(j => !j.rate).length}</td></tr><tr><td>Timing habituel</td><td>${m === null ? '-' : Math.abs(m) < 0.03 ? 'juste' : sens(m)}</td></tr><tr><td>Régularité</td><td>${reg === null ? '-' : `± ${Math.round(reg * 1000)} ms`}</td></tr>`;
+  const l = []; if (f.length >= 5) { if (Math.abs(m) > 0.05) l.push(m < 0 ? 'Tu pars trop tôt : attends d’entendre le rebond avant de lancer le bras.' : 'Tu pars trop tard : prépare la raquette dès que le robot lance.'); if (reg > 0.08) l.push('Ton moment de frappe change beaucoup : garde le même rythme, lancer, rebond, frappe.'); if (!l.length) l.push('Timing juste et régulier. Essaie une vitesse au-dessus.'); } else l.push('Pas assez de frappes pour juger. Refais une série.');
+  $('conseils').innerHTML = l.map(x => `<li>${x}</li>`).join('');
+  seance.robot = { lieu: p.lieu, vitesse: p.vitesse, retard_utilise: p.retard, film: !!film.r, balles: p.journal.map(j => [j.attendu, j.cote, j.dt == null ? null : Math.round(j.dt * 1000), j.vitesse ? +j.vitesse.toFixed(1) : null, j.reglage || 0]) };
+  const t0 = film.t0, b = await film.arrete(), v = $('film'); if (partie !== p) return;
+  $('balles').innerHTML = `<tr><th>Balle</th><th>Geste</th><th>Moment</th>${b ? '<th>Vidéo</th>' : ''}</tr>` + p.journal.map((j, i) => `<tr><td>${i + 1}</td><td>${j.rate ? 'manquée' : j.cote === 'cd' ? 'coup droit' : 'revers'}</td><td>${j.reglage ? 'réglage' : j.dt == null ? '-' : Math.abs(j.dt) <= 0.07 ? 'bon' : sens(j.dt)}</td>${b ? `<td><button data-t="${(j.tc - t0).toFixed(2)}">Revoir</button></td>` : ''}</tr>`).join('');
+  if (!b) return; $('revoir').hidden = false; if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(b); arretA = 0;
+  // sans durée connue, Chrome ne sait pas avancer : on va à la fin une fois
+  v.onloadedmetadata = () => { if (v.duration === Infinity) { v.currentTime = 1e7; v.ontimeupdate = () => { v.ontimeupdate = suitFilm; v.currentTime = 0; }; } else v.ontimeupdate = suitFilm; };
+}
+const suitFilm = () => { const v = $('film'); if (arretA && v.currentTime >= arretA) { v.pause(); arretA = 0; } };
+$('balles').onclick = e => { const b = e.target.closest('[data-t]'); if (!b) return; const v = $('film'), t = +b.dataset.t; v.currentTime = Math.max(0, t - 1.3); arretA = t + 0.9; v.playbackRate = 0.25; v.play(); v.scrollIntoView({ block: 'center' }); };
+document.querySelectorAll('[data-v]').forEach(b => b.onclick = () => { $('film').playbackRate = +b.dataset.v; $('film').play(); });
+$('sauve').onclick = () => { const a = document.createElement('a'); a.href = $('film').src; a.download = `tennis-robot-${new Date(debut).toISOString().slice(0, 16).replace(/[T:]/g, '-')}.${film.ext}`; a.click(); };
 
 // ---------- images ----------
 const OS = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
@@ -223,7 +257,8 @@ function boucle() {
   if (ecran === 'jeu' && partie) {
     if (!sansCam && !pause && !geste.complet) { absent += dt; if (absent > 2.5) metPause(true); }
     if (!pause) {
-      partie.tick(t); if (t >= rebond) { rebond = 1e18; son(520, 0.13, 0.9, 'triangle', 0.5); }
+      partie.tick(t); if (t >= biper) { biper = 1e18; son(1150, 0.07, 0.3, 'sine'); }
+      if (t >= rebond) { rebond = 1e18; son(520, 0.13, 0.9, 'triangle', 0.5); }
       const b = partie.phase === 'versJoueur' && partie.N.gain ? partie.besoin : 0; $('pas').textContent = Math.abs(b) > 0.45 ? (b > 0 ? 'Un pas à droite ▶' : '◀ Un pas à gauche') : '';
     }
     if (t > msgFin) $('msg').textContent = ''; $('fps').textContent = sansCam ? '' : `${Math.round(cam.fps)} images/s`;
@@ -233,6 +268,7 @@ function boucle() {
   // l'image de la caméra est au premier plan : le décor n'a pas besoin d'être fluide
   if ((ecran === 'place' || ecran === 'enreg') && t - derImage < 0.25) return; derImage = t;
   scene.image(partie, pause ? pause.t : t, dt, opt.main);
+  if (ecran === 'jeu' && partie) film.image(t, partie.mode === 'robot' ? `Balle ${partie.st.lances} / ${partie.balles}` : '', $('retour').textContent);
 }
 window.__tennis = { raq, get enr() { return enr; }, get seance() { return seance; }, get partie() { return partie; }, get geste() { return geste; }, cam, opt };
 choix(); montre('menu'); boucle();
