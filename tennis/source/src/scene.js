@@ -76,7 +76,7 @@ export class Scene {
     const m = this.main || { mx: 0.5 * main, my: -0.6 }; let mx = m.mx, my = m.my;
     const e = (t - this.elan) / 0.28; if (!this.main && e >= 0 && e < 1) { mx = this.elanS * (1.4 - 2.6 * e); my = -0.7 + e * 0.9; }
     const R = this.raq, f = Math.min(1, dt * 25); R.position.x += (xj + mx * 0.55 - R.position.x) * f; R.position.y += (Math.max(0.3, 1.35 + my * 0.5) - R.position.y) * f; R.position.z = ZJ + 0.1;
-    const an = -Math.atan2(mx, 1.1 + Math.max(-0.6, my)); R.rotation.z += (an - R.rotation.z) * f;
+    const D = this.main && this.dir, an = D ? -Math.atan2(D.x, D.y) : -Math.atan2(mx, 1.1 + Math.max(-0.6, my)); R.rotation.z += Math.atan2(Math.sin(an - R.rotation.z), Math.cos(an - R.rotation.z)) * f;
     this.r.render(this.s, this.c);
   }
 }

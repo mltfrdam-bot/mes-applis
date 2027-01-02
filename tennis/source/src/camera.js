@@ -2,7 +2,9 @@ import { PoseLandmarker } from '@mediapipe/tasks-vision';
 let pose;
 const el = id => document.getElementById(id);
 // Version en un seul fichier : l'IA est compressée dans la page. Version en ligne : fichiers à côté.
-async function ressource(id, url, type) {
+const dejaLu = {};
+export const ressource = (id, url, type) => dejaLu[id] ??= lisRessource(id, url, type);
+async function lisRessource(id, url, type) {
   const e = el(id); if (!e) return url;
   const bin = Uint8Array.from(atob(e.textContent.trim()), c => c.charCodeAt(0));
   const b = await new Response(new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();

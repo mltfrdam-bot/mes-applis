@@ -14,7 +14,9 @@ export class Geste {
     const u = this.buste, p = pts[this.main > 0 ? 16 : 15];
     const x = -(p.x - ha.x) * ratio / u * this.main, y = -(p.y - ep.y) / u;
     // position du corps dans la pièce, en mètres (estimation)
-    this.pos = { corps: -(ha.x - 0.5) * ratio / u * BUSTE_M, mx: x * this.main, my: y };
+    this.pos = { corps: -(ha.x - 0.5) * ratio / u * BUSTE_M, mx: x * this.main, my: y, dx: 0, dy: 1 };
+    const co = pts[this.main > 0 ? 14 : 13]; // sens de l'avant-bras
+    if (vis(this.main > 0 ? 14 : 13) > 0.3) { this.pos.dx = -(p.x - co.x) * ratio / u; this.pos.dy = -(p.y - co.y) / u; }
     const nez = pts[0], haut = Math.min(pts[15].y, pts[16].y) < nez.y - 0.15 * u;
     if (!haut) this.leve = 0; else if (!this.leve) this.leve = t;
     const h = this.h;
@@ -23,6 +25,7 @@ export class Geste {
     while (h.length > 1 && t - h[0].t > 0.5) h.shift();
     if (h.length < 3) return null;
     const a = h[h.length - 3], vx = (x - a.x) / (t - a.t), vy = (y - a.y) / (t - a.t), v = Math.hypot(vx, vy);
+    this.v = v;
     if (this.enCours) {
       const e = this.enCours;
       if (v > e.v) Object.assign(e, { v, t: (t + a.t) / 2 });

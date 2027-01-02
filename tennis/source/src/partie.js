@@ -38,8 +38,8 @@ export function trajectoire(p0, bx, bz, T, effet, t0, filet = false) {
 }
 
 export class Partie {
-  constructor({ niveau = 'moyen', mode = 'match', jeux = 3, main = 1, retard = { cd: 0.1, rv: 0.1 }, balles = 20, rnd = Math.random, evt = () => {} }) {
-    Object.assign(this, { mode, jeux, main, retard, balles, rnd, evt });
+  constructor({ niveau = 'moyen', mode = 'match', jeux = 3, main = 1, retard = { cd: 0.1, rv: 0.1 }, balles = 20, echelle = null, rnd = Math.random, evt = () => {} }) {
+    Object.assign(this, { mode, jeux, main, retard, balles, echelle, rnd, evt });
     this.cle = niveau; this.N = { ...NIVEAUX[niveau] };
     if (mode === 'reglage') Object.assign(this.N, { vol: [1.4, 1.4], fenetre: 0.75, pas: 0, gain: 0, effets: 0, large: 1, aide: true });
     this.phase = 'attente'; this.tPhase = null; this.balle = null;
@@ -104,7 +104,7 @@ export class Partie {
     let q = (0.25 + 0.75 * Math.sqrt(fT)) * (0.35 + 0.65 * fP) * (bonCote ? 1 : 0.5);
     st.dt.push(dt);
     const effet = g.montee > 0.35 ? 'lift' : g.montee < -0.3 ? 'slice' : 'plat';
-    const force = lim((g.vitesse - 4) / 14, 0, 1);
+    const ech = this.echelle?.[g.cote], force = ech ? lim(0.1 + 0.8 * (g.vitesse - ech[0]) / (ech[1] - ech[0]), 0, 1) : lim((g.vitesse - 4) / 14, 0, 1);
     // tôt = balle croisée, tard = balle décroisée, comme en vrai
     let cible = dt / N.fenetre * 4.5 * this.signe(g.cote) + this.al(-1, 1) * (1 - q) * 1.5;
     let T = 1.5 - 0.65 * force - 0.1 * q + (effet === 'slice' ? 0.15 : 0);

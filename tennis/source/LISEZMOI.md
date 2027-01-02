@@ -4,4 +4,5 @@ Adresse : https://mltfrdam-bot.github.io/mes-applis/tennis/
 
 - `src/` : code source. `geste.js` (analyse du mouvement), `partie.js` (règles et adversaire), `scene.js` (3D), `camera.js`, `main.js` (écrans).
 - Fabriquer : `npm install && npm run build`, puis copier `dist/en-ligne/` dans `tennis/`. `dist/Tennis-TV.html` est la version en un seul fichier pour ordinateur.
+- `enreg.js` : séance guidée et réglage automatique. `raquette.js` et `raquette-worker.js` : détection de la raquette (EfficientDet-Lite0).
 - Vérifier : `npm test`.
