@@ -4,7 +4,7 @@ import { Scene } from './scene.js';
 import { Camera, chargeIA } from './camera.js';
 import { Raquette } from './raquette.js';
 import { Film } from './film.js';
-import { Montre } from './montre.js';
+import { Montre, compare } from './montre.js';
 import { Enreg, analyse, kmhMain, COTES, FORCES } from './enreg.js';
 const $ = id => document.getElementById(id);
 const lis = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
@@ -165,8 +165,11 @@ document.addEventListener('visibilitychange', async () => { if (document.hidden)
 // ---------- départ automatique ----------
 // Bien placé 2 s -> compte à rebours 3, 2, 1. Une image ratée ne remet pas tout à zéro.
 let montrePret = -9;
-const amazfit = new Montre((e, d) => { if (e === 'pret') { montrePret = T(); if (ecran === 'jeu' && pause && !pause.auto) reprend(); } });
-if (new URLSearchParams(location.search).has('montre')) { $('montre').hidden = false; setInterval(() => { $('emontre').textContent = `Montre ${amazfit.etat}`; }, 500); $('bmontre').onclick = () => amazfit.connecte(); }
+const amazfit = new Montre((e, d) => { if (e === 'pret') { montrePret = d.t; if (ecran === 'jeu' && pause && !pause.auto) reprend(); } });
+const montreRegle = () => { if (opt.montre) amazfit.connecte(); else amazfit.ferme(); };
+$('bmontre').onclick = () => { opt.montre = !opt.montre; ecris('tennis-tv-opt', opt); montreRegle(); montreDit(); };
+function montreDit() { $('bmontre').textContent = opt.montre ? 'Ne plus utiliser la montre' : 'Utiliser ma montre'; $('emontre').textContent = opt.montre ? `Montre : ${amazfit.etat}.` : 'Facultatif : Amazfit, avec Journal ESSAI sur ce téléphone.'; }
+montreRegle(); montreDit(); setInterval(montreDit, 1000);
 let derImage = 0, corpsVu = false, vuLe = -9, rebours = 0, dernierChiffre = 0, force = false, iaPrete = false;
 function attente(t) {
   if (!iaPrete) return;
@@ -231,12 +234,14 @@ async function bilanRobot(p) {
   const f = p.journal.filter(j => !j.rate && !j.reglage), d = f.map(j => j.dt), m = mediane(d), reg = m === null ? null : mediane(d.map(x => Math.abs(x - m))), bons = d.filter(x => Math.abs(x) <= 0.07).length, sens = x => `${Math.round(Math.abs(x) * 1000)} ms ${x < 0 ? 'trop tôt' : 'trop tard'}`;
   $('titre').textContent = `${bons} frappe${bons > 1 ? 's' : ''} au bon moment sur ${f.length}`;
   $('detail').innerHTML = `<tr><td>Balles lancées</td><td>${p.st.lances}</td></tr><tr><td>Touchées</td><td>${p.journal.filter(j => !j.rate).length}</td></tr><tr><td>Timing habituel</td><td>${m === null ? '-' : Math.abs(m) < 0.03 ? 'juste' : sens(m)}</td></tr><tr><td>Régularité</td><td>${reg === null ? '-' : `± ${Math.round(reg * 1000)} ms`}</td></tr><tr><td>Bien placé</td><td>${p.journal.filter(j => placeTxt(j.place) === 'bien placé').length} / ${p.journal.filter(j => !j.rate).length}</td></tr>`;
-  for (const j of p.journal) j.montre = amazfit.proche(j.tc + (j.dt || 0));
+  const t1 = p.journal[0]?.tc - 2, enTrop = compare(p.journal, amazfit.frappes.filter(x => x.t > t1)), vuM = p.journal.some(j => j.montre), nom = { cd: 'coup droit', rv: 'revers', sv: 'service', autre: 'autre geste' };
+  if (vuM) { const deux = p.journal.filter(j => j.montre && !j.rate), ok = deux.filter(j => j.montre.cote === j.cote).length;
+    $('detail').innerHTML += `<tr><td>Caméra et montre d'accord</td><td>${ok} / ${deux.length}</td></tr><tr><td>Vus par la caméra seule</td><td>${p.journal.filter(j => !j.rate && !j.montre).length}</td></tr><tr><td>Vus par la montre seule</td><td>${p.journal.filter(j => j.rate && j.montre).length + enTrop.length}</td></tr>`; }
   const l = []; if (f.length >= 5) { if (Math.abs(m) > 0.05) l.push(m < 0 ? 'Tu pars trop tôt : attends d’entendre le rebond avant de lancer le bras.' : 'Tu pars trop tard : prépare la raquette dès que le robot lance.'); if (reg > 0.08) l.push('Ton moment de frappe change beaucoup : garde le même rythme, lancer, rebond, frappe.'); if (!l.length) l.push('Timing juste et régulier. Essaie une vitesse au-dessus.'); } else l.push('Pas assez de frappes pour juger. Refais une série.');
   $('conseils').innerHTML = l.map(x => `<li>${x}</li>`).join('');
-  seance.robot = { lieu: p.lieu, vitesse: p.vitesse, retard_utilise: p.retard, film: !!film.r, balles: p.journal.map(j => [j.attendu, j.cote, j.dt == null ? null : Math.round(j.dt * 1000), j.vitesse ? +j.vitesse.toFixed(1) : null, j.reglage || 0, j.place == null ? null : +j.place.toFixed(2), j.montre ? [j.montre.rot, j.montre.acc] : null]), depl: p.N.gain * 2 };
+  seance.robot = { lieu: p.lieu, vitesse: p.vitesse, retard_utilise: p.retard, film: !!film.r, balles: p.journal.map(j => [j.attendu, j.cote, j.dt == null ? null : Math.round(j.dt * 1000), j.vitesse ? +j.vitesse.toFixed(1) : null, j.reglage || 0, j.place == null ? null : +j.place.toFixed(2), j.montre ? [j.montre.cote, j.montre.rot, Math.round((j.montre.t - j.tc - (j.dt || 0)) * 1000)] : null]), montre_en_trop: enTrop.map(x => x.cote), depl: p.N.gain * 2 };
   const t0 = film.t0, b = await film.arrete(), v = $('film'); if (partie !== p) return;
-  $('balles').innerHTML = `<tr><th>Balle</th><th>Geste</th><th>Moment</th><th>Placement</th>${p.journal.some(j => j.montre) ? '<th>Poignet</th>' : ''}${b ? '<th>Vidéo</th>' : ''}</tr>` + p.journal.map((j, i) => `<tr><td>${i + 1}</td><td>${j.rate ? 'manquée' : j.cote === 'cd' ? 'coup droit' : 'revers'}</td><td>${j.reglage ? 'réglage' : j.dt == null ? '-' : Math.abs(j.dt) <= 0.07 ? 'bon' : sens(j.dt)}</td><td>${placeTxt(j.place) || '-'}</td>${p.journal.some(x => x.montre) ? `<td>${j.montre ? `${j.montre.rot} °/s, ${j.montre.acc} g` : '-'}</td>` : ''}${b ? `<td><button data-t="${(j.tc - t0).toFixed(2)}">Revoir</button></td>` : ''}</tr>`).join('');
+  $('balles').innerHTML = `<tr><th>Balle</th><th>${vuM ? 'Caméra' : 'Geste'}</th>${vuM ? '<th>Montre</th>' : ''}<th>Moment</th><th>Placement</th>${b ? '<th>Vidéo</th>' : ''}</tr>` + p.journal.map((j, i) => `<tr><td>${i + 1}</td><td>${j.rate ? 'manquée' : j.cote === 'cd' ? 'coup droit' : 'revers'}</td>${vuM ? `<td>${j.montre ? nom[j.montre.cote] : 'rien vu'}</td>` : ''}<td>${j.reglage ? 'réglage' : j.dt == null ? '-' : Math.abs(j.dt) <= 0.07 ? 'bon' : sens(j.dt)}</td><td>${placeTxt(j.place) || '-'}</td>${b ? `<td><button data-t="${(j.tc - t0).toFixed(2)}">Revoir</button></td>` : ''}</tr>`).join('');
   if (!b) return; $('revoir').hidden = false; if (v.src) URL.revokeObjectURL(v.src); v.src = URL.createObjectURL(b); arretA = 0;
   // sans durée connue, Chrome ne sait pas avancer : on va à la fin une fois
   v.onloadedmetadata = () => { if (v.duration === Infinity) { v.currentTime = 1e7; v.ontimeupdate = () => { v.ontimeupdate = suitFilm; v.currentTime = 0; }; } else v.ontimeupdate = suitFilm; };

@@ -1,17 +1,38 @@
-// Réception de la montre Amazfit, par le relais local. Le jeu fonctionne pareil sans elle.
-// Messages : {type:'pret'} bras en place ; {type:'frappe', age, rot, acc} age en ms, rot en degrés/s, acc en g.
+// Montre Amazfit (facultative) : les coups passent par l'appli Journal ESSAI du même téléphone. Le jeu fonctionne pareil sans elle.
+// Le Journal répond à GET /jeu?d=<dernier n°> : {ok, n, l: [{n, recu, m: {env, ev: [{k: 'coup', t, c, pic} | {k: 'pret', t}]}}]}. Heures en ms ; t et env = horloge de la montre.
+const COUP = { D: 'cd', R: 'rv', S: 'sv', A: 'autre' };
 export class Montre {
-  constructor(evt) { this.evt = evt; this.etat = 'pas connectée'; this.frappes = []; }
-  connecte(url = 'http://127.0.0.1:8765/flux') {
-    this.ferme(); this.etat = 'connexion…'; const s = this.s = new EventSource(url);
-    s.onopen = () => { this.etat = 'connectée'; }; s.onerror = () => { this.etat = 'pas connectée'; };
-    s.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch { return; } this.recoit(m, performance.now() / 1000); };
+  constructor(evt, url = 'http://127.0.0.1:47130/jeu') { this.evt = evt; this.url = url; this.etat = 'coupée'; this.frappes = []; this.ecart = Infinity; this.tour = 0; }
+  async connecte() {
+    const no = ++this.tour; let d = -1; this.etat = 'connexion…';
+    while (no === this.tour) {
+      const arret = new AbortController(), fin = setTimeout(() => arret.abort(), 15000);
+      try {
+        const r = await (await fetch(d < 0 ? this.url : `${this.url}?d=${d}`, { signal: arret.signal, cache: 'no-store' })).json();
+        if (no !== this.tour) return;
+        if (!r.ok || !Array.isArray(r.l)) throw 0;
+        if (this.etat !== 'reliée') this.etat = 'Journal trouvé, touche « Jeu TV » sur la montre';
+        for (const x of r.l) this.recoit(x.m, x.recu);
+        d = r.n;
+      } catch { if (no !== this.tour) return; this.etat = 'Journal introuvable sur ce téléphone'; d = -1; await new Promise(f => setTimeout(f, 2000)); } finally { clearTimeout(fin); }
+    }
   }
-  recoit(m, t) {
-    if (m.type === 'pret') this.evt('pret');
-    else if (m.type === 'frappe' && [m.age, m.rot, m.acc].every(Number.isFinite)) { const f = { t: t - Math.max(0, Math.min(3000, m.age)) / 1000, rot: Math.round(m.rot), acc: +m.acc.toFixed(1) }; this.frappes.push(f); if (this.frappes.length > 200) this.frappes.shift(); this.evt('frappe', f); }
+  recoit(m, recu) {
+    if (!m || !Array.isArray(m.ev) || !Number.isFinite(m.env)) return;
+    this.etat = 'reliée';
+    // l'envoi le plus rapide donne l'écart entre les deux horloges ; un grand saut = montre remise à l'heure
+    const e = recu - m.env; this.ecart = Math.abs(e - this.ecart) > 20000 ? e : Math.min(this.ecart, e);
+    for (const x of m.ev) {
+      const t = performance.now() / 1000 - (Date.now() - (x.t + this.ecart)) / 1000; if (!Number.isFinite(t)) continue;
+      if (x.k === 'pret') this.evt('pret', { t });
+      else if (x.k === 'coup' && COUP[x.c]) { const f = { t, cote: COUP[x.c], rot: Math.round(x.pic) || 0 }; this.frappes.push(f); if (this.frappes.length > 300) this.frappes.shift(); this.evt('frappe', f); }
+    }
   }
-  // frappe de la montre la plus proche d'un instant donné
-  proche(t, max = 0.6) { return this.frappes.reduce((m, f) => Math.abs(f.t - t) < (m ? Math.abs(m.t - t) : max) ? f : m, null); }
-  ferme() { this.s?.close(); this.s = null; this.etat = 'pas connectée'; }
+  ferme() { this.tour++; this.etat = 'coupée'; }
+}
+// Met en face les balles du journal et les coups de la montre (le plus proche d'abord, chaque coup sert une fois). Rend les coups en trop.
+export function compare(journal, frappes, max = 1) {
+  const l = []; journal.forEach((j, i) => { j.montre = null; frappes.forEach((f, k) => { const e = Math.abs(f.t - (j.tc + (j.dt || 0))); if (e <= max) l.push([e, i, k]); }); });
+  const pris = new Set(); for (const [, i, k] of l.sort((a, b) => a[0] - b[0])) if (!journal[i].montre && !pris.has(k)) { journal[i].montre = frappes[k]; pris.add(k); }
+  return frappes.filter((f, k) => !pris.has(k));
 }

@@ -13,3 +13,10 @@ console.log('robot OK');
 { const pl = [], q = new Partie({ mode: 'robot', lieu: 'dg', vitesse: 'lent', depl: 2, balles: 6, retard: { cd: 0, rv: 0 }, evt: (e, d) => { if (e === 'frappeJoueur') pl.push([d.cote, +d.place.toFixed(2)]); } }); let t = 0, v = null;
   while (!q.fini && t < 100) { t += 1 / 100; q.tick(t); if (q.phase !== 'versJoueur') continue; const bouge = q.st.lances <= 4; q.pas = bouge ? q.zones[0] / q.N.gain : 0; if (v !== q.balle && t >= q.tc) { v = q.balle; q.frappe({ t, cote: q.cote, vitesse: 8, montee: 0.6 }, t); } }
   console.log(JSON.stringify(pl)); assert.deepEqual(pl.map(x => x[0]), ['cd', 'rv', 'cd', 'rv', 'cd', 'rv']); assert(pl.slice(0, 4).every(x => Math.abs(x[1] - 0.8) < 0.02)); assert(pl.slice(4).every(x => x[1] > 1.5)); }
+// montre : mise en face des balles et des coups
+{ const { compare, Montre } = await import('../src/montre.js'); const j = [{ tc: 10, dt: 0, cote: 'cd' }, { tc: 15, dt: 0.1, cote: 'rv' }, { tc: 20, rate: true }, { tc: 25, dt: 0, cote: 'cd' }];
+  const reste = compare(j, [{ t: 10.1, cote: 'cd' }, { t: 10.5, cote: 'rv' }, { t: 15.2, cote: 'cd' }, { t: 20.4, cote: 'rv' }]);
+  assert.deepEqual(j.map(x => x.montre?.cote), ['cd', 'cd', 'rv', undefined]); assert.equal(reste.length, 1);
+  const l = [], m = new Montre((e, d) => l.push([e, d])), n = Date.now(), T = performance.now() / 1000; // montre en avance de 3 s ; envois de 400 puis 100 ms
+  m.recoit({ env: n + 3000, ev: [{ k: 'pret', t: n + 2900 }] }, n + 400); m.recoit({ env: n + 8000, ev: [{ k: 'coup', t: n + 7500, c: 'R', pic: 900 }] }, n + 5100);
+  assert.equal(l[1][1].cote, 'rv'); assert(Math.abs(l[1][1].t - T - 4.6) < 0.05, String(l[1][1].t - T)); console.log('montre OK'); }
