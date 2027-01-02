@@ -109,6 +109,8 @@ jobs:
         run: node activite/tests/test-relief.js
       - name: Tester 💪 la prise de muscle
         run: node activite/tests/test-prise-muscle.js
+      - name: Tester ❤️ le cardio des pompes et de la muscu
+        run: node activite/tests/test-cardio-muscu.js
       - name: Tester 🧍 les étirements au repos des pompes
         run: node activite/tests/test-etir-repos.js
       - name: Tester 🥇 le podium et 📖 mes exercices

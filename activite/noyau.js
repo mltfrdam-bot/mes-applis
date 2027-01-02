@@ -149,7 +149,7 @@ function fusionner(base, paquet) {
       else if (memes.some(x => stable(x) === stable(n))) b.notes.pres++;
       else { b.notes.pres++; b.notes.diff++; } });
     if (ajout) cur.notes.sort((x, y) => x.t - y.t);
-    ["close", "actOrigine"].forEach(k => { if (cur[k] == null && c[k] != null) cur[k] = c[k]; }); });
+    ["close", "actOrigine", "cardio"].forEach(k => { if (cur[k] == null && c[k] != null) cur[k] = c[k]; }); });
   base.courses.sort((x, y) => (x.debut || 0) - (y.debut || 0));
   Object.keys(paquet.reglages || {}).forEach(k => { const v = paquet.reglages[k], cur = base.reglages[k];
     if (cur == null) { base.reglages[k] = v; b.reglages.aj++; b.cles.push([k, "ajouté"]); return; }
@@ -1334,6 +1334,10 @@ function seriesCorriger(exo, e, nombres, maintenant) { if (!serieCorrigeable(e) 
 function capTexte(e) { if (!e.caps || !e.caps.some(Boolean)) return []; const nb = (v) => v == null ? "–" : v, L = ["", "🔢 Compteurs — série | ⌚ montre | ❤️ ceinture | 👆 appuis | retenu"]; const S = { m: [], c: [] };
   e.caps.forEach((x, i) => { if (!x) return; L.push((i + 1) + " | " + nb(x.m) + " | " + nb(x.c) + " | " + nb(x.t) + " | " + x.v + (x.ok ? "" : " (pas validé)")); if (x.ok) ["m", "c"].forEach(k => { if (x[k] != null) S[k].push(x[k] - x.v); }); if (x.info) L.push("   " + x.info); });
   ["m", "c"].forEach(k => { if (S[k].length) L.push(CAP_NOMS[k] + " : juste " + S[k].filter(x => !x).length + " fois sur " + S[k].length + ", écart moyen " + v1(S[k].reduce((a, x) => a + Math.abs(x), 0) / S[k].length)); }); return L; }
+/* ❤️ (02/01/2027) cardio de toute la séance, séries ET repos : st.cf = une mesure par seconde depuis le début (0 = pas de mesure). P = [heure ms, FC, heure ms, FC…]. Rend le nombre de mesures ajoutées. */
+function repsCardio(st, P) { if (!st || !P || !P.length) return 0; const l = st.cf = st.cf || []; let n = 0;
+  for (let k = 0; k + 1 < P.length; k += 2) { const i = Math.floor((P[k] - st.debut) / 1000), fc = Math.round(P[k + 1]); if (!(i >= 0) || i >= 6 * 3600 || !(fc >= 25 && fc <= 250)) continue; while (l.length <= i) l.push(0); if (!l[i]) n++; l[i] = fc; if (!(st.cfT >= P[k])) st.cfT = P[k]; }
+  return n; }
 /* fin de séance → la séance à ranger dans la base (null si aucune répétition). Les pompes gardent la forme de la v31 (note « pompes »). */
 function repsSeance(st, maintenant) { const notes = [];
   // 📝 idées notées sur un exercice sans aucune répétition : rattachées à l'exercice fait juste avant (ou après), pour ne rien perdre
@@ -1341,7 +1345,9 @@ function repsSeance(st, maintenant) { const notes = [];
   st.blocs.forEach((b, i) => { if (plein(b) || !b.idees || !b.idees.length) return; const v = st.blocs.slice(0, i).reverse().find(plein) || st.blocs.slice(i + 1).find(plein); if (!v) return; v.idees = (v.idees || []).concat(b.idees.map(x => Object.assign({}, x, { s: v.series.length, txt: "(" + b.exo + ") " + x.txt }))); b.idees = []; });
   st.blocs.forEach(b => { const r = repsBilanBloc(b); if (!r) return; const d = r.donnees, repos = d.repos; delete d.repos; let t = r.fin; while (notes.some(n => n.t === t)) t++;
     const fcMax = d.fcs ? Math.max(...d.fcs.map(x => x[1] || 0)) : 0, n = { t }; if (fcMax) n.fc = fcMax; if (r.exo === "Pompes") n.pompes = d; else n.reps = Object.assign({ exo: r.exo }, d); notes.push(n); });
-  if (!notes.length) return null; notes.sort((x, y) => x.t - y.t); return { id: st.debut, debut: st.debut, act: st.act, close: true, notes }; }
+  if (!notes.length) return null; notes.sort((x, y) => x.t - y.t); const s = { id: st.debut, debut: st.debut, act: st.act, close: true, notes };
+  if (st.cf && st.cf.some(v => v > 0)) s.cardio = st.cf.slice(0, Math.ceil((notes[notes.length - 1].t - st.debut) / 1000) + 300);   // jusqu'à 5 min après la dernière répétition
+  return s; }
 /* séries d'un exercice à partir de l'heure de chaque répétition : durée de chaque série et repos avant elle */
 function seriesDetail(e) { const tl = (e.tl || []).slice().sort((x, y) => x - y), cs = e.series || [], sers = []; let i = 0;
   if (cs.length && cs.reduce((a, x) => a + x, 0) === tl.length) cs.forEach(k => { sers.push(tl.slice(i, i + k)); i += k; }); else { let c = null; tl.forEach((t, k) => { if (!c || t - tl[k - 1] > 5) { c = []; sers.push(c); } c.push(t); }); }
@@ -1532,7 +1538,8 @@ function detailLigne(base, idLigne, version) { const x = lignesHistorique(base).
   if (r.n && r.n.h10rec) { detailH10(T, r.n.h10rec, impLire(base), base, x.act); if (x.evts) ravitoDetail(T, x.evts, r.n.h10rec); }
   else if (r.tl) tableSeries(T, "Pompes", { tl: r.tl });
   else { const autres = []; (r.notes || []).forEach(n => { const e = n.reps || n.pompes || n.pjour; if (e && e.tl && e.tl.length) tableSeries(T, n.reps ? n.reps.exo : n.pjour ? "Pompes (journée)" : "Pompes", e); else autres.push(detailNote(n)); });
-    if (autres.length) { T.push("", "Notes :"); autres.forEach(a => T.push("- " + a)); } }
+    if (autres.length) { T.push("", "Notes :"); autres.forEach(a => T.push("- " + a)); }
+    const C = cardioReps(r.c, Math.max(0, ...muscuSeries(x).map(y => y.b))); if (C) { T.push("", "❤️ CARDIO DE TOUTE LA SÉANCE (séries et repos) : moyenne " + C.moy + ", max " + C.max + ", cardio mesuré " + gm(C.mesure) + " sur " + gm(C.total), "Minute | FC moyenne | FC max"); for (let m = 0; m * 60 < C.total; m++) { const v = C.f.slice(m * 60, m * 60 + 60).filter(y => y > 0); T.push((m + 1) + " | " + (v.length ? Math.round(v.reduce((a, y) => a + y, 0) / v.length) + " | " + Math.max(...v) : "– | –")); } } }
   return T.join("\n"); }
 
 /* ===== 📋 Tout pour Claude (validé le 22/12/2026) : une séance et tout ce qui l'entoure en un seul texte =====
@@ -1567,11 +1574,11 @@ function clesCorbeille(base) { const s = new Set(); (base.corbeille || []).forEa
 function supprimable(ligne) { return !!ligne && (!ligne.source || !!(ligne.ref && ligne.ref.c && ligne.ref.c.importe)) && !!ligne.ref && !!ligne.ref.c; }
 function supprimerLigne(base, idLigne, maintenant) { const x = lignesHistorique(base).find(l => l.id === idLigne); if (!supprimable(x)) return null; const c = x.ref.c, otees = x.ref.n ? [x.ref.n] : x.ref.notes;
   if (!otees || !otees.length) return null; c.notes = c.notes.filter(n => !otees.includes(n)); if (!c.notes.length) base.courses.splice(base.courses.indexOf(c), 1);
-  const e = { t: maintenant, id: idLigne, seance: { id: c.id, debut: c.debut, act: c.act, close: c.close, actOrigine: c.actOrigine }, notes: otees, ligne: { t: x.t, act: x.act, duree: x.duree, pompes: x.pompes, resultat: x.resultat, journee: !!x.journee } };
+  const e = { t: maintenant, id: idLigne, seance: { id: c.id, debut: c.debut, act: c.act, close: c.close, actOrigine: c.actOrigine, cardio: c.cardio }, notes: otees, ligne: { t: x.t, act: x.act, duree: x.duree, pompes: x.pompes, resultat: x.resultat, journee: !!x.journee } };
   if (!Array.isArray(base.corbeille)) base.corbeille = []; base.corbeille.push(e); return e; }
 /* remet une séance supprimée à sa place (rien en double) */
 function restaurer(base, t, idLigne) { const i = (base.corbeille || []).findIndex(e => e.t === t && e.id === idLigne); if (i < 0) return false; const e = base.corbeille[i], idS = idSeance(e.seance);
-  let c = base.courses.find(x => idSeance(x) === idS); if (!c) { c = Object.assign({}, e.seance, { notes: [] }); Object.keys(c).forEach(k => { if (c[k] === undefined) delete c[k]; }); base.courses.push(c); base.courses.sort((x, y) => (x.debut || 0) - (y.debut || 0)); }
+  let c = base.courses.find(x => idSeance(x) === idS); if (!c) { c = Object.assign({}, e.seance, { notes: [] }); Object.keys(c).forEach(k => { if (c[k] === undefined) delete c[k]; }); base.courses.push(c); base.courses.sort((x, y) => (x.debut || 0) - (y.debut || 0)); } else if (!c.cardio && e.seance.cardio) c.cardio = e.seance.cardio;
   e.notes.forEach(n => { if (!c.notes.some(y => y.t === n.t && typeNote(y) === typeNote(n))) c.notes.push(n); }); c.notes.sort((x, y) => x.t - y.t); base.corbeille.splice(i, 1); return true; }
 /* corbeille d'une sauvegarde : reprise seulement pour ce qui n'existe plus dans l'appli (une fusion ne supprime jamais rien) */
 function fusionnerCorbeille(base, entrees) { if (!Array.isArray(base.corbeille)) base.corbeille = []; let n = 0; const vivantes = new Set(); base.courses.forEach(c => c.notes.forEach(x => vivantes.add(cleCorbeille(idSeance(c), x))));
@@ -2053,19 +2060,51 @@ function tableauBordTxt(TB, maintenant) { const T = ["📊 TABLEAU DE BORD — "
 const SORTIE_INT = { facile: 0.65, moyen: 0.75, dur: 0.85 }, SORTIE_INT_TXT = { facile: "facile", moyen: "moyen", dur: "dur" };
 const ACT_INT = { footing: 0.78, tennis: 0.75, pompes: 0.6, muscu: 0.62, velo: 0.72, marche: 0.55, ht: 0.72 };
 function sucreSeance(sec, fcMoy, P, poids, act) { const max = (P && P.max) || 185, fc = fcMoy || Math.round((ACT_INT[act] || 0.65) * max); return ravitoConseil({ sec, fcMoy: fc, fcMax: max, poids }).sucreBrule; }
+/* ❤️ cardio d'une séance de pompes ou de muscu : mesures en secondes couvertes (un trou de 10 s au plus est comblé), moyenne, max */
+function cardioReps(c, fin, debut) { const l = (c && c.cardio) || []; if (!l.some(v => v > 0)) return null; const n = Math.max(1, Math.min(6 * 3600, Math.round(fin || l.length))), d = Math.max(0, Math.min(n - 1, Math.floor(debut || 0))), f = new Array(n).fill(0); let der = -99, v = 0;
+  for (let i = 0; i < n; i++) { if (l[i] > 0) { if (i - der <= 10) for (let j = der + 1; j < i; j++) f[j] = v; v = l[i]; der = i; f[i] = v; } }
+  const o = f.slice(d).filter(x => x > 0); if (!o.length) return null; return { f, mesure: o.length, total: n - d, moy: Math.round(o.reduce((a, x) => a + x, 0) / o.length), max: Math.max(...o) }; }
+/* 💪 Pompes et musculation (02/01/2027) : le cœur monte sans que la dépense suive, donc PAS la formule de la course.
+   Travail : 4 à 8 × le poids par heure ; repos : 1,5 à 4 × ; la place entre les deux vient du cœur (FC de repos → FC max). Jamais plus que la formule de la course.
+   Repos comptés 3 min au plus chacun. Sucre : 80 % pendant le travail (effort court et fort), part habituelle selon le cœur pendant le repos. Sans cardio : cœur supposé à 40 %. */
+const MUSCU_K = { travail: [4, 8], repos: [1.5, 4], sucre: 0.8, sans: 0.4, pause: 180, part: 0.3 };
+function muscuMinute(quoi, fc, P, poids, age) { const m = MUSCU_K[quoi], b = fc ? Math.max(0, Math.min(1, (fc - P.repos) / (P.max - P.repos))) : MUSCU_K.sans, k = (m[0] + (m[1] - m[0]) * b) * (poids || 72) / 60; return fc ? Math.min(k, depenseMinute(fc, poids, age)) : k; }
+/* les séries dans l'ordre : [début, fin] en secondes depuis le début de la séance, et le cardio départ / max / fin s'il existe */
+function muscuSeries(x) { const r = x.ref || {}, L = [], t0 = x.t / 1000, aj = (tl, cs, fcs, d) => { tl = tl.map(Number).sort((a, b) => a - b); const sers = []; let i = 0;
+    if (cs && cs.length && cs.reduce((a, v) => a + v, 0) === tl.length) cs.forEach(k => { sers.push(tl.slice(i, i + k)); i += k; }); else { let c = null; tl.forEach((t, k) => { if (!c || t - tl[k - 1] > 5) sers.push(c = []); c.push(t); }); }
+    sers.forEach((l, k) => { if (l.length) L.push({ a: d + l[0], b: d + l[l.length - 1] + 2, fc: (fcs && fcs.length === sers.length && fcs[k]) || [] }); }); };
+  if (r.tl) aj(r.tl, null, null, 0); else (r.notes || []).forEach(n => { const e = n.reps || n.pompes || n.pjour; if (e && e.tl && e.tl.length) aj(e.tl, e.series, e.fcs, n.t / 1000 - t0 - Math.max(...e.tl)); });
+  return L.sort((a, b) => a.a - b.a); }
+function depenseMuscu(base, x, poids, age) { const P = fcProfil(base), L = muscuSeries(x), zero = L.length ? L[0].a : 0, bout = Math.max(1, ...L.map(y => y.b)), C = cardioReps(x.ref && x.ref.c, bout, zero), moy = (l) => { const o = l.filter(v => v > 0); return o.length ? o.reduce((a, v) => a + v, 0) / o.length : 0; };
+  const ser = L.some(y => y.fc.some(v => v > 0)), fcA = (a, b) => C ? moy(C.f.slice(Math.max(0, Math.floor(a)), Math.max(1, Math.ceil(b)))) : 0, O = { kcal: 0, sucre: 0, travail: 0, repos: 0, ft: 0, fr: 0, nt: 0, nr: 0 };
+  const plus = (quoi, sec, fc) => { if (!(sec > 0)) return; const k = muscuMinute(quoi, fc, P, poids, age) * sec / 60; O.kcal += k; O.sucre += k * (quoi === "travail" ? MUSCU_K.sucre : partSucreDe(fc || Math.round(ACT_INT.muscu * P.max), P.max)) / 4; O[quoi] += sec; if (fc) { const c = quoi === "travail" ? "t" : "r"; O["f" + c] += fc * sec; O["n" + c] += sec; } };
+  let fin = null, av = null; L.forEach(y => { const [d, m, f] = y.fc, secours = C ? C.moy : 0;   // séries enchaînées d'un combo : jamais comptées deux fois
+    if (fin != null && y.a > fin) plus("repos", Math.min(MUSCU_K.pause, y.a - fin), fcA(fin, Math.min(y.a, fin + MUSCU_K.pause)) || moy([av && av.fc[2], d]) || secours);
+    const a = fin == null ? y.a : Math.max(fin, y.a); plus("travail", y.b - a, fcA(a, y.b) || (m > 0 ? (d > 0 ? (d + m) / 2 : m - 10) : moy([d, f])) || secours); if (fin == null || y.b > fin) { fin = y.b; av = y; } });
+  const mesure = C ? C.mesure : 0, tot = C ? C.total : Math.round(bout - zero); return { kcal: Math.round(O.kcal), sucre: Math.round(O.sucre), mesure, total: tot, partiel: !C || mesure / tot < 0.95, sans: !C && !ser, parSerie: !C && ser, muscu: true, travail: Math.round(O.travail), repos: Math.round(O.repos), fcTravail: O.nt ? Math.round(O.ft / O.nt) : null, fcRepos: O.nr ? Math.round(O.fr / O.nr) : null, series: L.length }; }
+/* avant la modif 18 : 6 kcal par minute, quel que soit le cœur (gardé seulement pour montrer avant / après) */
+function depenseMuscuAvant(x) { const r = x.ref || {}, tls = r.tl ? [r.tl] : (r.notes || []).map(n => (n.reps || n.pompes || n.pjour || {}).tl).filter(t => t && t.length), k = Math.round(minutesReps(tls) * 6), part = partSucreDe(Math.round((ACT_INT[x.act] || 0.65) * FC_PROFIL.max), FC_PROFIL.max); return { kcal: k, sucre: Math.round(k * part / 4) }; }
+function muscuCalculs(base, sante, now, nb) { const poids = poidsUtilise(sante, now).kg, age = ageDe(sante); return lignesHistorique(base).filter(x => !x.doublon && x.t <= now && (x.ref && x.ref.notes || []).some(n => n.reps || n.pompes)).sort((a, b) => b.t - a.t).slice(0, nb || 10).map(x => ({ x, avant: depenseMuscuAvant(x), D: depenseMuscu(base, x, poids, age) })); }
+const muscuCalculTxt = (D) => "travail " + gm(D.travail) + (D.fcTravail ? " à ❤️ " + D.fcTravail : "") + ", repos " + gm(D.repos) + (D.fcRepos ? " à ❤️ " + D.fcRepos : "");
+const cardioMention = (D) => D.partiel ? cardioTxt(D) : "cardio complet, " + Math.round(D.mesure / 60) + " min";
+function muscuCalculsTxt(L) { return ["💪 POMPES ET MUSCU : LE CALCUL", "Travail : 4 à 8 kcal par kg et par heure. Repos : 1,5 à 4. Selon le cœur. Estimation.", "", "Séance | kcal avant → après | Sucre avant → après | Cardio | Temps comptés"].concat(L.map(y => actNom(y.x.act) + " " + reservesQuand(y.x.t) + " | " + y.avant.kcal + " → ~" + y.D.kcal + " | " + y.avant.sucre + " → ~" + y.D.sucre + " g | " + cardioMention(y.D) + " | " + muscuCalculTxt(y.D))); }
 /* Dépense et sucre d'une séance : LE calcul de toute l'appli (bilan des calories et réserves).
    kcal : travail du home-trainer, sinon cœur moyen, sinon 6 kcal par minute. Sucre : part de sucre calculée seconde par seconde, car une moyenne
    écrasée par les pauses donnait beaucoup trop peu (tennis). Cardio mesuré sur moins de la moitié de la séance : le reste compte 6 kcal/min, intensité habituelle du sport.
    mesure / total : secondes ; partiel : il manque plus de 5 % du cardio. */
 function depenseSeance(base, x, poids, age) { const P = fcProfil(base), r = x.ref || {}, R = r.n && r.n.h10rec, max = P.max, total = x.duree || 0;
-  const tls = r.tl ? [r.tl] : (r.notes || []).map(n => (n.reps || n.pompes || n.pjour || {}).tl).filter(t => t && t.length), sec = tls.length ? minutesReps(tls) * 60 : Math.min(total, 6 * 3600);
+  const tls = r.tl ? [r.tl] : (r.notes || []).map(n => (n.reps || n.pompes || n.pjour || {}).tl).filter(t => t && t.length), sec = Math.min(total, 6 * 3600);
+  if (tls.length) return depenseMuscu(base, x, poids, age);
   const l = (R && R.l) || [], defaut = partSucreDe(Math.round((ACT_INT[x.act] || 0.65) * max), max); let mes = 0, som = 0, kp = 0, ks = 0;
   l.forEach((y, i) => { const fc = y[1]; if (!(fc > 0)) return; const dt = i + 1 < l.length ? Math.max(0, Math.min(10, l[i + 1][0] - y[0])) : 1, k = depenseMinute(fc, poids, age) * dt; mes += dt; som += fc * dt; ks += k; kp += k * partSucreDe(fc, max); });
   const fc = (R && R.res && R.res.fcMoy) || (mes ? Math.round(som / mes) : 0), serie = mes > 0, cov = !fc ? 0 : serie && total > 0 ? Math.min(1, mes / total) : 1;   // montre importée sans détail : sa moyenne vaut pour toute la séance
   const part = serie ? kp / ks : fc ? partSucreDe(fc, max) : defaut, kFc = sec / 60 * depenseMinute(fc, poids, age), mesK = cov >= 0.5 ? kFc : cov ? kFc * cov : 0, resteK = cov >= 0.5 ? 0 : sec / 60 * 6 * (1 - cov);
+  if (x.act === "pompes" || x.act === "muscu") {   // ceinture ou montre seule, sans les séries : on compte 30 % de travail et 70 % de repos
+    const a = MUSCU_K.part, un = (f) => { const t = a * muscuMinute("travail", f, P, poids, age), p = (1 - a) * muscuMinute("repos", f, P, poids, age); return [t + p, t * MUSCU_K.sucre + p * partSucreDe(f || Math.round(ACT_INT.muscu * max), max)]; }, m = un(fc), d = un(0), c = fc ? cov : 0, mn = sec / 60;
+    return { kcal: Math.round(mn * (m[0] * c + d[0] * (1 - c))), sucre: Math.round(mn * (m[1] * c + d[1] * (1 - c)) / 4), mesure: Math.round(cov * total), total: Math.round(total), partiel: cov < 0.95, sans: !fc }; }
   const vk = R && R.velo && R.velo.kj > 0 ? R.velo.kj : 0, kcal = sec > 0 || vk ? Math.round(vk || mesK + resteK) : 0, tk = mesK + resteK, sucre = tk > 0 ? Math.round(kcal * (mesK * part + resteK * defaut) / tk / 4) : Math.round(kcal * defaut / 4);
   return { kcal, sucre, mesure: Math.round(cov * total), total: Math.round(total), partiel: cov < 0.95, sans: !fc }; }
-const cardioTxt = (s) => s.sans ? "sans cardio" : "cardio mesuré " + Math.round(s.mesure / 60) + " min sur " + Math.round(s.total / 60);
+const cardioTxt = (s) => s.sans ? "sans cardio" : s.parSerie ? "~ cardio par série" : "cardio mesuré " + Math.round(s.mesure / 60) + " min sur " + Math.round(s.total / 60);
 /* Séances des 50 dernières heures pour le calcul */
 function seancesPourReserves(base, now, poids, age) { const lim = now - 50 * 3600e3;
   return lignesHistorique(base).filter(x => !x.doublon && x.act !== "vfc" && x.t > lim && x.t <= now && x.duree > 0).map(x => { const D = depenseSeance(base, x, poids, age); return { debut: x.t, fin: x.t + x.duree * 1000, sucre: D.sucre, act: x.act, D }; }); }
@@ -2399,7 +2438,7 @@ function fatigueBilan(base, sante, now) { const TB = tableauBord(base, sante, no
 /* précision de l'estimation, avec la raison */
 function reservesPrecision(base, sante, now, R, seances, trous, repas, W) { const f = [], m = [], jj = [isoJour(now - 864e5), isoJour(now)], S = sante || {}; if (!R.fiable) f.push("repas pas assez notés sur 48 h"); if (trous.length >= 2) f.push(trous.length + " longs trous sans repas noté"); else if (trous.length) m.push("un long trou sans repas noté"); if (repas.some(r => r.moyen)) m.push("un repas oublié remplacé par ta moyenne");
   const inc = joursIncomplets(base); if (jj.some(d => inc.has(d)) && !repas.some(r => r.moyen)) m.push("repas pas tous notés");
-  const pa = seances.filter(s => s.D && s.D.partiel && s.sucre >= 10), tot = seances.reduce((a, s) => a + s.sucre, 0); if (pa.length) (pa.filter(s => s.D.mesure < s.D.total / 2).reduce((a, s) => a + s.sucre, 0) > Math.max(60, tot / 2) ? f : m).push(pa.map(s => actNom(s.act) + " " + heure(s.debut) + " : " + cardioTxt(s.D)).join(" ; "));
+  const pa = seances.filter(s => s.D && s.D.partiel && s.sucre >= 10), tot = seances.reduce((a, s) => a + s.sucre, 0); if (pa.length) (pa.filter(s => !s.D.parSerie && s.D.mesure < s.D.total / 2).reduce((a, s) => a + s.sucre, 0) > Math.max(60, tot / 2) ? f : m).push(pa.map(s => actNom(s.act) + " " + heure(s.debut) + " : " + cardioTxt(s.D)).join(" ; "));
   const T = jj.filter(d => { const t = travailJour(base, d, (S.jours || []).find(x => x.date === d), false); return t.oui && t.choisi && !seances.some(s => calTravail(s.act) && isoJour(s.debut) === d); }); if (T.length) m.push("chantier sans la ceinture, pas compté"); if (!W.ok) m.push(W.src);
   const niv = f.length ? "faible" : m.length ? "moyenne" : "bonne"; return { niv, raisons: f.concat(m), txt: "Précision " + niv + " : " + (f.concat(m).join(" ; ") || "repas, cardio et poids bien notés") + "." }; }
 /* ⛽ essai 91 : le pourquoi des réserves — ce qui a rempli, ce qui a vidé, points bons / à corriger, quoi manger selon le temps avant de partir */
@@ -3073,7 +3112,7 @@ const N = { formeRetard, formeMuscleExos, exosMuscle, exosGroupes, calTravail, c
   impLire, impPour, impTexte, impRegler, impBip, calPics, essaiEnDirect, impEssai, rapportReglages, essaisLire,
   baseVide, baseValide, normaliser, stable, extraireHub, paquetDepuisHub, fusionner, inventaire, lignesHistorique, anciennes, anciennesCopie, anciennesGarder, anciennesTxt, CLE_ANCIENNES, totaux, derniereParAct, dureeTxt, descriptif, rapportHistorique, sauvegarde, nomSauvegarde, importer, fcProfil, fcProfilEcrire, chargeTrimp, chargeR, FC_PROFIL_DEFAUT, veloResume, veloTranches, lignesVelo, prevFantome, PREV_FENETRE, fitLire, fitEnregistrement, fitImporter, fitEcrire, fitVerifier, fitPossible, fitNom, fitResume, fitTrace, podKm,
   muscleOpt, muscleOptEcrire, muscleZone, muscleRepartition, muscuFaites, muscleJour, muscleEtat, muscleAvant, muscleMessages, muscleAlerte, muscleForce, muscleSemaine, muscleJourTxt, muscleSemaineTxt, muscleLipTxt, muscleProteines, MUSCLE_ZONES, MUSCLE_ALERTE, k10, sgk,
-  depenseSeance, depenseMinute, partSucreDe, cardioTxt, sucreOpt, sucreOptEcrire, SUCRE_OPT, poidsUtilise, calBesoin, sucreRemplace, sucreRemplaceTxt, fatigueBilan, reservesPrecision, PENDANT, CRU_CUIT, ccInfo, ccConvertir, ccDemander,
+  repsCardio, cardioReps, MUSCU_K, muscuMinute, depenseMuscu, depenseMuscuAvant, muscuCalculs, muscuCalculsTxt, muscuCalculTxt, cardioMention, depenseSeance, depenseMinute, partSucreDe, cardioTxt, sucreOpt, sucreOptEcrire, SUCRE_OPT, poidsUtilise, calBesoin, sucreRemplace, sucreRemplaceTxt, fatigueBilan, reservesPrecision, PENDANT, CRU_CUIT, ccInfo, ccConvertir, ccDemander,
   SORTIE_INT, SORTIE_INT_TXT, reservesCalc, reservesBilan, repasDeSante, repasComplets, calBilan, calLignes, calVerdict, calBesoinTxt, calAlimentTxt, calManques, calMieux, calEchange, calQuand, calTotal, calSolutions, calMieuxLignes, calMieuxReste, calManqueTxt, CAL_MIEUX, calAliments, calTxt, calOpt, calOptEcrire, calRepondre, calReponses, calPoids, repasMoyenJour, joursIncomplets, jourIncompletMettre, jourIncompletTxt, sucreSeance, seancesPourReserves, sortiesLire, sortieAjouter, sortieAnnuler, sortieDureeDefaut, exemplesGlucides, sortieConseil, sortieTitre, sortieBilan, sortieBilanTxt, poidsActuel, repasDeSante, actDepuisTexte,
   PUISS_DUREES, veloSecondes, meilleurMoyen, puissanceCourbe, deriveVelo, deriveTxt, efficaciteFooting, enduranceBilan, enduranceTxt,
   chargeDetail, chargeLigne, reservesDetail, reservesDetailTxt, reservesQuand, PHASES, phaseNom, fracLire, fracRegler, fracAllure, fracNom, fracAlertes, fracTexte, fracBilan, fracTxt, fracNomEtape, zoneCfg, zoneRegler, phasesBilan, zoneBilan, zoneBilanTxt,

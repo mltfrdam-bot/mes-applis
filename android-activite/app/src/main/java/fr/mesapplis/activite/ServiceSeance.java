@@ -1166,10 +1166,23 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
 
     // ---------- Ce que la ceinture envoie (LienH10.Ecoute) ----------
 
+    /** ❤️ Modif 18 : les mesures de la dernière heure, pour que la page garde le cardio des séries ET des repos, même après un écran éteint. */
+    private static final int FC_N = 4000;
+    private static final long[] FC_T = new long[FC_N];
+    private static final int[] FC_V = new int[FC_N];
+    private static int fcNb = 0;
+    private static void fcNoter(long t, int v) { if (v <= 0) return; synchronized (FC_T) { FC_T[fcNb % FC_N] = t; FC_V[fcNb % FC_N] = v; fcNb++; } }
+    /** Mesures plus récentes que « t » (ms) : [heure, FC, heure, FC…]. */
+    static String fcDepuis(long t) {
+        StringBuilder b = new StringBuilder("[");
+        synchronized (FC_T) { for (int i = Math.max(0, fcNb - FC_N); i < fcNb; i++) { int k = i % FC_N; if (FC_T[k] <= t) continue; if (b.length() > 1) b.append(','); b.append(FC_T[k]).append(',').append(FC_V[k]); } }
+        return b.append(']').toString();
+    }
+
     @Override
     public void fc(int bpm) {
         long maintenant = System.currentTimeMillis();
-        fc = bpm; fcT = maintenant;
+        fc = bpm; fcT = maintenant; fcNoter(maintenant, bpm);
         Enregistreur e = enr;
         if (e != null) e.fc(bpm, maintenant);
     }
