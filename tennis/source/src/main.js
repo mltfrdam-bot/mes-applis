@@ -223,7 +223,7 @@ function boucle() {
   if (ecran === 'jeu' && partie) {
     if (!sansCam && !pause && !geste.complet) { absent += dt; if (absent > 2.5) metPause(true); }
     if (!pause) {
-      partie.tick(t); if (t >= rebond) { rebond = 1e18; son(95, 0.1, 0.35, 'sine', 0.25); }
+      partie.tick(t); if (t >= rebond) { rebond = 1e18; son(520, 0.13, 0.9, 'triangle', 0.5); }
       const b = partie.phase === 'versJoueur' && partie.N.gain ? partie.besoin : 0; $('pas').textContent = Math.abs(b) > 0.45 ? (b > 0 ? 'Un pas à droite ▶' : '◀ Un pas à gauche') : '';
     }
     if (t > msgFin) $('msg').textContent = ''; $('fps').textContent = sansCam ? '' : `${Math.round(cam.fps)} images/s`;
