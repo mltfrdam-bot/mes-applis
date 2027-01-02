@@ -67,6 +67,9 @@ final class Parcours {
     private final List<int[]> tours = new ArrayList<>();       // tours à la main : [seconde, distance en m, FC]
     private final List<Integer> prof = new ArrayList<>();      // distance (m) toutes les 5 s
     private final List<Integer> trace = new ArrayList<>();     // latitude, longitude (× 100 000) toutes les 5 s ; 0,0 = pas encore de position
+    private final List<Integer> alts = new ArrayList<>();      // ⛰️ altitude du GPS (décimètres, moyenne) toutes les 5 s ; MIN_VALUE = pas donnée
+    private double altSom = 0;
+    private int altN = 0;
     private final long[] fenT = new long[24];                  // dernières positions, pour l'allure du moment
     private final double[] fenLa = new double[24], fenLo = new double[24];
     private int fenN = 0;
@@ -145,6 +148,8 @@ final class Parcours {
             prof.add((int) Math.round(dist));
             trace.add(aPos ? (int) Math.round(gLat * 1e5) : 0);
             trace.add(aPos ? (int) Math.round(gLon * 1e5) : 0);
+            alts.add(altN > 0 ? (int) Math.round(altSom / altN * 10) : Integer.MIN_VALUE);
+            altSom = 0; altN = 0;
         }
     }
 
@@ -171,6 +176,7 @@ final class Parcours {
         if (t > dernierT) dernierT = t;
         if (!valide) { rejetes++; return 0; }
         avancer(t);
+        if (alt != 0) { altSom += alt; altN++; }
         sats = satellites;
         if (!aPos) {
             if (attenteT < 0) attenteT = t;
@@ -302,7 +308,10 @@ final class Parcours {
         for (int i = 0; i < prof.size(); i++) { if (i > 0) sb.append(','); sb.append(prof.get(i)); }
         sb.append("],\"trace\":[");
         for (int i = 0; i < trace.size(); i++) { if (i > 0) sb.append(','); sb.append(trace.get(i)); }
-        return sb.append("]}").toString();
+        sb.append(']');
+        boolean aAlt = false; for (int a : alts) aAlt |= a != Integer.MIN_VALUE;
+        if (aAlt) { sb.append(",\"alt\":["); for (int i = 0; i < alts.size(); i++) { if (i > 0) sb.append(','); if (alts.get(i) == Integer.MIN_VALUE) sb.append("null"); else sb.append(alts.get(i)); } sb.append(']'); }
+        return sb.append('}').toString();
     }
 
     /** Ferme le fichier. Il n'est jamais effacé : c'est le tracé complet de la séance. */

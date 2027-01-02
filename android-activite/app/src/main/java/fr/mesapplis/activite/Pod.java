@@ -21,6 +21,7 @@ import java.util.Locale;
  * Messages de 20 octets : type, somme des octets 2 à 19, puis les données. Type DA :
  *   octets 2-5 distance en cm ; 12 bits vitesse en cm/s (octet 6 + 4 bits bas de l'octet 7) ; 12 bits cadence en pas/min (le reste).
  * Au-dessus de 255 cm/s (6:32 /km), les 4 bits de plus sont SUPPOSÉS : on garde de quoi le vérifier (compteur contre vitesse × temps).
+ * Type D8 (essai n° 3, 02/01/2027 dans le Journal) : octets 17-19, divisés par 64 = pression en Pa. Sert seulement au dénivelé.
  *
  * Tout est écrit au fur et à mesure dans « enregistrements/pod-<début>.txt » (temps en ms depuis le début de la séance) :
  *   G <début>   ·   D <t> <message en hexadécimal>   ·   L <t> <1 = relié, 0 = coupé>   ·   B <t> <batterie %>   ·   R <t> (appli relancée)   ·   T <mètres> (🏠 longueur d'un tour)
@@ -59,6 +60,66 @@ final class Pod {
         long d = 0; for (int i = 5; i >= 2; i--) d = d << 8 | (b[i] & 255);
         int x = b[6] & 255, y = b[7] & 255, z = b[8] & 255;
         return new long[]{d, x | (y & 15) << 8, y >> 4 | z << 4};
+    }
+
+    /** Pression en Pa d'un message D8 juste, -1 sinon. */
+    static double pression(byte[] b) {
+        if (b == null || b.length < 20 || (b[0] & 255) != 0xD8 || !juste(b)) return -1;
+        double p = ((b[17] & 255) | (b[18] & 255) << 8 | (b[19] & 255) << 16) / 64.0;
+        return p > 50000 && p < 110000 ? p : -1;
+    }
+
+    // ---------- ⛰️ Altitude : variations du baromètre seulement (le départ vient du GPS, dans la page) ----------
+    private static final int IGNORER = 5;                // premiers messages après chaque liaison : parfois une vieille pression
+    private static final double SEUIL = 2, LONGUEUR = 50;
+    private final List<Integer> alts = new ArrayList<>();                             // toutes les 5 s : décimètres depuis la première pression ; MIN_VALUE = rien
+    private final java.util.ArrayDeque<double[]> lisse = new java.util.ArrayDeque<>(), route = new java.util.ArrayDeque<>();   // {t, z} sur 10 s ; {distance, z} sur ~50 m
+    private int ignorer = IGNORER, nAlt = 0, sautsAlt = 0, sens = 0;
+    private double p0 = 0, zPrec = 0, decal = 0, binSom = 0, zl = 0, base = 0, ext = 0, bas = 0, haut = 0, montee = 0, descente = 0;
+    private int binN = 0;
+    private long tAlt = -1, sautT = -1;
+
+    /** 1 Pa = 8,6 cm au niveau de la mer, un peu plus en montagne. */
+    private double hauteur(double p) { return 8714 * Math.log(p0 / p); }
+
+    private void altitude(byte[] b, long horloge) {
+        double p = pression(b);
+        long t = horloge - debut;
+        if (p < 0 || t < 0 || t < tAlt) return;
+        ecrire("D " + t + " " + hex(b));
+        if (ignorer > 0) { ignorer--; return; }
+        avancer(t);
+        if (p0 == 0) p0 = p;
+        double z = hauteur(p) + decal, dt = tAlt < 0 ? 0 : (t - tAlt) / 1000.0;
+        if (tAlt >= 0 && Math.abs(z - zPrec) > 1.5 * dt + 1.5) {                       // plus vite qu'un coureur : saut, pas une côte
+            if (sautT < 0) sautT = t;
+            if (t - sautT < 8000) return;
+            decal += zPrec - z; z = zPrec; sautsAlt++;                                   // le saut dure : on continue à la nouvelle pression, sans le compter
+        }
+        sautT = -1; zPrec = z; tAlt = t; nAlt++;
+        binSom += z; binN++;
+        lisse.addLast(new double[]{t, z});
+        while (lisse.peekFirst()[0] < t - 10000) lisse.removeFirst();
+        double s = 0; for (double[] x : lisse) s += x[1];
+        zl = s / lisse.size();
+        denivele(zl);
+        route.addLast(new double[]{dist, zl});
+        while (route.size() > 1) { double[] un = route.pollFirst(); if (route.peekFirst()[0] > dist - LONGUEUR) { route.addFirst(un); break; } }
+    }
+
+    /** Dénivelé compté de creux en bosse, à partir de 2 m. */
+    private void denivele(double z) {
+        if (nAlt == 1) { bas = haut = z; return; }
+        if (sens == 0) { bas = Math.min(bas, z); haut = Math.max(haut, z); if (z - bas >= SEUIL) { sens = 1; base = bas; ext = z; } else if (haut - z >= SEUIL) { sens = -1; base = haut; ext = z; } }
+        else if ((z - ext) * sens > 0) ext = z;
+        else if ((ext - z) * sens >= SEUIL) { if (sens > 0) montee += ext - base; else descente += base - ext; sens = -sens; base = ext; ext = z; }
+    }
+    private double dplus() { return montee + (sens > 0 ? ext - base : 0); }
+
+    private String altJson(long t) {
+        boolean ok = tAlt >= 0 && t - tAlt < 8000;
+        double d = route.isEmpty() ? 0 : dist - route.peekFirst()[0];
+        return ",\"baro\":" + ok + (nAlt > 0 ? ",\"dplus\":" + Math.round(dplus()) + (ok && d >= 40 && vit > 0.3 ? ",\"pente\":" + String.format(Locale.ROOT, "%.1f", (zl - route.peekFirst()[1]) / d * 100) : "") : "");
     }
 
     // ---------- Mesures d'une séance ----------
@@ -138,11 +199,12 @@ final class Pod {
     }
 
     private void avancer(long t) {
-        while ((long) prof.size() * PAS * 1000 <= t && prof.size() < 20000) { prof.add((int) Math.round(dist)); cads.add(cad); }
+        while ((long) prof.size() * PAS * 1000 <= t && prof.size() < 20000) { prof.add((int) Math.round(dist)); cads.add(cad); alts.add(binN > 0 ? (int) Math.round(binSom / binN * 10) : Integer.MIN_VALUE); binSom = 0; binN = 0; }
     }
 
     /** Un message du Pod. Vrai si c'est une mesure de course. */
     synchronized boolean message(byte[] b, long horloge) {
+        if (b != null && b.length > 0 && (b[0] & 255) == 0xD8) { altitude(b, horloge); return false; }
         long[] v = lire(b);
         long t = horloge - debut;
         if (v == null || t < 0 || t < tMsg) return false;
@@ -168,6 +230,7 @@ final class Pod {
     synchronized void lien(boolean oui, long horloge) {
         if (oui == relie) return;
         relie = oui;
+        if (oui) ignorer = IGNORER;
         long t = Math.max(0, horloge - debut);
         ecrire("L " + t + " " + (oui ? 1 : 0));
         if (!oui) { if (n > 0) { coupures++; coupeT = t; } cad = 0; vit = 0; }
@@ -190,7 +253,7 @@ final class Pod {
     synchronized String etatJson(long horloge) {
         boolean ok = tMsg >= 0 && horloge - debut - tMsg < 4000;
         return "\"ok\":" + ok + ",\"n\":" + n + ",\"vit\":" + d2(ok ? vit : 0) + ",\"cad\":" + (ok ? cad : 0) + ",\"dist\":" + Math.round(dist) + ",\"pas\":" + Math.round(pas)
-                + ",\"foulee\":" + (ok && cad > 0 && vit > 0 ? d2(vit * 60 / cad) : "null") + ",\"bat\":" + (batterie < 0 ? "null" : String.valueOf(batterie)) + (tour > 0 ? ",\"tour\":" + d2(tour) : "");
+                + ",\"foulee\":" + (ok && cad > 0 && vit > 0 ? d2(vit * 60 / cad) : "null") + ",\"bat\":" + (batterie < 0 ? "null" : String.valueOf(batterie)) + (tour > 0 ? ",\"tour\":" + d2(tour) : "") + altJson(horloge - debut);
     }
 
     /** Fin de séance : résumé rangé dans l'enregistrement, à côté du GPS. texte = dernier état de la liaison. */
@@ -210,6 +273,11 @@ final class Pod {
             s.append(",\"prof\":["); for (int i = 0; i < prof.size(); i++) { if (i > 0) s.append(','); s.append(prof.get(i)); }
             s.append("],\"cad\":["); for (int i = 0; i < cads.size(); i++) { if (i > 0) s.append(','); s.append(cads.get(i)); }
             s.append(']');
+            if (nAlt > 0) {
+                s.append(",\"sautsAlt\":").append(sautsAlt).append(",\"alt\":[");
+                for (int i = 0; i < alts.size(); i++) { if (i > 0) s.append(','); if (alts.get(i) == Integer.MIN_VALUE) s.append("null"); else s.append(alts.get(i)); }
+                s.append(']');
+            }
         }
         return s.append('}').toString();
     }
