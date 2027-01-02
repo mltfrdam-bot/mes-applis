@@ -33,7 +33,7 @@ export class Camera {
       if (n !== this.n) return;
       if (pose && this.v.videoWidth) {
         const ms = Math.max(this.dernier + 1, performance.now()); let t = meta?.captureTime ?? now ?? ms; if (Math.abs(ms - t) > 400) t = ms;
-        if (this.dernier) this.fps += (1000 / (ms - this.dernier) - this.fps) * 0.05; this.dernier = ms;
+        if (this.dernier) { const f = 1000 / (ms - this.dernier); this.fps = this.fps ? this.fps + (f - this.fps) * 0.05 : f; } this.dernier = ms;
         try { const r = pose.detectForVideo(this.v, ms); this.points = r.landmarks[0] || null; this.quand?.(this.points, this.v.videoWidth / this.v.videoHeight, t / 1000); } catch (e) { console.error(e); }
       }
       prochain();

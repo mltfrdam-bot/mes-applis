@@ -47,9 +47,9 @@ async function prepare(mode, sans) {
   try { verrou = await navigator.wakeLock?.request('screen'); } catch {}
   geste = new Geste({ main: opt.main, seuil: opt.seuil }); scene.main = null; partie = null; enr = null; $('suivi').textContent = ''; $('consigne').className = ''; raq.vue = null;
   if (sans) return joue();
-  montre('place'); pretDepuis = 0; bloqueLeve = true;
+  montre('place'); pretDepuis = rebours = dernierChiffre = 0; vuLe = -9; force = iaPrete = corpsVu = false; $('demarre').hidden = true; bloqueLeve = true;
   try {
-    consigne("Chargement de l'analyse du mouvement…"); const ia = chargeIA(); await cam.ouvre(opt.cam).catch(e => { throw { cam: e }; }); cameras(); await ia; raq.charge().catch(e => { raq.erreur = String(e); });
+    consigne("Chargement de l'analyse du mouvement…"); const ia = chargeIA(); await cam.ouvre(opt.cam).catch(e => { throw { cam: e }; }); cameras(); await ia; iaPrete = true; $('demarre').hidden = false; raq.charge().catch(e => { raq.erreur = String(e); });
   } catch (e) {
     console.error(e); const n = e.cam?.name;
     consigne(!navigator.mediaDevices ? "La caméra est bloquée ici : ouvre le jeu depuis une adresse https ou directement sur l'ordinateur." : n === 'NotAllowedError' ? "Caméra refusée : autorise-la dans la barre d'adresse, puis recommence." : e.cam ? 'Caméra introuvable ou déjà utilisée par une autre appli.' : "L'analyse du mouvement n'a pas pu démarrer sur cet appareil.");
@@ -65,15 +65,13 @@ function joue() {
 }
 cam.quand = (pts, ratio, t) => {
   dessine(pts); if (!geste) return;
-  if (!pts) { geste.leve = 0; if (ecran === 'place') { pretDepuis = 0; consigne('Place-toi devant la caméra, à 2 ou 3 mètres.'); } geste.complet = false; return; }
-  const g = geste.ajoute(pts, ratio, t), maint = T(), leve = geste.leve && t - geste.leve > 0.8;
+  if (!pts) { geste.complet = false; if (t - geste.hautVu > 0.35) geste.leve = 0; if (ecran === 'place') corpsVu = false; return; }
+  const g = geste.ajoute(pts, ratio, t), maint = T(), leve = geste.leve && t - geste.leve > 0.6;
   if (geste.complet) { raq.cherche(cam.v, pts[opt.main > 0 ? 16 : 15], geste.buste, maint, geste.v > geste.seuil); sensRaquette(maint); }
   if (ecran === 'enreg') { enr?.trame(pts, ratio, maint, geste.complet, geste.buste); return; }
   if (!geste.leve) bloqueLeve = false;
-  if (ecran === 'place') {
-    if (!geste.complet) { pretDepuis = 0; consigne('Recule un peu : je dois voir tes épaules et tes hanches.'); }
-    else { pretDepuis ||= maint; consigne('Parfait. Lève la main pour commencer.'); $('suivi').textContent = raq.erreur ? '' : !raq.pret ? 'Chargement de la détection de raquette…' : raqVue(maint, 1.5) ? 'Raquette vue ✔' : 'Je ne vois pas encore ta raquette : montre-la bien. Tu peux commencer quand même.'; if (leve && !bloqueLeve && maint - pretDepuis > 0.7) joue(); }
-  } else if (ecran === 'bilan') { if (leve && !bloqueLeve) { geste.leve = 0; joue(); } }
+  if (ecran === 'place') { corpsVu = true; if (geste.complet) vuLe = maint; }
+  else if (ecran === 'bilan') { if (leve && !bloqueLeve) { geste.leve = 0; joue(); } }
   else if (ecran === 'jeu' && geste.complet) {
     absent = 0; scene.main = geste.pos;
     if (pause) { if (pause.auto || (leve && !bloqueLeve)) reprend(); return; }
@@ -148,6 +146,20 @@ $('jeu').addEventListener('pointerdown', e => { if (sansCam && partie && !pause 
 addEventListener('resize', () => scene.taille());
 document.addEventListener('visibilitychange', async () => { if (document.hidden) metPause(false); else if (ecran !== 'menu') try { verrou = await navigator.wakeLock?.request('screen'); } catch {} });
 
+// ---------- départ automatique ----------
+// Bien placé 2 s -> compte à rebours 3, 2, 1. Une image ratée ne remet pas tout à zéro.
+let corpsVu = false, vuLe = -9, rebours = 0, dernierChiffre = 0, force = false, iaPrete = false;
+function attente(t) {
+  if (!iaPrete) return;
+  const ok = t - vuLe < 1;
+  if (!ok && !force) { pretDepuis = rebours = dernierChiffre = 0; $('consigne').className = ''; consigne(corpsVu ? 'Recule un peu : je dois voir tes épaules et tes hanches.' : 'Place-toi devant la caméra, à 2 ou 3 mètres.'); }
+  else if (!rebours) { pretDepuis ||= t; consigne('Parfait, ne bouge plus.'); if (t - pretDepuis > 2) { rebours = t + 3; parle('Prêt'); } }
+  if (rebours) { const n = Math.ceil(rebours - t); if (n <= 0) { rebours = 0; joue(); return; } if (n !== dernierChiffre) { dernierChiffre = n; $('consigne').className = 'top'; consigne(`Ça commence dans ${n}`); son(660, 0.12, 0.35, 'sine'); } }
+  const f = Math.round(cam.fps);
+  $('suivi').textContent = (raq.erreur ? '' : !raq.pret ? 'Chargement de la détection de raquette…' : raqVue(t, 1.5) ? 'Raquette vue ✔' : 'Raquette pas encore vue, ce n’est pas bloquant') + (f ? ` · ${f} images/s` : '') + (f && f < 12 ? ' : trop lent, ouvre le jeu dans Chrome' : '');
+}
+$('demarre').onclick = () => { force = true; rebours = T() + 5; };
+
 // ---------- raquette ----------
 const raqVue = (t, d = geste?.v > geste?.seuil ? 0.15 : 0.5) => raq.vue && t - raq.vue.t < d ? raq.vue : null;
 function sensRaquette(t) {
@@ -158,7 +170,7 @@ function sensRaquette(t) {
 // ---------- enregistrement guidé ----------
 let statR;
 function enregistre() {
-  montre('place'); ecran = 'enreg'; consigne('On commence. Tiens-toi prêt.'); $('suivi').textContent = 'Frappe à chaque bip, sans vraie balle.'; debut = Date.now();
+  montre('place'); ecran = 'enreg'; $('demarre').hidden = true; $('consigne').className = ''; consigne('On commence. Tiens-toi prêt.'); $('suivi').textContent = 'Frappe à chaque bip, sans vraie balle.'; debut = Date.now();
   statR = { lent: [0, 0], vite: [0, 0] }; raq.quand = (r, q) => { const s = statR[q.vite ? 'vite' : 'lent']; s[0]++; if (r) s[1]++; };
   enr = new Enreg({ main: opt.main, seuil: opt.seuil, evt: (e, d) => {
     const c = $('consigne');
@@ -213,6 +225,7 @@ function boucle() {
     }
     if (t > msgFin) $('msg').textContent = ''; $('fps').textContent = sansCam ? '' : `${Math.round(cam.fps)} images/s`;
   }
+  if (ecran === 'place') attente(t);
   if (ecran === 'enreg' && !document.hidden) enr?.tick(t);
   scene.image(partie, pause ? pause.t : t, dt, opt.main);
 }
