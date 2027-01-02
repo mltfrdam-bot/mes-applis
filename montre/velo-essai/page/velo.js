@@ -19,7 +19,7 @@
 // 2.0.0 (21/12/2026) : ECRANS EN CROIX. On touche le BORD de l'ecran pour aller de ce cote (bord oppose = retour au centre) :
 //   centre = avance/retard (vert/rouge), arrivee prevue, allure limite — toucher le milieu = annonce vocale (musique en pause)
 //   haut = encouragement + annonce ; gauche = sensation (5 boutons) + micro (dictee sur le telephone) ;
-//   droite = alimentation (eau, erable, raisin +1) ; bas = musique. En velo : centre = cockpit, haut = Journal (km/h, km).
+//   droite = alimentation (eau, erable, raisins +5) ; bas = musique. En velo : centre = cockpit, haut = Journal (km/h, km).
 // 2.1.0 (22/12/2026) : TEST MONTRE. Quand le Journal est en test (r.test dans /etat), l'ecran affiche une fausse course et RIEN n'est
 //   enregistre ; chaque bouton envoie aussi ce que la montre a affiche. Annonce et micro : la montre dit la vraie cause si ca rate.
 // Textes sans accents, comme « Noter » (police de la montre).
@@ -46,6 +46,7 @@ function jaloner(t) { const d = new Date(); jal.push(t2(d.getHours()) + ':' + t2
 // 🎾 2.2.0 (22/12/2026) : TENNIS. Quand le Journal est en seance Tennis, la page compte coup droit / revers / service en direct.
 //   Les capteurs ne sont PAS arretes quand on change de page ou que l'ecran s'eteint : on mesure si la montre les laisse tourner.
 //   Corrige aussi la sortie en retard : l'ancienne part des que la montre donne son temps (meme sans distance), et toutes les 5 min.
+// 2.5.0 (02/01/2027) : raisins 5 par 5 (2,5 g) et « Annuler » la derniere prise de la page.
 // 2.4.1 (25/12/2026, 1er vrai tennis) : page quittee = minuteurs arretes, donc plus d'envoi. Maintenant les mesures des capteurs font aussi avancer l'envoi,
 //   et les coups pas encore recus repartent des l'ouverture de la page, dans n'importe quel sport.
 let laPage = null, cacheMs = 0
@@ -88,6 +89,7 @@ let fantM = null, chargeEnCours = false, chargeMsg = ''     // 👻 fantôme gar
 let mSec = null, mD = null, mHist = [], mArrivee = 0, mEtat = null, mLuMs = 0
 let memoire = null
 let confirmeRef = null
+let prise = null      // derniere prise, pour « Annuler »
 let cote = 'c', ecranMs = 0, raisins = 0, sensLib = '', cleVue = '', dernierHt = null, attTitre = '', attSous = '', musEtat = null, musMsg = ''
 let secPrec = -1, arretTours = 0, envoyePause = 0
 const OPPOSE = { h: 'b', b: 'h', g: 'd', d: 'g' }
@@ -461,11 +463,12 @@ DataWidget(
       w.sens = T(70, 378, 340, 30, 22, 0xbdbdbd, sensLib ? 'Note : ' + sensLib : '')
     },
     ecranManger() {
-      const B = (y, t, col, f) => vue.push(createWidget(widget.BUTTON, { x: px(100), y: px(y), w: px(280), h: px(92), radius: px(28), normal_color: col, press_color: 0x212121, text: t, text_size: px(36), click_func: f }))
-      B(78, 'Eau +5 cl', 0x1565c0, () => this.boire('eau'))
-      B(178, 'Erable +5 cl', 0xb45f00, () => this.boire('erable'))
-      B(278, 'Raisin +1', 0x6a1b9a, () => this.grignoter())
-      w.bu = T(90, 376, 300, 32, 24, 0x90caf9, '')
+      const B = (y, t, col, f) => vue.push(createWidget(widget.BUTTON, { x: px(100), y: px(y), w: px(280), h: px(78), radius: px(28), normal_color: col, press_color: 0x212121, text: t, text_size: px(36), click_func: f }))
+      B(66, 'Eau +5 cl', 0x1565c0, () => this.boire('eau'))
+      B(150, 'Erable +5 cl', 0xb45f00, () => this.boire('erable'))
+      B(234, 'Raisins +5', 0x6a1b9a, () => this.grignoter())
+      vue.push(createWidget(widget.BUTTON, { x: px(150), y: px(320), w: px(180), h: px(54), radius: px(26), normal_color: 0x8e2424, press_color: 0x212121, text: 'Annuler', text_size: px(26), click_func: () => this.annulerPrise() }))
+      w.bu = T(90, 378, 300, 30, 24, 0x90caf9, ''); this.direBu()
     },
     ecranBoire() {
       w.titre = T(60, 60, 360, 44, 32, 0xffffff, 'Boire')
@@ -678,17 +681,26 @@ DataWidget(
     boire(k) {
       vibrer(80)
       const t = Date.now()
-      this.noter({ id: 'ext-' + t, t, type: 'boisson', k, ml: GORGEE })
+      prise = { id: 'ext-' + t, t, type: 'boisson', k, ml: GORGEE }; this.noter(prise)
       bu += GORGEE
-      ecrire(w.bu, 'Bu ' + bu / 10 + ' cl' + (raisins ? ' . ' + raisins + ' raisin' + (raisins > 1 ? 's' : '') : ''))
+      this.direBu()
       ecranMs = Date.now()
       this.envoyer()
     },
     grignoter() {
-      vibrer(80); raisins++; ecranMs = Date.now()
-      const t = Date.now(); this.noter({ id: 'ext-r-' + t, t, type: 'ravito', k: 'raisins', q: 0.5, n: 1 })
-      ecrire(w.bu, 'Bu ' + bu / 10 + ' cl . ' + raisins + ' raisin' + (raisins > 1 ? 's' : ''))
+      vibrer(80); raisins += 5; ecranMs = Date.now()
+      const t = Date.now(); prise = { id: 'ext-r-' + t, t, type: 'ravito', k: 'raisins', q: 2.5, n: 5 }; this.noter(prise)
+      this.direBu()
       this.envoyer()
+    },
+    direBu() { ecrire(w.bu, 'Bu ' + bu / 10 + ' cl' + (raisins ? ' . ' + raisins + ' raisin' + (raisins > 1 ? 's' : '') : '')) },
+    /** Retire la derniere prise : pas encore partie = enlevee ici ; sinon le telephone la retire. */
+    annulerPrise() {
+      const n = prise; if (!n) return
+      prise = null; vibrer(80); ecranMs = Date.now(); if (n.type === 'ravito') raisins = Math.max(0, raisins - n.n); else bu = Math.max(0, bu - n.ml)
+      if (!envoiEnCours && file.some((x) => x.id === n.id)) file = file.filter((x) => x.id !== n.id)
+      else this.noter({ id: 'ext-a-' + n.t, t: Date.now(), type: 'annuler', ref: n.t, k: n.type })
+      this.direBu(); this.envoyer()
     },
     sentir(i) {
       vibrer(80); sensLib = SENS[i][0]

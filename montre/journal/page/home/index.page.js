@@ -1,4 +1,4 @@
-// ⌚ Mini-appli « Journal » 1.4.0 (01/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.5.0 (02/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
@@ -12,7 +12,9 @@
 //    l'ecran apres 10 s et la montre fermait l'appli). Page quittee quand meme = elle se rouvre seule ; coupures notees (note « sonde »).
 //    1.4.0 : ressenti au poignet. Muscu : difficulte de la serie apres OK, pendant le repos ; tennis : effort de la seance apres Fin.
 //    Un appui = une note « ressenti », gardee dans la montre jusqu'a ce que le telephone confirme.
-//  - Boire : eau, erable, raisin ; la derniere prise peut etre annulee.
+//    1.5.0 : page Tennis = total des coups en tres gros et cardio en direct (droits et revers restent enregistres). Cardio : ceinture H10 par le
+//    telephone (fc, fcAge, fcMax dans /etat), sinon capteur de la montre, lance seulement quand la ceinture manque. Plus de 15 s = « - ».
+//  - Boire : eau, erable, raisins 5 par 5 ; la derniere prise peut etre annulee.
 // Une seance lancee sur le telephone ouvre la bonne page toute seule (une fois). Textes sans accents (police de la montre).
 // Les calculs sont dans utils/ : copies identiques de montre/velo-essai/utils (egalite testee par activite/tests/test-montre-journal.js).
 import { BasePage } from '@zeppos/zml/base-page'
@@ -48,6 +50,9 @@ let choixMs = 0
 // fantome, boisson
 let signe = 0, dernierePrise = null, boireMs = 0
 let acc = null, gyro = null
+// cardio : cT = derniere mesure de la ceinture, mT = du capteur de la montre (heure de la montre)
+const FC_VIEUX = 15000, FC_COUL = [0x8fb3e0, 0x6fd08a, 0xf0c54d, 0xff944a, 0xff6050]
+let coeur = null, cV = 0, cT = 0, mV = 0, mT = 0, fcMax = 185
 // course suivie (footing, marche, salon) : { debut, act, vu : dernier mot du telephone, der : page vue vivante, pause, n, l : coupures }
 const COURSES = ['footing', 'marche', 'salon'], COUPURE = 5000, PERDU = 30 * 60000
 let course = null, courseArret = 0, courseGarde = 0, lumiereMs = 0
@@ -121,6 +126,13 @@ function capteursNon() {
   try { if (acc) { acc.offChange(surAcc); acc.stop() } } catch (e) {}
   acc = gyro = null
 }
+/* ---------- cardio : le capteur de la montre ne fait que garder un nombre, rien n'est dessine ici (le comptage des coups passe avant) ---------- */
+function surCoeur() { try { const v = coeur.getCurrent(); if (v > 30 && v < 230) { mV = v; mT = Date.now() } } catch (e) {} }
+function coeurOui() { if (coeur) return; try { coeur = new capteurs.HeartRate(); coeur.onCurrentChange(surCoeur) } catch (e) { coeur = null } }
+function coeurNon() { try { if (coeur) coeur.offCurrentChange(surCoeur) } catch (e) {} coeur = null; mV = mT = 0 }
+/** { v, src } : la ceinture d'abord, sinon la montre ; v = 0 si rien depuis 15 s */
+function cardio(now) { return cV && now - cT <= FC_VIEUX ? { v: cV, src: 'ceinture' } : mV && now - mT <= FC_VIEUX ? { v: mV, src: 'montre' } : { v: 0, src: '' } }
+function fcCouleur(v) { const x = v / fcMax; return FC_COUL[x >= 0.9 ? 4 : x >= 0.8 ? 3 : x >= 0.7 ? 2 : x >= 0.6 ? 1 : 0] }
 function cap() { return (acc ? 'a' : '-') + (gyro ? 'g' : '-') }
 
 /* ---------- petits outils d'ecran ---------- */
@@ -154,7 +166,7 @@ Page(
       this.testsSauver()
       if (ten) { this.garderTen(); ten = null } pas = null
       if (rep) this.repFin()
-      capteursNon(); page = null
+      capteursNon(); coeurNon(); page = null
       if (ecranMode !== 'veille') lumiere('')          // en veille, l'appli doit revenir au lever du poignet
       if (course) { const now = Date.now(); if (!course.pause) course.der = now; courseEcrire(now); if (ecran !== 'accueil') { appel('setWakeUpRelaunch', { relaunch: true }); retourSeul() } }   // quittee depuis l'accueil : c'est voulu
     },
@@ -193,6 +205,8 @@ Page(
       if (r.test) return                                 // 🧪 Test montre : c'est pour la page dans le sport Zepp
       const now = Date.now(), tennis = !!r.seance && r.act === 'tennis'
       etat = r; if (r.reps) { r.reps.lu = now }
+      if (r.fcMax > 100) fcMax = r.fcMax
+      if (r.fc > 30 && r.fcAge >= 0) { cV = r.fc; cT = now - r.fcAge }
       // Tennis : la partie suit la seance du telephone
       if (tennis) {
         tenArretTel = 0
@@ -279,6 +293,7 @@ Page(
     verser(g) { if (g.cours && g.cours.length) CO.paquet(g, g.der, { bat: [g.bat0, null], veille: false, cap: 'ag', ext: 0, mini: 1 }, false); coupsFile = coupsFile.concat(CO.aGarder(g).att).slice(-200); ecrire('coupsFile', coupsFile); ecrire('ten', null) },
     tenTic(now) {
       if (tenFinDem && now - tenFinDem > 4000) tenFinDem = 0
+      if (now - cT <= FC_VIEUX - 5000) { if (coeur) coeurNon() } else if (!coeur && now - ten.debut > 4000) coeurOui()      // ceinture absente depuis 10 s : capteur de la montre
       const rel = CO.aRelancer(ten, now); if (rel) relancer(rel)
       if (ten.cours.length >= 10 || now - ten.dPaquet >= 60000) this.tenPaquet(false)
       else if (ten.cours.length && now - tenGarde > 15000) this.garderTen()
@@ -286,22 +301,22 @@ Page(
     },
     tenFin(main) {
       if (main) finPour = ten.seance || (etat && etat.seance && etat.act === 'tennis' ? etat.debut : 0)
-      this.testsSauver(); pas = null; this.tenPaquet(true); capteursNon(); tenBilan = { tot: Object.assign({}, ten.tot), ms: Date.now() - ten.debut, seance: ten.seance || finPour || 0, de: ten.debut }
+      this.testsSauver(); pas = null; this.tenPaquet(true); capteursNon(); coeurNon(); tenBilan = { tot: Object.assign({}, ten.tot), ms: Date.now() - ten.debut, seance: ten.seance || finPour || 0, de: ten.debut }
       const g = ten; ten = null; this.verser(g); lumiere(''); vibrer(600); this.envoyer(Date.now())
     },
     v_tennis() {
       w.temps = T(130, 24, 220, 34, 26, 0x9e9e9e, '')
-      const c = (x, y, nom, col) => { T(x, y, 170, 28, 24, col, nom); return T(x, y + 26, 170, 76, 68, 0xffffff, '0') }
-      w.D = c(64, 64, 'Coup droit', 0x81c784); w.R = c(246, 64, 'Revers', 0x64b5f6); w.S = c(64, 178, 'Service', 0xffd54f); w.A = c(246, 178, 'Autres', 0x9e9e9e)
-      w.tot = T(80, 288, 320, 42, 34, 0xffffff, '')
+      w.tot = T(50, 54, 380, 138, 136, 0xffffff, '0'); w.nom = T(80, 190, 320, 30, 26, 0x9e9e9e, 'coups')
+      w.fc = T(90, 222, 300, 90, 88, 0x9e9e9e, '-'); w.src = T(110, 310, 260, 26, 20, 0x9e9e9e, '')
       B(78, 340, 100, 70, 26, BLEU, 'Boire', () => this.aller('boire')); B(190, 340, 100, 70, 26, GRIS, 'Tests', () => this.aller(ter ? 'terrain' : app ? 'coups' : pas ? 'pas' : 'tests'))
       B(302, 340, 100, 70, 28, 0x8e2424, 'Fin', () => { if (!ten) return; if (!tenFinDem) { tenFinDem = Date.now(); this.maj(); return } this.tenFin(true); this.aller('effort') })
       w.info = T(115, 416, 250, 28, 20, 0x9e9e9e, '')
     },
     m_tennis(now) {
       if (!ten) return
-      ;['D', 'R', 'S', 'A'].forEach((c) => dire(w[c], String(ten.tot[c]))); dire(w.temps, duree(now - ten.debut))
-      dire(w.tot, tenFinDem ? 'Touche encore Fin' : 'Total ' + somme(ten.tot)); teinte(w.tot, tenFinDem ? 0xffb300 : 0xffffff)
+      dire(w.temps, duree(now - ten.debut)); dire(w.tot, String(somme(ten.tot)))
+      dire(w.nom, tenFinDem ? 'Touche encore Fin' : 'coups'); teinte(w.nom, tenFinDem ? 0xffb300 : 0x9e9e9e)
+      const c = cardio(now); dire(w.fc, c.v ? String(c.v) : '-'); teinte(w.fc, c.v ? fcCouleur(c.v) : 0x9e9e9e); dire(w.src, c.v ? 'Cardio . ' + c.src : 'Cardio : rien recu')
       const mal = !gyro ? 'Capteurs refuses' : ten.n === 0 && now - ten.debut > 5000 ? 'Capteurs muets' : now - ten.der > 5000 ? 'Capteurs arretes' : ten.fige ? 'Capteur relance' : ''
       dire(w.info, mal || (ko >= 2 ? 'Telephone absent, je garde' : ten.att.length > 2 ? ten.att.length + ' envois en attente' : ten.seance ? 'Lie au telephone' : 'Lance Tennis au tel.')); teinte(w.info, mal || !ten.seance ? 0xffb300 : 0x9e9e9e)
     },
@@ -519,7 +534,7 @@ Page(
     },
     v_boire() {
       w.bu = T(90, 26, 300, 36, 28, 0x90caf9, '')
-      B(84, 70, 312, 84, 34, BLEU, 'Eau +5 cl', () => this.prendre({ type: 'boisson', k: 'eau', ml: GORGEE })); B(84, 162, 312, 84, 34, ORANGE, 'Erable +5 cl', () => this.prendre({ type: 'boisson', k: 'erable', ml: GORGEE })); B(84, 254, 312, 84, 34, VIOLET, 'Raisin +1', () => this.prendre({ type: 'ravito', k: 'raisins', q: 0.5, n: 1 }))
+      B(84, 70, 312, 84, 34, BLEU, 'Eau +5 cl', () => this.prendre({ type: 'boisson', k: 'eau', ml: GORGEE })); B(84, 162, 312, 84, 34, ORANGE, 'Erable +5 cl', () => this.prendre({ type: 'boisson', k: 'erable', ml: GORGEE })); B(84, 254, 312, 84, 34, VIOLET, 'Raisins +5', () => this.prendre({ type: 'ravito', k: 'raisins', q: 2.5, n: 5 }))
       if (dernierePrise) { B(90, 348, 146, 66, 26, 0x8e2424, 'Annuler', () => this.annuler()); B(244, 348, 146, 66, 26, GRIS, 'Retour', () => { dernierePrise = null; this.aller(retour) }) } else B(150, 348, 180, 66, 28, GRIS, 'Retour', () => this.aller(retour))
       w.info = T(130, 418, 220, 28, 20, 0x9e9e9e, '')
     },

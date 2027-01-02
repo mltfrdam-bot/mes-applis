@@ -34,7 +34,7 @@ const txt = N.testMontreTxt(T, "1.x"); ["TEST MONTRE", "applis NON", "volume 5/1
   await avancer(5); assert.ok(voir(/\+12 m/)); assert.ok(voir(/TEST/)); ok("pendant le test : fausse course affichée, avec « TEST »");
   vifs().find(w => /\+12 m/.test(w.text)).clic(); await souffle(); assert.ok(voir(/Annonce faite/));
   M.action = { ok: false, err: "ecran bloque" }; M.now += 9000; bouton(/^<$/).click_func(); bouton(/Micro/).click_func(); await souffle(); assert.ok(voir(/Rate : ecran bloque/)); bouton(/^Dur$/).click_func(); bouton(/^>$/).click_func(); await souffle();
-  bouton(/^>$/).click_func(); bouton(/Eau/).click_func(); await souffle(); M.now += 10; bouton(/Raisin/).click_func(); await avancer(2);
+  bouton(/^>$/).click_func(); bouton(/Eau/).click_func(); await souffle(); M.now += 10; bouton(/Raisins \+5/).click_func(); assert.ok(voir(/5 raisins/)); bouton(/^Annuler$/).click_func(); assert.ok(!voir(/raisins$/)); M.now += 10; bouton(/Raisins \+5/).click_func(); await avancer(2); { const r = M.notes.filter(x => x.k === "raisins"); assert.ok(r.length >= 1 && r.every(x => x.q === 2.5 && x.n === 5)); }
   const ex = M.notes.filter(x => String(x.id).startsWith("ext-")); assert.ok(ex.length >= 5 && ex.every(x => x.test === true), JSON.stringify(ex)); const e = ex.filter(x => x.type === "essai"); assert.deepStrictEqual(e.map(x => [x.q, x.ok]), [["annonce", 1], ["micro", 0]]); ok("chaque bouton part marqué « test » ; la montre dit la vraie cause du raté");
   await avancer(40); await avancer(5, false); assert.strictEqual(sorties().length, 0); assert.ok(!M.memo.sorties || M.memo.sorties === "[]"); ok("test en pause : aucune sortie envoyée ni gardée");
   /* test arrêté, la séance de la montre continue : toujours rien */

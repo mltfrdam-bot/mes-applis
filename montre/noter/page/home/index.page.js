@@ -2,6 +2,7 @@
 // Écran sport : si une séance tourne dans le Journal, il s'ouvre tout seul (2 gros boutons : eau, gourde) ; les gorgées vont dans la séance.
 // Page Santé (1.6.0) : dernière page des favoris (bouton « < » depuis la 1re) → poids et tension, rangés dans le carnet.
 // Annuler (1.7.0) : après une eau ou un favori, page à part pendant 3 s (gros bouton rouge) ; pendant le sport et à la page Santé, petit bouton en bas.
+// 1.7.1 (02/01/2027) : raisins 5 par 5 (plus de « +10 »).
 // Sans téléphone à portée, les notes restent sur la montre (file d'attente) et partent au prochain contact.
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop, align, text_style, event } from '@zos/ui'
@@ -311,8 +312,7 @@ Page(
     },
     pageGrignoter() {
       const b = (x, y, t, k, q, n) => this.w(widget.BUTTON, { x: px(x), y: px(y), w: px(196), h: px(140), radius: px(26), normal_color: k === 'raisins' ? 0x6a1b9a : 0x8d6e63, press_color: 0x333333, text: t, text_size: px(40), click_func: () => this.noter({ type: 'ravito', k, q, n }, t.replace('\n', ' ')) })
-      b(40, 84, 'Raisins\n+5', 'raisins', 2.5, 5)
-      b(244, 84, 'Raisins\n+10', 'raisins', 5, 10)
+      b(142, 84, 'Raisins\n+5', 'raisins', 2.5, 5)      // 1.7.1 : un appui = 5 raisins, partout
       b(142, 234, 'Cacahuetes\n+3', 'cacahuetes', 2.1, 3)
     },
     pageScore() {

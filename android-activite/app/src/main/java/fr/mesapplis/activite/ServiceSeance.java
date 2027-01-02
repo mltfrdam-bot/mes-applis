@@ -816,6 +816,7 @@ public class ServiceSeance extends Service implements LienH10.Ecoute, LienKickr.
             if (s == null || e == null) return "{\"seance\":false}";
             org.json.JSONObject c = s.cfgManettes();
             org.json.JSONObject o = new org.json.JSONObject().put("seance", true).put("act", e.activite()).put("debut", e.debut).put("gourde", c.optString("gourde", "eau"));
+            if (s.fc > 0 && s.fcT > 0) o.put("fc", s.fc).put("fcAge", Math.max(0, System.currentTimeMillis() - s.fcT)).put("fcMax", c.optInt("fcMax", 185));   // ⌚ 1.5.0 : cardio de la ceinture sur la page Tennis de la montre
             { Pod p = s.pod; Salon sl = s.salon; if (salon(e) && p != null && sl != null) o.put("salon", new org.json.JSONObject().put("d", Math.round(p.distance())).put("t", Salon.tours(p.distance(), sl.tour)).put("ok", p.frais(System.currentTimeMillis()))); }   // ⌚ 1.3.0 : tours et distance sur la page Fantôme
             if (s.fantome != null) o.put("fref", s.fantome.ref);   // ⌚ extension 1.2.0 : la montre télécharge ce fantôme (GET /fantome) s'il est nouveau pour elle
             try {   // ⌚ essai 101 : fantôme (écart, arrivée prévue, allure limite) pour la page « Fantôme » de la montre
