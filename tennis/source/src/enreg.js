@@ -10,7 +10,7 @@ export function plan(tours = 3) {
   return l;
 }
 export class Enreg {
-  constructor({ main = 1, seuil = 5, evt = () => {}, etapes = plan() }) { Object.assign(this, { main, seuil, evt, etapes }); this.i = -1; this.seqs = []; this.t1 = 0; this.reprises = 0; }
+  constructor({ main = 1, seuil = 3, evt = () => {}, etapes = plan() }) { Object.assign(this, { main, seuil, evt, etapes }); this.i = -1; this.seqs = []; this.t1 = 0; this.reprises = 0; }
   tick(t) {
     if (this.fini) return;
     if (this.i < 0) { this.t1 ||= t + 1; if (t < this.t1) return; return this.suivante(t); }
@@ -48,7 +48,7 @@ export function rejoue(s, seuil, main, ratio) {
 export function analyse(seqs, main, ratio, seuilAvant) {
   const coups = seqs.filter(s => s.cote), calmes = seqs.filter(s => s.calme);
   const note = th => { let ok = 0, doubles = 0, faux = 0; for (const s of coups) { const g = rejoue(s, th, main, ratio); if (g[0]?.cote === s.cote) ok++; doubles += Math.max(0, g.length - 1); } for (const s of calmes) faux += rejoue(s, th, main, ratio).length; return { th, ok, doubles, faux, n: ok * 2 - doubles - faux * 1.5 }; };
-  const essais = []; for (let th = 3; th <= 9; th += 0.5) essais.push(note(th));
+  const essais = []; for (let th = 2; th <= 9; th += 0.5) essais.push(note(th));
   const max = Math.max(...essais.map(e => e.n)), bons = essais.filter(e => e.n === max), avant = note(seuilAvant);
   // on ne change le réglage que s'il fait mieux ; à égalité, le milieu de la bonne plage
   const choisi = avant.n >= max || Math.max(...essais.map(e => e.ok)) < coups.length / 2 ? avant : bons[bons.length >> 1];

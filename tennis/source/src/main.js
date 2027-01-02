@@ -8,7 +8,7 @@ const $ = id => document.getElementById(id);
 const lis = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const ecris = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const mobile = /Android|iPhone|iPad/i.test(navigator.userAgent);
-const opt = Object.assign({ niveau: 'moyen', mode: 'match', main: 1, cam: 'avant', jeux: 3, seuil: 5, voix: true, retard: null, echelle: null }, lis('tennis-tv-opt', {}));
+const opt = Object.assign({ niveau: 'moyen', mode: 'match', main: 1, cam: 'avant', jeux: 3, seuil: 3, voix: true, retard: null, echelle: null }, lis('tennis-tv-opt', {}));
 const scene = new Scene($('jeu')), cam = new Camera($('video')), raq = new Raquette();
 let enr = null, dernierEnr = null;
 let partie = null, geste = null, ecran = 'menu', pause = null, ref = null, sansCam = false, absent = 0, pretDepuis = 0, debut = 0, depl = 0, dernX = null, derTemps = 0, bloqueLeve = false;
@@ -67,7 +67,7 @@ cam.quand = (pts, ratio, t) => {
   dessine(pts); if (!geste) return;
   if (!pts) { geste.complet = false; if (t - geste.hautVu > 0.35) geste.leve = 0; if (ecran === 'place') corpsVu = false; return; }
   const g = geste.ajoute(pts, ratio, t), maint = T(), leve = geste.leve && t - geste.leve > 0.6;
-  if (geste.complet) { raq.cherche(cam.v, pts[opt.main > 0 ? 16 : 15], geste.buste, maint, geste.v > geste.seuil); sensRaquette(maint); }
+  if (geste.complet) { const frappeProche = ecran === 'jeu' && partie?.phase === 'versJoueur' && Math.abs(maint - partie.tc) < 0.45; if (!frappeProche) raq.cherche(cam.v, pts[opt.main > 0 ? 16 : 15], geste.buste, maint, geste.v > geste.seuil, ecran === 'jeu' ? 350 : 250); sensRaquette(maint); }
   if (ecran === 'enreg') { enr?.trame(pts, ratio, maint, geste.complet, geste.buste); return; }
   if (!geste.leve) bloqueLeve = false;
   if (ecran === 'place') { corpsVu = true; if (geste.complet) vuLe = maint; }
@@ -148,15 +148,15 @@ document.addEventListener('visibilitychange', async () => { if (document.hidden)
 
 // ---------- départ automatique ----------
 // Bien placé 2 s -> compte à rebours 3, 2, 1. Une image ratée ne remet pas tout à zéro.
-let corpsVu = false, vuLe = -9, rebours = 0, dernierChiffre = 0, force = false, iaPrete = false;
+let derImage = 0, corpsVu = false, vuLe = -9, rebours = 0, dernierChiffre = 0, force = false, iaPrete = false;
 function attente(t) {
   if (!iaPrete) return;
   const ok = t - vuLe < 1;
   if (!ok && !force) { pretDepuis = rebours = dernierChiffre = 0; $('consigne').className = ''; consigne(corpsVu ? 'Recule un peu : je dois voir tes épaules et tes hanches.' : 'Place-toi devant la caméra, à 2 ou 3 mètres.'); }
   else if (!rebours) { pretDepuis ||= t; consigne('Parfait, ne bouge plus.'); if (t - pretDepuis > 2) { rebours = t + 3; parle('Prêt'); } }
   if (rebours) { const n = Math.ceil(rebours - t); if (n <= 0) { rebours = 0; joue(); return; } if (n !== dernierChiffre) { dernierChiffre = n; $('consigne').className = 'top'; consigne(`Ça commence dans ${n}`); son(660, 0.12, 0.35, 'sine'); } }
-  const f = Math.round(cam.fps);
-  $('suivi').textContent = (raq.erreur ? '' : !raq.pret ? 'Chargement de la détection de raquette…' : raqVue(t, 1.5) ? 'Raquette vue ✔' : 'Raquette pas encore vue, ce n’est pas bloquant') + (f ? ` · ${f} images/s` : '') + (f && f < 12 ? ' : trop lent, ouvre le jeu dans Chrome' : '');
+  const f = Math.round(cam.fps), pres = ok && geste.buste > 0.28;
+  $('suivi').textContent = (pres ? 'Recule d’un pas, la raquette risque de sortir de l’image · ' : '') + (raq.erreur ? '' : !raq.pret ? 'Chargement de la détection de raquette…' : raqVue(t, 1.5) ? 'Raquette vue ✔' : 'Raquette pas encore vue, ce n’est pas bloquant') + (f ? ` · ${f} images/s` : '') + (f && f < 12 ? ' : trop lent, ouvre le jeu dans Chrome' : '');
 }
 $('demarre').onclick = () => { force = true; rebours = T() + 5; };
 
@@ -184,17 +184,18 @@ function bilanEnreg() {
   const a = analyse(enr.seqs, opt.main, enr.ratio, opt.seuil), n = a.detail.length, pct = s => s[0] ? Math.round(s[1] / s[0] * 100) : null;
   const avant = opt.seuil; opt.seuil = a.seuil; opt.echelle = Object.keys(a.echelle).length ? a.echelle : opt.echelle; ecris('tennis-tv-opt', opt); geste.seuil = a.seuil;
   const rl = pct(statR.lent), rv = pct(statR.vite);
-  seance = { v: 1, appli: 'tennis-tv', type: 'enregistrement', date: new Date(debut).toISOString(), main: opt.main, camera: `${cam.v.videoWidth}x${cam.v.videoHeight}`, choixCamera: ['avant', 'arriere'].includes(opt.cam) ? opt.cam : 'autre', images_s: a.fps, trou_ms: a.trou, seuil: [avant, a.seuil], avant: a.avant, choisi: a.choisi, echelle: a.echelle, raquette: { lent: statR.lent, vite: statR.vite, ms: Math.round(raq.duree || 0), erreur: raq.erreur || null }, coups: a.detail };
+  seance = { v: 1, appli: 'tennis-tv', type: 'enregistrement', date: new Date(debut).toISOString(), main: opt.main, camera: `${cam.v.videoWidth}x${cam.v.videoHeight}`, choixCamera: ['avant', 'arriere'].includes(opt.cam) ? opt.cam : 'autre', images_s: a.fps, camera_s: cam.brut || null, analyse_ms: Math.round(cam.duree || 0), buste: +geste.buste.toFixed(2), trou_ms: a.trou, seuil: [avant, a.seuil], avant: a.avant, choisi: a.choisi, echelle: a.echelle, raquette: { lent: statR.lent, vite: statR.vite, ms: Math.round(raq.duree || 0), erreur: raq.erreur || null }, coups: a.detail };
   dernierEnr = { ...seance, ratio: enr.ratio, points: 't puis x,y,visibilité de 0,11,12,13,14,15,16,23,24', sequences: enr.seqs }; enr = null;
   const cel = (c, f) => { const l = a.detail.filter(d => d.cote === c && d.force === f), v = a.vit[c][f]; return `${l.filter(d => d.vu === c).length}/${l.length}${v ? `, main ≈ ${kmhMain(v)} km/h` : ''}`; };
   $('titre').textContent = `${a.choisi.ok} gestes reconnus sur ${n}`;
   $('detail').innerHTML = '<tr><th></th><th>Coup droit</th><th>Revers</th></tr>' + Object.keys(FORCES).map(f => `<tr><td>${{ doux: 'Doucement', moyen: 'Moyen', fort: 'Fort' }[f]}</td><td>${cel('cd', f)}</td><td>${cel('rv', f)}</td></tr>`).join('')
-    + `<tr><td>Fausses frappes</td><td colspan="2">${a.choisi.faux} au repos, ${a.choisi.doubles} en trop après un geste</td></tr><tr><td>Caméra</td><td colspan="2">${a.fps} images/s</td></tr><tr><td>Raquette vue</td><td colspan="2">${raq.erreur ? 'détection indisponible sur cet appareil' : `${rl === null ? '-' : rl + ' %'} à l'arrêt, ${rv === null ? '-' : rv + ' %'} pendant les gestes rapides`}</td></tr>`;
+    + `<tr><td>Fausses frappes</td><td colspan="2">${a.choisi.faux} au repos, ${a.choisi.doubles} en trop après un geste</td></tr><tr><td>Caméra</td><td colspan="2">${a.fps} images/s analysées${cam.brut ? `, ${cam.brut} filmées` : ''}</td></tr><tr><td>Raquette vue</td><td colspan="2">${raq.erreur ? 'détection indisponible sur cet appareil' : `${rl === null ? '-' : rl + ' %'} à l'arrêt, ${rv === null ? '-' : rv + ' %'} pendant les gestes rapides`}</td></tr>`;
   const l = [];
   l.push(a.choisi.ok < n / 2 ? 'Trop peu de gestes reconnus pour régler la sensibilité. Ajoute de la lumière, recule un peu et recommence.' : a.seuil === avant ? 'Ta sensibilité était déjà la bonne, je la garde.' : `Sensibilité ajustée à tes gestes : ${a.avant.ok} reconnus avant, ${a.choisi.ok} maintenant.`);
   const inv = a.detail.filter(d => d.vu && d.vu !== d.cote).length; if (inv) l.push(`${inv} geste${inv > 1 ? 's' : ''} pris pour l'autre côté.`);
   for (const c in COTES) l.push(a.echelle[c] ? `${COTES[c]} : doux et fort sont bien distingués, la puissance du jeu est réglée sur toi.` : `${COTES[c]} : pas assez d'écart entre doux et fort pour régler la puissance.`);
-  if (a.fps && a.fps < 24) l.push('Peu d’images par seconde : ajoute de la lumière, ou essaie l’autre appareil.');
+  if (a.fps && a.fps < 24) l.push(cam.brut && cam.brut < 24 ? 'La caméra filme lentement : ajoute de la lumière.' : 'L’appareil est un peu lent pour analyser : essaie le S23.');
+  if (geste.buste > 0.28) l.push('Tu es près de la caméra : recule d’un pas pour garder la raquette dans l’image.');
   if (rv !== null && rv < 50) l.push('Pendant les gestes rapides la raquette est souvent floue : le jeu suit alors ton avant-bras.');
   $('conseils').innerHTML = l.map(x => `<li>${x}</li>`).join(''); $('copier').hidden = $('fichier').hidden = false; $('copier').textContent = '📋 Copier le résultat'; modeCourant = opt.mode; bloqueLeve = true; raq.quand = null; montre('bilan'); son(660, 0.3, 0.4, 'sine');
 }
@@ -227,6 +228,8 @@ function boucle() {
   }
   if (ecran === 'place') attente(t);
   if (ecran === 'enreg' && !document.hidden) enr?.tick(t);
+  // l'image de la caméra est au premier plan : le décor n'a pas besoin d'être fluide
+  if ((ecran === 'place' || ecran === 'enreg') && t - derImage < 0.25) return; derImage = t;
   scene.image(partie, pause ? pause.t : t, dt, opt.main);
 }
 window.__tennis = { raq, get enr() { return enr; }, get seance() { return seance; }, get partie() { return partie; }, get geste() { return geste; }, cam, opt };

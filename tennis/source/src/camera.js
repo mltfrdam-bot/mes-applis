@@ -31,10 +31,12 @@ export class Camera {
   boucle(n) {
     const suite = (now, meta) => {
       if (n !== this.n) return;
+      const pf = meta?.presentedFrames;
+      if (pf) { const n0 = performance.now(); if (!this.pf) this.pf = [pf, n0]; else if (n0 - this.pf[1] > 2000) { this.brut = Math.round((pf - this.pf[0]) / (n0 - this.pf[1]) * 1000); this.pf = [pf, n0]; } }
       if (pose && this.v.videoWidth) {
         const ms = Math.max(this.dernier + 1, performance.now()); let t = meta?.captureTime ?? now ?? ms; if (Math.abs(ms - t) > 400) t = ms;
         if (this.dernier) { const f = 1000 / (ms - this.dernier); this.fps = this.fps ? this.fps + (f - this.fps) * 0.05 : f; } this.dernier = ms;
-        try { const r = pose.detectForVideo(this.v, ms); this.points = r.landmarks[0] || null; this.quand?.(this.points, this.v.videoWidth / this.v.videoHeight, t / 1000); } catch (e) { console.error(e); }
+        try { const r = pose.detectForVideo(this.v, ms); this.points = r.landmarks[0] || null; const d = performance.now() - ms; this.duree = this.duree ? this.duree + (d - this.duree) * 0.05 : d; this.quand?.(this.points, this.v.videoWidth / this.v.videoHeight, t / 1000); } catch (e) { console.error(e); }
       }
       prochain();
     };

@@ -20,7 +20,7 @@ export class Raquette {
     if (this.w) return;
     // version en un fichier : on transmet le contenu, le fil séparé ne peut pas lire nos adresses blob
     const abs = async u => u.startsWith('blob:') ? (await fetch(u)).blob() : new URL(u, document.baseURI).href;
-    const src = await ressource('ia-raquette', './raquette.js?v=3', 'text/javascript');
+    const src = await ressource('ia-raquette', './raquette.js?v=4', 'text/javascript');
     const wasm = { wasmLoaderPath: await abs(await ressource('ia-js', './ia/vision.js', 'text/javascript')), wasmBinaryPath: await abs(await ressource('ia-wasm', './ia/vision.wasm', 'application/wasm')) };
     const modele = await abs(await ressource('ia-objets', './ia/objets.tflite', 'application/octet-stream'));
     this.w = new Worker(src);
@@ -37,8 +37,8 @@ export class Raquette {
     this.w.postMessage({ charge: { wasm, modele } });
   }
   // main en points normalisés
-  async cherche(video, main, busteN, t, vite) {
-    const n = performance.now(); if (!this.pret || this.occupe || n - this.dernier < Math.max(90, (this.duree || 0) * 1.6)) return;
+  async cherche(video, main, busteN, t, vite, ecart = 250) {
+    const n = performance.now(); if (!this.pret || this.occupe || n - this.dernier < Math.max(ecart, (this.duree || 0) * 1.6)) return;
     this.occupe = true; this.dernier = n;
     const W = video.videoWidth, H = video.videoHeight, mx = main.x * W, my = main.y * H, buste = busteN * H, z = zone(mx, my, buste, this.large);
     try {

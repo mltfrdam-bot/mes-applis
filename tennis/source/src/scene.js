@@ -4,7 +4,8 @@ const Mat = c => new T.MeshLambertMaterial({ color: c });
 export class Scene {
   constructor(canvas) {
     const r = this.r = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    r.setPixelRatio(Math.min(devicePixelRatio, 1.5)); r.shadowMap.enabled = true;
+    const mob = /Android|iPhone|iPad/i.test(navigator.userAgent); // téléphone : la puissance va d'abord à la caméra
+    r.setPixelRatio(mob ? 1 : Math.min(devicePixelRatio, 1.5)); r.shadowMap.enabled = !mob;
     const s = this.s = new T.Scene(); s.background = new T.Color(0x9fd0f2); s.fog = new T.Fog(0x9fd0f2, 45, 110);
     this.c = new T.PerspectiveCamera(50, 1, 0.1, 150);
     s.add(new T.HemisphereLight(0xffffff, 0x6f8f78, 2.1));

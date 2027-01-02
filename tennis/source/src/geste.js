@@ -2,7 +2,7 @@
 // Repère : x positif = droite du joueur, y positif = haut, unité = longueur du buste (~0,5 m).
 export const BUSTE_M = 0.5;
 export class Geste {
-  constructor({ main = 1, seuil = 5 } = {}) { this.main = main; this.seuil = seuil; this.h = []; this.buste = 0; this.dernier = -1e9; this.enCours = null; this.leve = 0; this.hautVu = -1e9; this.pos = null; }
+  constructor({ main = 1, seuil = 3 } = {}) { this.main = main; this.seuil = seuil; this.h = []; this.buste = 0; this.dernier = -1e9; this.enCours = null; this.leve = 0; this.hautVu = -1e9; this.pos = null; }
   // pts : points normalisés 0..1 ; ratio = largeur/hauteur ; t en secondes. Renvoie une frappe ou null.
   ajoute(pts, ratio, t) {
     const vis = i => pts[i].visibility ?? 1;
@@ -23,28 +23,39 @@ export class Geste {
     if (h.length && t - h[h.length - 1].t > 0.25) { h.length = 0; this.enCours = null; }
     h.push({ t, x, y });
     while (h.length > 1 && t - h[0].t > 0.5) h.shift();
-    if (h.length < 3) return null;
-    const a = h[h.length - 3], vx = (x - a.x) / (t - a.t), vy = (y - a.y) / (t - a.t), v = Math.hypot(vx, vy);
-    this.v = v;
+    if (h.length < 3) { this.v = 0; return null; }
+    // vitesse sur 0,1 s, interpolée : même mesure à 15 ou à 60 images/s
+    const a = avant(h, t - 0.1), vx = (x - a.x) / (t - a.t), vy = (y - a.y) / (t - a.t), v = this.v = Math.hypot(vx, vy);
     if (this.enCours) {
-      const e = this.enCours;
-      if (v > e.v) Object.assign(e, { v, t: (t + a.t) / 2 });
-      if (v < e.v * 0.8 || t - e.debut > 0.13) {
-        this.enCours = null; this.dernier = t; this.dernierCote = e.cote;
-        const dx = x - e.x0, dy = y - e.y0;
-        return { t: e.t, cote: e.cote, vitesse: e.v, montee: Math.max(-1.5, Math.min(1.5, dy / Math.max(0.3, Math.abs(dx)))) };
-      }
-      return null;
+      const e = this.enCours, sens = e.cote === 'cd' ? -1 : 1;
+      if (v > e.v) e.v = v;
+      if ((x - e.xf) * sens > 0) { e.xf = x; e.yf = y; }
+      const fini = v < e.v * 0.8 || t - e.debut > 0.13;
+      if (!fini) return null;
+      // une vraie frappe traverse devant le corps ; une préparation non
+      if (Math.abs(e.xf - e.x0) < 0.55) { if (vx * sens < this.seuil * 0.4) this.enCours = null; return null; }
+      this.enCours = null; this.dernier = t; this.dernierCote = e.cote;
+      return { t: passage(h, e.cote === 'cd' ? 0.3 : 0.1, sens) ?? (t + a.t) / 2, cote: e.cote, vitesse: e.v, montee: Math.max(-1.5, Math.min(1.5, (e.yf - e.y0) / Math.max(0.3, Math.abs(e.xf - e.x0)))) };
     }
-    if (Math.abs(vx) < this.seuil) return null;
-    // coup droit : la main part du côté raquette et traverse ; revers : l'inverse
+    // coup droit : la main part du côté raquette et traverse ; revers : l'inverse.
+    // Le retour en garde se fait en descendant : on exige alors un geste plus rapide.
+    if (Math.abs(vx) < this.seuil * (vy < 0 ? 1.7 : 1)) return null;
     const cote = vx < 0 ? 'cd' : 'rv';
-    const dep = h.reduce((m, q) => (cote === 'cd' ? q.x > m.x : q.x < m.x) ? q : m, h[0]);
+    const dep = h.reduce((m, q) => (cote === 'cd' ? q.x >= m.x : q.x <= m.x) ? q : m, h[0]);
     if (cote === 'cd' ? dep.x < 0.3 : dep.x > -0.1) return null;
-    // le retour en garde après une frappe n'est pas une nouvelle frappe
     if (t - this.dernier < (cote === this.dernierCote ? 0.35 : 0.8)) return null;
-    this.enCours = { cote, debut: t, v, t: (t + a.t) / 2, x0: dep.x, y0: dep.y };
+    this.enCours = { cote, debut: t, v, x0: dep.x, y0: dep.y, xf: x, yf: y };
     return null;
   }
+}
+function avant(h, t) {
+  let i = h.length - 2; while (i > 0 && h[i].t > t) i--;
+  const a = h[i], b = h[i + 1], k = Math.max(0, Math.min(0.9, (t - a.t) / (b.t - a.t)));
+  return { t: a.t + (b.t - a.t) * k, x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
+}
+// instant où la main passe devant le corps, plus fin que l'écart entre deux images
+function passage(h, x, sens) {
+  for (let i = h.length - 1; i > 0; i--) { const a = h[i - 1], b = h[i]; if ((a.x - x) * sens <= 0 && (b.x - x) * sens > 0) return a.t + (b.t - a.t) * (x - a.x) / (b.x - a.x); }
+  return null;
 }
 const mil = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
