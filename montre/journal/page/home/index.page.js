@@ -1,4 +1,4 @@
-// ⌚ Mini-appli « Journal » 1.5.0 (02/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
+// ⌚ Mini-appli « Journal » 1.6.0 (02/01/2027) : TENNIS, MUSCU, FANTOME, BOIRE, sans lancer de sport Zepp (la COROS enregistre le sport).
 //  - Tennis : comptage coup droit / revers / service, ecran TOUJOURS allume (1.0.1 : « s'eteint » mettait l'appli en pause, 1 coup compte sur 47) ; paquets « coupL » comme l'appli Coups et l'extension.
 //    1.0.2 : accelerometre fige (le bras tourne, l'acceleration ne change plus) = capteur relance, et ecrit dans le rapport.
 //    1.0.3 : combo, le bouton FIN devient SUIVANT quand un exercice s'enchaine sans repos.
@@ -14,10 +14,13 @@
 //    Un appui = une note « ressenti », gardee dans la montre jusqu'a ce que le telephone confirme.
 //    1.5.0 : page Tennis = total des coups en tres gros et cardio en direct (droits et revers restent enregistres). Cardio : ceinture H10 par le
 //    telephone (fc, fcAge, fcMax dans /etat), sinon capteur de la montre, lance seulement quand la ceinture manque. Plus de 15 s = « - ».
+//    1.6.0 : ecran allume, retour tout seul et coupures pour TOUS les sports (muscu, pompes et tennis aussi ; avant, la muscu s'eteignait
+//    apres 10 minutes). Cause de chaque coupure, numero de version a l'accueil et dans le rapport, glissement du doigt ignore pendant un sport.
 //  - Boire : eau, erable, raisins 5 par 5 ; la derniere prise peut etre annulee.
 // Une seance lancee sur le telephone ouvre la bonne page toute seule (une fois). Textes sans accents (police de la montre).
 // Les calculs sont dans utils/ : copies identiques de montre/velo-essai/utils (egalite testee par activite/tests/test-montre-journal.js).
 import { BasePage } from '@zeppos/zml/base-page'
+import * as geste from '@zos/interaction'
 import { createWidget, deleteWidget, widget, prop, align, text_style } from '@zos/ui'
 import { px } from '@zos/utils'
 import * as affichage from '@zos/display'
@@ -53,8 +56,10 @@ let acc = null, gyro = null
 // cardio : cT = derniere mesure de la ceinture, mT = du capteur de la montre (heure de la montre)
 const FC_VIEUX = 15000, FC_COUL = [0x8fb3e0, 0x6fd08a, 0xf0c54d, 0xff944a, 0xff6050]
 let coeur = null, cV = 0, cT = 0, mV = 0, mT = 0, fcMax = 185
-// course suivie (footing, marche, salon) : { debut, act, vu : dernier mot du telephone, der : page vue vivante, pause, n, l : coupures }
+const VERSION = '1.6.0'
+// seance suivie (« course » : tous les sports depuis 1.6.0) : { debut, act, vu : dernier mot du telephone, der : page vue vivante, pause, n, l : coupures }
 const COURSES = ['footing', 'marche', 'salon'], COUPURE = 5000, PERDU = 30 * 60000
+let toucheMs = 0      // dernier bouton de la montre touche
 let course = null, courseArret = 0, courseGarde = 0, lumiereMs = 0
 
 function t2(n) { return n < 10 ? '0' + n : '' + n }
@@ -68,20 +73,26 @@ let ecranMode = ''
 function lumiere(m) {
   ecranMode = m; lumiereMs = Date.now()
   appel('setWakeUpRelaunch', { relaunch: m !== '' })
-  if (m === 'allume') { appel('setPageBrightTime', { brightTime: 600000 }); appel('pauseDropWristScreenOff', { duration: 0 }); appel('pausePalmScreenOff', { duration: 0 }) }
+  if (m === 'allume') { appel('setPageBrightTime', { brightTime: 21600000 }); appel('pauseDropWristScreenOff', { duration: 0 }); appel('pausePalmScreenOff', { duration: 0 }) }
   else { appel('setPageBrightTime', { brightTime: m === 'veille' ? 10000 : 20000 }); appel('resetDropWristScreenOff'); appel('resetPalmScreenOff') }
 }
 
 /* ---------- ecran allume pendant la course, retour tout seul, coupures ---------- */
 function heureS(t) { const d = new Date(t); return t2(d.getHours()) + ':' + t2(d.getMinutes()) + ':' + t2(d.getSeconds()) }
 function courseEcrire(now) { courseGarde = now; ecrire('course', course) }
+/** quoi : ce que la page a vu en partant ('p' en pause, 'f' fermee, 'b' bouton touche juste avant) ; vide = partie sans prevenir. */
+const CAUSES = { p: 'ecran eteint ou alerte de la montre', f: 'page fermee par la montre', b: 'bouton de la montre touche', a: 'quittee depuis l\'accueil' }
+function courseCoupure(de, a) { course.n++; if (course.l.length < 40) course.l.push([de, Math.round((a - de) / 1000), course.quoi || '']) }
+function courseDepart(q) { course.quoi = Date.now() - toucheMs < 2500 ? 'b' : ecran === 'accueil' ? 'a' : q }
+/** Une seance commence : on suit la page jusqu'a la fin. mini = lancee sur la montre, sans le telephone. */
+function courseDebut(debut, act, mini) { const n = Date.now(); course = { debut, act, vu: n, der: n, pause: 0, quoi: '', n: 0, l: [] }; if (mini) course.mini = 1; courseArret = 0; courseEcrire(n) }
 /** La page etait partie depuis « der » : une coupure de plus. */
 function courseVivante(now) {
   const de = course.pause || course.der
-  if (now - de >= COUPURE) { course.n++; if (course.l.length < 40) course.l.push([de, Math.round((now - de) / 1000)]) }
-  course.pause = 0; course.der = now; courseEcrire(now)
+  if (now - de >= COUPURE) courseCoupure(de, now)
+  course.pause = 0; course.quoi = ''; course.der = now; courseEcrire(now)
 }
-function courseTexte(c) { return 'mini-appli Journal . ' + c.act + ' . ecran quitte : ' + (c.n ? c.n + ' fois (' + c.l.map((x) => heureS(x[0]) + ' pendant ' + x[1] + ' s').join(', ') + ')' : 'jamais') }
+function courseTexte(c) { return 'mini-appli Journal ' + VERSION + ' . ' + c.act + ' . ecran quitte : ' + (c.n ? c.n + ' fois (' + c.l.map((x) => heureS(x[0]) + ' pendant ' + x[1] + ' s, ' + (CAUSES[x[2]] || 'appli arretee net ou montre en veille')).join(' ; ') + ')' : 'jamais') }
 /** Rouvre la page dans quelques secondes (seulement si une course tourne encore). */
 function retourSeul() { try { const id = alarme.set({ url: 'page/home/index.page', delay: 5 }); if (id) ecrire('alarme', id) } catch (e) {} }
 function retourAnnuler() { const id = lire('alarme', 0); if (!id) return; try { alarme.cancel(id) } catch (e) {} ecrire('alarme', 0) }
@@ -147,12 +158,15 @@ Page(
     build() {
       try {
         page = this; ecran = 'accueil'; cle = ''; retourAnnuler()
+        try { geste.onKey({ callback: () => { toucheMs = Date.now(); return false } }) } catch (e) {}                                    // on note l'heure, le bouton marche comme d'habitude
+        try { geste.onGesture({ callback: () => !!course && ecran !== 'accueil' }) } catch (e) {}      // pendant un sport, glisser le doigt (ou la manche) ne ferme plus la page
         const g = lire('ten', null); course = lire('course', null)
-        if (g && Date.now() - g.der < REPRISE) { ten = CO.reprendre(g, Date.now(), modele); ten.enPause = false; capteursOui(); lumiere('allume'); ecran = 'tennis' }
+        if (g && Date.now() - g.der < REPRISE) { ten = CO.reprendre(g, Date.now(), modele); ten.enPause = false; if (course) courseVivante(Date.now()); capteursOui(); lumiere('allume'); ecran = 'tennis' }
         else {
           if (g) this.verser(g)
           if (course && Date.now() - course.vu >= PERDU) this.courseFin()
-          if (course) { courseVivante(Date.now()); autoVu = course.debut; ecran = 'fantome'; lumiere('allume') } else lumiere('')
+          if (course && course.act === 'tennis') this.courseFin()
+          if (course) { courseVivante(Date.now()); autoVu = course.debut; ecran = course.act === 'muscu' ? 'muscu' : 'fantome'; lumiere('allume') } else lumiere('')
         }
         this.dessiner(); this.modele()
         if (!minuteur) minuteur = setInterval(() => this.battre(), 1000)
@@ -160,7 +174,7 @@ Page(
       } catch (e) { T(40, 120, 400, 240, 26, 0xff8080, 'Erreur : ' + ((e && e.message) || e), true) }
     },
     onResume() { if (ten && ten.enPause) CO.pause(ten, Date.now(), 0); if (course) { courseVivante(Date.now()); lumiere('allume') } this.battre() },
-    onPause() { if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } if (course && !course.pause) { course.pause = Date.now(); courseEcrire(course.pause) } },
+    onPause() { if (ten) { CO.pause(ten, Date.now(), 1); this.garderTen() } if (course && !course.pause) { courseDepart('p'); course.pause = Date.now(); courseEcrire(course.pause) } },
     onDestroy() {
       if (minuteur) { clearInterval(minuteur); minuteur = null }
       this.testsSauver()
@@ -168,7 +182,7 @@ Page(
       if (rep) this.repFin()
       capteursNon(); coeurNon(); page = null
       if (ecranMode !== 'veille') lumiere('')          // en veille, l'appli doit revenir au lever du poignet
-      if (course) { const now = Date.now(); if (!course.pause) course.der = now; courseEcrire(now); if (ecran !== 'accueil') { appel('setWakeUpRelaunch', { relaunch: true }); retourSeul() } }   // quittee depuis l'accueil : c'est voulu
+      if (course) { const now = Date.now(); if (!course.pause) { course.der = now; courseDepart('f') } else if (course.quoi === 'p') course.quoi = 'f'; courseEcrire(now); if (ecran !== 'accueil') { appel('setWakeUpRelaunch', { relaunch: true }); retourSeul() } }   // quittee depuis l'accueil : c'est voulu
     },
 
     /* une fois par seconde (minuteur, ou mesures des capteurs si le minuteur dort) */
@@ -178,6 +192,7 @@ Page(
         if (now - course.der >= COUPURE) courseVivante(now); else course.der = now
         if (now - courseGarde >= 5000) courseEcrire(now)
         if (now - lumiereMs >= 240000) lumiere('allume')
+        if (ten) course.vu = now
         if (now - course.vu >= PERDU) this.courseFin()
       }
       if (ten) this.tenTic(now)
@@ -218,12 +233,12 @@ Page(
       if (r.reps && !ten) this.repSuivre(r.reps, now)
       else if (rep) { this.repFin(); vibrer(400); if (ecran === 'muscu') cle = '' }
       const f = !!(r.f || r.gps || COURSES.indexOf(r.act) >= 0) && !r.ht && !r.reps
-      if (r.seance && f && !ten) {
-        courseArret = 0
+      if (r.seance && (ten ? tennis : f || r.reps)) {
+        courseArret = 0; if (course && course.mini) { course.debut = r.debut; course.mini = 0 }
         if (course && course.debut !== r.debut) this.courseFin()
-        if (!course) { course = { debut: r.debut, act: r.act || '', vu: now, der: now, pause: 0, n: 0, l: [] }; courseEcrire(now); cle = '' }
+        if (!course) { courseDebut(r.debut, r.reps ? 'muscu' : r.act || ''); cle = '' }
         course.vu = now
-      } else if (course && ++courseArret >= 2) { this.courseFin(); vibrer(400) }   // 2 reponses de suite, comme au tennis
+      } else if (course && !ten && ++courseArret >= 2) { const m = course.act === 'muscu'; this.courseFin(); if (!m) vibrer(400) }   // 2 reponses de suite, comme au tennis
       if (r.seance && r.debut !== autoVu && !ten) { if (r.reps) { autoVu = r.debut; this.aller('muscu') } else if (f) { autoVu = r.debut; signe = 0; this.aller('fantome') } }
       if (f && r.f && !r.f.fini) { const s = r.f.m >= 0 ? 1 : -1; if (signe && s !== signe) vibrer(s > 0 ? 200 : 600); signe = s }
       this.dessiner(); this.maj()
@@ -231,7 +246,7 @@ Page(
     /** Seance finie : l'ecran redevient normal, les coupures partent dans le rapport. */
     courseFin() {
       const c = course; course = null; courseArret = 0; ecrire('course', null); retourAnnuler()
-      if (c.pause) { const s = Math.round((Date.now() - c.pause) / 1000); if (s * 1000 >= COUPURE) { c.n++; c.l.push([c.pause, s]) } }
+      if (c.pause) { const s = Math.round((Date.now() - c.pause) / 1000); if (s * 1000 >= COUPURE) { c.n++; c.l.push([c.pause, s, c.quoi]) } }
       file.push({ id: 'mj-e-' + c.debut, t: Date.now(), type: 'sonde', texte: courseTexte(c) }); ecrire('file', file)
       if (!ten && !rep) lumiere('')
       if (ecran === 'fantome') { ecran = 'accueil'; cle = '' }
@@ -277,7 +292,7 @@ Page(
       w.lien = T(90, 34, 300, 34, 26, 0x9e9e9e, ''); w.aide = T(80, 68, 320, 32, 22, 0x9e9e9e, '')
       B(62, 110, 172, 128, 34, VERT, ten ? 'Tennis\nen cours' : 'Tennis', () => this.versTennis()); B(246, 110, 172, 128, 34, ORANGE, 'Muscu', () => this.aller('muscu'))
       B(62, 250, 172, 128, 34, VIOLET, 'Fantome', () => this.aller('fantome')); B(246, 250, 172, 128, 34, BLEU, 'Boire', () => this.aller('boire'))
-      w.att = T(110, 392, 260, 32, 22, 0x9e9e9e, '')
+      w.att = T(110, 388, 260, 30, 22, 0x9e9e9e, ''); T(140, 420, 200, 28, 20, 0x9e9e9e, 'Version ' + VERSION)
     },
     m_accueil() {
       dire(w.lien, this.lien()); teinte(w.lien, ko >= 2 ? 0xffb300 : vuTel ? 0x81c784 : 0x9e9e9e)
@@ -286,7 +301,7 @@ Page(
 
     /* ---------- 🎾 tennis ---------- */
     versTennis() { if (rep) { this.aller('muscu'); return } if (!ten) this.tenDebut(etat && etat.seance && etat.act === 'tennis' ? etat.debut : 0); this.aller('tennis') },
-    tenDebut(seance) { ten = CO.nouveau(seance || 0, Date.now(), modele, batterie()); tenFinDem = 0; tenArretTel = 0; capteursOui(); lumiere('allume'); vibrer(300); this.tenPaquet(false) },
+    tenDebut(seance) { ten = CO.nouveau(seance || 0, Date.now(), modele, batterie()); tenFinDem = 0; tenArretTel = 0; capteursOui(); if (course && course.debut !== seance) this.courseFin(); if (!course) courseDebut(seance || Date.now(), 'tennis', !seance); lumiere('allume'); vibrer(300); this.tenPaquet(false) },
     tenPaquet(fin) { CO.paquet(ten, Date.now(), { bat: [ten.bat0, batterie()], veille: false, cap: cap(), ext: 0, mini: 1 }, fin); this.garderTen() },
     garderTen() { if (ten) { tenGarde = Date.now(); ecrire('ten', CO.aGarder(ten)) } },
     // une partie finie ou trop vieille : ses coups partent quand le telephone repond
@@ -302,7 +317,7 @@ Page(
     tenFin(main) {
       if (main) finPour = ten.seance || (etat && etat.seance && etat.act === 'tennis' ? etat.debut : 0)
       this.testsSauver(); pas = null; this.tenPaquet(true); capteursNon(); coeurNon(); tenBilan = { tot: Object.assign({}, ten.tot), ms: Date.now() - ten.debut, seance: ten.seance || finPour || 0, de: ten.debut }
-      const g = ten; ten = null; this.verser(g); lumiere(''); vibrer(600); this.envoyer(Date.now())
+      const g = ten; ten = null; this.verser(g); if (course) this.courseFin(); lumiere(''); vibrer(600); this.envoyer(Date.now())
     },
     v_tennis() {
       w.temps = T(130, 24, 220, 34, 26, 0x9e9e9e, '')
@@ -442,7 +457,7 @@ Page(
       if (avant && avant.ph === 'repos' && r.ph === 'repos' && r.cible && avant.repos < r.cible && r.repos >= r.cible) vibrer(700)
       this.repLive()
     },
-    repFin() { if (!rep) return; const n = Date.now(); if (rep.actif) MU.paquet(rep, n, true); repReste = repReste.concat(rep.paquets).slice(-400); rep = null; R = null; repOk = null; repOrdre = 0; repMsg = ''; repEnvoi = false; if (!ten) { capteursNon(); lumiere('') } this.repVider() },
+    repFin() { if (!rep) return; const n = Date.now(); if (rep.actif) MU.paquet(rep, n, true); repReste = repReste.concat(rep.paquets).slice(-400); rep = null; R = null; repOk = null; repOrdre = 0; repMsg = ''; repEnvoi = false; if (!ten) { capteursNon(); if (!course) lumiere('') } this.repVider() },
     repEnvoyer(p, bon) {
       if (repEnvoi && Date.now() - repEnvoiMs < 6000) return
       repEnvoi = true; const t0 = repEnvoiMs = Date.now()
